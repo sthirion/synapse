@@ -1,8 +1,8 @@
 {
   "runner": "playwright",
-  "project": "src/synapse.E2ETests",
+  "project": "e2e",
   "testFileGlobs": [
-    "src/synapse.E2ETests/**/*.spec.ts"
+    "e2e/**/*.spec.ts"
   ],
   "sourceGlobs": [],
   "timeoutSeconds": 900

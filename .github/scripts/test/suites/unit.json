@@ -1,11 +1,11 @@
 {
   "runner": "vitest",
-  "project": "src/synapse",
+  "project": "apps/server",
   "testFileGlobs": [
-    "src/synapse/**/*.test.ts"
+    "apps/server/**/*.test.ts"
   ],
   "sourceGlobs": [
-    "src/synapse/src/**/*.ts"
+    "apps/server/src/**/*.ts"
   ],
   "timeoutSeconds": 600
 }
