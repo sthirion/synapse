@@ -1,11 +1,13 @@
 {
   "runner": "vitest",
-  "project": "apps/server",
+  "project": "packages/shared",
   "testFileGlobs": [
-    "apps/server/**/*.test.ts"
+    "apps/server/**/*.test.ts",
+    "packages/shared/**/*.test.ts"
   ],
   "sourceGlobs": [
-    "apps/server/src/**/*.ts"
+    "apps/server/src/**/*.ts",
+    "packages/shared/src/**/*.ts"
   ],
   "timeoutSeconds": 600
 }

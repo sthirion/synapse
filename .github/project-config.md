@@ -104,45 +104,52 @@
 
 ## Project Structure
 
-Describe the folder layout so agents know where to place and find code.
+npm workspaces. Workspaces import each other by package name (`@synapse/shared`), never by relative path.
+Unit tests sit next to their source.
 
 ```text
-src/
-├── MyApp/                    # Main API backend
-├── MyApp.Frontend/           # Frontend application
-├── MyApp.Tests/              # Unit tests
-├── MyApp.IntegrationTests/   # Integration tests
-└── MyApp.E2ETests/           # End-to-end tests
+apps/
+├── server/       # @synapse/server: Hono API, SQLite, static client serving
+└── web/          # @synapse/web: React client
+packages/
+└── shared/       # @synapse/shared: Zod contracts and slide-type registry
+e2e/              # @synapse/e2e: Playwright tests
 ```
 
-### Backend layout _(optional)_
+### Backend layout
 
 ```text
-MyApp/
-├── Services/            # Business logic
-├── Models/              # Domain models and DTOs
-├── Mappers/             # Object mappers
-├── Controllers/         # API endpoints
-└── Extensions/          # DI and middleware registration
+apps/server/src/
+├── routes/              # HTTP handlers: parse input, map results to HTTP
+├── services/            # Business logic
+├── repositories/        # The only code that touches the database
+├── middleware/          # Request id, logging, origin check
+└── db/                  # Database open, migrations, Drizzle schema
+packages/shared/src/
+├── api-error.ts         # ApiError, ApiErrorCode, ApiErrorDetail
+├── health.ts            # HealthResponse
+└── slides/registry.ts   # defineSlideType, createSlideRegistry
 ```
 
-### Frontend layout _(optional)_
+### Frontend layout
 
 ```text
-MyApp.Frontend/src/
-├── components/          # UI components (atoms, molecules, organisms)
+apps/web/src/
+├── components/          # Shared UI components
 ├── pages/               # Page-level components
 ├── hooks/               # Custom hooks
-├── services/            # API clients
-└── types/               # Type definitions
+├── services/            # API client
+├── i18n/                # Typed translations
+└── styles/              # Plain CSS theme and global files
 ```
 
 ## Naming Conventions
 
-- **Backend projects / namespaces**: _e.g._ PascalCase with dot notation (`MyApp.Services`)
-- **Frontend variables / functions**: _e.g._ camelCase
-- **Components / types**: _e.g._ PascalCase
-- **Test files**: _e.g._ `{Subject}Tests.cs` / `{Subject}Test.java` / `{subject}.test.ts` (unit), `{Subject}.spec.ts` (E2E)
+- **Packages**: `@synapse/server`, `@synapse/web`, `@synapse/shared`, `@synapse/e2e`
+- **Variables / functions**: camelCase
+- **Components / types / schemas**: PascalCase; a Zod schema and its inferred type share one name
+- **Source files**: kebab-case for modules (`api-error.ts`), PascalCase for React components
+- **Test files**: `{subject}.test.ts(x)` next to the source (unit); `{subject}.spec.ts` for server integration tests and E2E
 - **Branch naming**: `feature/{workItemId}-{short-description}` (kebab-case, 3–5 words)
 - **Base branch**: `main`
 
@@ -156,11 +163,13 @@ Document your project's authorization rules so agents apply them consistently.
 
 ## Local Development
 
-- **Startup command**: _e.g._ `dotnet run --project src/MyApp.AppHost` / `./mvnw spring-boot:run` / `npm run dev`
-- **Frontend dev server**: _e.g._ `cd src/MyApp.Frontend && npm run dev`
-- **Local auth**: _e.g._ test users / bypass mechanism
-- **Local data**: _e.g._ in-memory store / emulator / seeded database
-- **WireMock stubs root** (only if the project uses WireMock): _e.g._ `src/MyApp.AppHost/wiremocks/` (.NET Aspire) or `src/test/resources/wiremock/`
+- **Setup**: `npm ci`, then copy `.env.example` to `.env` (ignored by git).
+- **Startup command**: `npm run dev`. It runs the `dev` script of each workspace that defines one: the
+  server (watch mode) and the Vite web app, once the server core and web app shell stories are done. Until
+  then it exits 0 without starting anything.
+- **Production-like run**: `npm start -w apps/server` serves the built client (after those stories).
+- **Local auth**: none yet; accounts arrive in a later feature.
+- **Local data**: SQLite file at `apps/server/data/synapse.db` (gitignored); override with `DB_PATH`.
 
 ## Build & Test Commands
 
