@@ -18,15 +18,15 @@
 
 ## Technology Stack
 
-**Backend:** Node.js 20 / TypeScript / Express
+**Backend:** Node.js 22 and 24 / TypeScript / Hono (`@hono/node-server`) / Drizzle ORM / better-sqlite3 (SQLite) / Zod
 
-**Frontend:** React 19+ / TypeScript 5+ / Vite
+**Frontend:** React 19+ / TypeScript 5+ / Vite / react-router / TanStack Query / i18next / plain CSS theme files
 
-**Testing:** Playwright (E2E)
+**Testing:** Vitest (server unit and integration, frontend) / Playwright with axe-core (E2E)
 
-**Auth:** _e.g._ OpenID Connect via your identity provider
+**Auth:** hosts sign in with email and password (library chosen in the accounts feature); the audience joins sessions with a code and nickname, no account
 
-**DevOps:** _e.g._ Azure DevOps / GitHub Actions / Docker
+**DevOps:** GitHub Actions CI (Node 22 and 24); hosted on the shared Hetzner VPS with `hetzner-deploy`
 
 ## Ticket Tracker
 
@@ -68,7 +68,7 @@
 - **Lint**: `npm run lint`. **Type-check**: none when `build` is `tsc`; otherwise `npm run typecheck`.
 - **Dependency audit** and **Format**: see **Node.js (all Node stacks)**.
 - **Mutation test command** (StrykerJS, opt-in — see Mutation Testing): `npx stryker run --incremental --mutate "<changed source files, comma-separated>"`. Requires `@stryker-mutator/core` plus the runner plugin for your test framework as dev dependencies.
-- **Source path**: `src/synapse`
+- **Source path**: `apps/server`
 
 ### Frontend — React
 
@@ -77,7 +77,7 @@
 - **Lint**: `npm run lint`. **Type-check**: none when `build` runs `tsc` (the Vite default `tsc -b && vite build`); otherwise `npm run typecheck`.
 - **Dependency audit** and **Format**: see **Node.js (all Node stacks)**.
 - **Mutation test command** (StrykerJS, opt-in — see Mutation Testing): `npx stryker run --incremental --mutate "<changed source files, comma-separated>"`. Requires `@stryker-mutator/core` plus the runner plugin for your test framework as dev dependencies.
-- **Source path**: `src/synapse.Frontend`
+- **Source path**: `apps/web`
 
 ### Testing — Playwright (E2E)
 
@@ -85,7 +85,7 @@
 - **Build** and **Build before tests**: none (Playwright compiles the specs itself).
 - **Lint**: `npm run lint` in the E2E project, when it has one. **Type-check**: none.
 - **Dependency audit** and **Format**: see **Node.js (all Node stacks)**.
-- **Source path**: `src/synapse.E2ETests`
+- **Source path**: `e2e`
 - **E2E authentication**: `personas` (test users per role, see below) | `none` (the app has no sign-in; skip personas and auth helpers)
 
 ### Ticket Tracker — GitHub Issues

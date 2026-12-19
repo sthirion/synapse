@@ -1,15 +1,15 @@
 {
   "runner": "vitest",
-  "project": "src/synapse.Frontend",
+  "project": "apps/web",
   "testFileGlobs": [
-    "src/synapse.Frontend/**/*.test.ts",
-    "src/synapse.Frontend/**/*.test.tsx",
-    "src/synapse.Frontend/**/*.spec.ts",
-    "src/synapse.Frontend/**/*.spec.tsx"
+    "apps/web/**/*.test.ts",
+    "apps/web/**/*.test.tsx",
+    "apps/web/**/*.spec.ts",
+    "apps/web/**/*.spec.tsx"
   ],
   "sourceGlobs": [
-    "src/synapse.Frontend/src/**/*.ts",
-    "src/synapse.Frontend/src/**/*.tsx"
+    "apps/web/src/**/*.ts",
+    "apps/web/src/**/*.tsx"
   ],
   "timeoutSeconds": 600
 }

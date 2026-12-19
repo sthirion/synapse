@@ -1,6 +1,7 @@
 ---
 paths:
   - "**/*E2ETests*/**"
+  - "e2e/**"
 ---
 
 # E2E Test Conventions

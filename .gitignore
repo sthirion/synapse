@@ -29,3 +29,6 @@ reports/
 
 # Private notes and competitor research (never committed: the repo is public)
 .private/
+
+# Feature planning docs (PRD, design, tasks): kept locally; the stories live in GitHub Issues
+.github/memorybank/features/

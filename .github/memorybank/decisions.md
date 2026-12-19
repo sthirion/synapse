@@ -2,6 +2,18 @@
 
 Decisions that shape the features and stories. Newest first. Dates in UTC.
 
+## 2026-12-18: Stack follows Pantry Pal
+
+- Same patterns as Pantry Pal: Hono on `@hono/node-server`, Drizzle ORM with drizzle-kit migrations,
+  better-sqlite3, Zod, React 19 + Vite, react-router, TanStack Query, plain CSS theme files, Vitest,
+  Playwright, GitHub Actions CI.
+- Node: develop on 24, support 22 and 24 (CI runs both). The server runs Node 22 and is upgraded to
+  24 in early 2027.
+- Internationalisation from the start: i18next, every UI string in translation files, English first.
+- Node workspace layout, not .NET-style names: `apps/server` (`@synapse/server`), `apps/web`
+  (`@synapse/web`), `packages/shared` (`@synapse/shared`), `e2e` (`@synapse/e2e`).
+- Deployment is not part of the platform foundation; it comes once a feature is worth deploying.
+
 ## 2026-12-18: Product scope and model
 
 - **Product:** synapse is an interactive presentation app. Hosts build presentations and run them
