@@ -22,7 +22,11 @@ reports/
 # Local environment
 .env
 .env.*
+!.env.example
 .DS_Store
+
+# Local SQLite data
+apps/server/data/
 
 # Test runner output
 .github/memorybank/test-runs/
