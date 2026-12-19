@@ -5,7 +5,8 @@ Repositories are the only code that reads or writes the database.
 ## Layering
 
 - Routes call services, services call repositories.
-- Only `repositories/` and `db/` import `drizzle-orm`, `better-sqlite3` or `src/db/*`.
+- Only `repositories/` and `db/` import `drizzle-orm`, `better-sqlite3` or `src/db/*`. The one
+  exception is `server.ts`, which wires up startup through `db/sqlite` and `db/migrate`.
 - Routes and services never see SQL, a table object or a database handle.
 
 ## Conventions

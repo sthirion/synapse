@@ -1,8 +1,9 @@
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import BetterSqlite3 from 'better-sqlite3';
 import type Database from 'better-sqlite3';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openSqlite } from './sqlite.js';
 
 let tempDir: string;
@@ -59,14 +60,6 @@ describe('openSqlite', () => {
     expect(sqlite.pragma('foreign_keys', { simple: true })).toBe(1);
   });
 
-  it('openSqlite on :memory: creates no folder or file on disk', () => {
-    // When
-    open(':memory:');
-
-    // Then
-    expect(existsSync(path.join(process.cwd(), ':memory:'))).toBe(false);
-  });
-
   it('openSqlite enforces foreign keys on inserts', () => {
     // Given
     const sqlite = open(':memory:');
@@ -89,6 +82,34 @@ describe('openSqlite', () => {
     const attempt = () => openSqlite(path.join(blocker, 'db.sqlite'));
 
     // Then
-    expect(attempt).toThrow();
+    expect(attempt).toThrow(
+      expect.objectContaining({ code: expect.stringMatching(/^(ENOTDIR|EEXIST|ENOENT)$/) }),
+    );
+  });
+
+  it('openSqlite when a pragma fails closes the handle and rethrows the error', () => {
+    // Given
+    const failure = new Error('pragma boom');
+    const handles: Database.Database[] = [];
+    const spy = vi.spyOn(BetterSqlite3.prototype, 'pragma').mockImplementation(function (
+      this: Database.Database,
+    ) {
+      handles.push(this);
+      throw failure;
+    });
+
+    // When
+    let thrown: unknown;
+    try {
+      openSqlite(':memory:');
+    } catch (error) {
+      thrown = error;
+    } finally {
+      spy.mockRestore();
+    }
+
+    // Then
+    expect(thrown).toBe(failure);
+    expect(handles.map((handle) => handle.open)).toEqual([false]);
   });
 });

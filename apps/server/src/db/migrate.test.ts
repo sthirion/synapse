@@ -124,7 +124,14 @@ describe('runMigrations', () => {
     const attempt = () => runMigrations(sqlite, folder);
 
     // Then
-    expect(attempt).toThrow();
+    expect(attempt).toThrow(
+      expect.objectContaining({
+        cause: expect.objectContaining({
+          code: 'SQLITE_ERROR',
+          message: expect.stringMatching(/syntax error/),
+        }),
+      }),
+    );
     expect(migrationRows()).toHaveLength(0);
     expect(sqlite.prepare("SELECT name FROM sqlite_master WHERE name = 'ok'").all()).toHaveLength(
       0,
@@ -136,6 +143,6 @@ describe('runMigrations', () => {
     const attempt = () => runMigrations(sqlite, path.join(tempDir, 'nope'));
 
     // Then
-    expect(attempt).toThrow();
+    expect(attempt).toThrow(/_journal\.json/);
   });
 });

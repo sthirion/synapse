@@ -1,7 +1,7 @@
 import { serve } from '@hono/node-server';
 import type { ServerType } from '@hono/node-server';
-import { getAppVersion } from './app-version.js';
 import type Database from 'better-sqlite3';
+import { getAppVersion } from './app-version.js';
 import { createApp } from './app.js';
 import { loadConfig } from './config.js';
 import { runMigrations } from './db/migrate.js';
@@ -41,20 +41,27 @@ export function startServer({
       return;
     }
     const database = sqlite;
-    const app = createApp({ config, logger });
-    const server = serve({ fetch: app.fetch, hostname: config.host, port: config.port }, () => {
-      server.off('error', onListenError);
-      logger.info('server_started', {
-        host: config.host,
-        port: config.port,
-        version: getAppVersion(),
-        nodeEnv: config.nodeEnv,
-      });
-      resolve(server);
-    });
     function onListenError(error: Error): void {
       database.close();
       reject(error);
+    }
+    let server: ServerType;
+    try {
+      const app = createApp({ config, logger });
+      server = serve({ fetch: app.fetch, hostname: config.host, port: config.port }, () => {
+        server.off('error', onListenError);
+        logger.info('server_started', {
+          host: config.host,
+          port: config.port,
+          version: getAppVersion(),
+          nodeEnv: config.nodeEnv,
+        });
+        resolve(server);
+      });
+    } catch (error) {
+      database.close();
+      reject(error);
+      return;
     }
     server.once('error', onListenError);
     server.once('close', () => {

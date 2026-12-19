@@ -1,15 +1,7 @@
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  rmSync,
-  unlinkSync,
-  writeFileSync,
-} from 'node:fs';
-import { createServer, connect, Server as NetServer } from 'node:net';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { createServer, Server as NetServer } from 'node:net';
 import type { AddressInfo } from 'node:net';
-import type { Server } from 'node:http';
+import { Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import Database from 'better-sqlite3';
@@ -18,6 +10,19 @@ import type { ServerType } from '@hono/node-server';
 import { HealthResponse } from '@synapse/shared';
 import { main } from './main.js';
 import { startServer } from './server.js';
+
+// Lets one test make runMigrations throw (through main) while all others use the real one.
+const migrationFault = vi.hoisted(() => ({ error: null as Error | null }));
+vi.mock('./db/migrate.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./db/migrate.js')>();
+  return {
+    ...actual,
+    runMigrations: (...args: Parameters<typeof actual.runMigrations>) => {
+      if (migrationFault.error) throw migrationFault.error;
+      return actual.runMigrations(...args);
+    },
+  };
+});
 
 const HOST = '127.0.0.1';
 const MAX_START_ATTEMPTS = 5;
@@ -57,6 +62,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  migrationFault.error = null;
   vi.restoreAllMocks();
   for (const server of started) {
     if (server.listening) await closeServer(server as Server);
@@ -162,16 +168,18 @@ function hasTable(dbFile: string, name: string): boolean {
   }
 }
 
-function tryConnect(port: number): Promise<NodeJS.ErrnoException | null> {
-  return new Promise((resolve) => {
-    const socket = connect({ port, host: HOST });
-    socket.once('connect', () => {
-      socket.destroy();
-      resolve(null);
-    });
-    socket.once('error', (error) => resolve(error));
-  });
+/** The connection that openSqlite opened last, seen through the Database.prototype.pragma spy. */
+function lastConnection(pragma: { mock: { contexts: unknown[] } }): Database.Database {
+  const connection = pragma.mock.contexts.at(-1) as Database.Database | undefined;
+  if (!connection) throw new Error('no database connection was opened');
+  return connection;
 }
+
+/** Matches the SQLite syntax error that Drizzle wraps as the cause of the migration error. */
+const SYNTAX_ERROR = {
+  cause: { code: 'SQLITE_ERROR', message: expect.stringMatching(/syntax error/) as unknown },
+};
+const UNUSABLE_PATH_ERROR = { code: expect.stringMatching(/^(ENOTDIR|EEXIST|ENOENT)$/) as unknown };
 
 /** Deletes the database file and its WAL side files; throws (EBUSY on Windows) while a handle is open. */
 function deleteDatabaseFiles(dbFile: string): void {
@@ -206,31 +214,34 @@ describe('database startup (AC-1)', () => {
   it('startServer calls listen only after the migration row is committed', async () => {
     // Given
     const dbFile = path.join(tempDir, 'order.db');
-    const port = await freePort();
     const snapshots: (number | null)[] = [];
     const originalListen = NetServer.prototype.listen;
+    // Only the HTTP server counts: the port probe in startOnFreePort is a plain net server.
     vi.spyOn(NetServer.prototype, 'listen').mockImplementation(function (
       this: NetServer,
       ...args: unknown[]
     ) {
-      snapshots.push(existsSync(dbFile) ? (readMigrations(dbFile)?.length ?? null) : null);
+      if (this instanceof Server) {
+        snapshots.push(existsSync(dbFile) ? (readMigrations(dbFile)?.length ?? null) : null);
+      }
       return Reflect.apply(originalListen, this, args) as NetServer;
     } as never);
 
     // When
-    const server = await startServer({ env: envFor(port, dbFile), write: () => undefined });
-    started.push(server);
+    await startOnFreePort(dbFile);
     vi.restoreAllMocks();
 
     // Then
-    expect(snapshots).toEqual([1]);
+    expect(snapshots.length).toBeGreaterThan(0);
+    expect(new Set(snapshots)).toEqual(new Set([1]));
   });
 
-  it('startServer with a failing migration never calls listen', async () => {
+  it('startServer with a failing migration never calls listen and closes the connection', async () => {
     // Given
     const dbFile = path.join(tempDir, 'never-listen.db');
     const folder = writeMigrations('broken-order', [BROKEN]);
     const port = await freePort();
+    const pragma = vi.spyOn(Database.prototype, 'pragma');
     const listen = vi.spyOn(NetServer.prototype, 'listen');
 
     // When
@@ -241,8 +252,9 @@ describe('database startup (AC-1)', () => {
     });
 
     // Then
-    await expect(attempt).rejects.toThrow();
+    await expect(attempt).rejects.toMatchObject(SYNTAX_ERROR);
     expect(listen).not.toHaveBeenCalled();
+    expect(lastConnection(pragma).open).toBe(false);
   });
 
   it('startServer with a DB_PATH whose parent is a regular file rejects and opens no port', async () => {
@@ -251,19 +263,20 @@ describe('database startup (AC-1)', () => {
     writeFileSync(blocker, 'x');
     const port = await freePort();
     const { lines, write } = capture();
+    const listen = vi.spyOn(NetServer.prototype, 'listen');
 
     // When
     const attempt = startServer({ env: envFor(port, path.join(blocker, 'synapse.db')), write });
 
     // Then
-    await expect(attempt).rejects.toThrow();
-    expect((await tryConnect(port))?.code).toBe('ECONNREFUSED');
+    await expect(attempt).rejects.toMatchObject(UNUSABLE_PATH_ERROR);
+    expect(listen).not.toHaveBeenCalled();
     expect(lines.filter((line) => line['msg'] === 'server_started')).toHaveLength(0);
   });
 
-  it('startServer with :memory: creates no file, serves health and still runs migrations', async () => {
+  it('startServer with :memory: creates no file and serves health', async () => {
     // Given
-    const before = readdirSync(process.cwd());
+    const pragma = vi.spyOn(Database.prototype, 'pragma');
 
     // When
     const { port } = await startOnFreePort(':memory:');
@@ -271,14 +284,16 @@ describe('database startup (AC-1)', () => {
 
     // Then
     expect(health.status).toBe(200);
-    expect(readdirSync(process.cwd())).toEqual(before);
-    expect(readdirSync(tempDir)).toEqual([]);
+    expect(existsSync(':memory:')).toBe(false);
+    const rows = lastConnection(pragma).prepare('SELECT hash FROM __drizzle_migrations').all();
+    expect(rows).toHaveLength(1);
   });
 
   it('startServer with :memory: and a failing migration rejects, proving migrations run in memory', async () => {
     // Given
     const folder = writeMigrations('memory-broken', [BROKEN]);
     const port = await freePort();
+    const listen = vi.spyOn(NetServer.prototype, 'listen');
 
     // When
     const attempt = startServer({
@@ -288,8 +303,8 @@ describe('database startup (AC-1)', () => {
     });
 
     // Then
-    await expect(attempt).rejects.toThrow();
-    expect((await tryConnect(port))?.code).toBe('ECONNREFUSED');
+    await expect(attempt).rejects.toMatchObject(SYNTAX_ERROR);
+    expect(listen).not.toHaveBeenCalled();
   });
 });
 
@@ -355,7 +370,7 @@ describe('database connection settings (AC-3)', () => {
     await startOnFreePort(dbFile);
 
     // Then
-    const connection = pragma.mock.contexts[0] as Database.Database;
+    const connection = lastConnection(pragma);
     expect(connection.open).toBe(true);
     expect(connection.pragma('journal_mode', { simple: true })).toBe('wal');
     expect(connection.pragma('foreign_keys', { simple: true })).toBe(1);
@@ -379,12 +394,14 @@ describe('database connection settings (AC-3)', () => {
 });
 
 describe('database failure handling (AC-4)', () => {
-  it('startServer with invalid migration SQL rejects, opens no port, logs no server_started and releases the file', async () => {
+  it('startServer with invalid migration SQL rejects with the SQLite error, opens no port, closes the connection and releases the file', async () => {
     // Given
     const dbFile = path.join(tempDir, 'failed.db');
     const folder = writeMigrations('broken', [CREATE_ITEMS, BROKEN]);
     const port = await freePort();
     const { lines, write } = capture();
+    const pragma = vi.spyOn(Database.prototype, 'pragma');
+    const listen = vi.spyOn(NetServer.prototype, 'listen');
 
     // When
     const attempt = startServer({
@@ -394,9 +411,10 @@ describe('database failure handling (AC-4)', () => {
     });
 
     // Then
-    await expect(attempt).rejects.toThrow();
-    expect((await tryConnect(port))?.code).toBe('ECONNREFUSED');
+    await expect(attempt).rejects.toMatchObject(SYNTAX_ERROR);
+    expect(listen).not.toHaveBeenCalled();
     expect(lines.filter((line) => line['msg'] === 'server_started')).toHaveLength(0);
+    expect(lastConnection(pragma).open).toBe(false);
     expect(() => deleteDatabaseFiles(dbFile)).not.toThrow();
     expect(existsSync(dbFile)).toBe(false);
   });
@@ -418,7 +436,7 @@ describe('database failure handling (AC-4)', () => {
     });
 
     // Then
-    await expect(attempt).rejects.toThrow();
+    await expect(attempt).rejects.toMatchObject(SYNTAX_ERROR);
     expect(readMigrations(dbFile)).toEqual(before);
   });
 
@@ -428,6 +446,7 @@ describe('database failure handling (AC-4)', () => {
     const blocker = createServer();
     await new Promise<void>((resolve) => blocker.listen(0, HOST, resolve));
     const { port } = blocker.address() as AddressInfo;
+    const pragma = vi.spyOn(Database.prototype, 'pragma');
 
     try {
       // When
@@ -435,10 +454,31 @@ describe('database failure handling (AC-4)', () => {
 
       // Then
       await expect(attempt).rejects.toMatchObject({ code: 'EADDRINUSE' });
+      expect(lastConnection(pragma).open).toBe(false);
       expect(() => deleteDatabaseFiles(dbFile)).not.toThrow();
     } finally {
       await new Promise<void>((resolve) => blocker.close(() => resolve()));
     }
+  });
+
+  it('startServer when creating the HTTP server throws synchronously rejects with that error and closes the database', async () => {
+    // Given
+    const dbFile = path.join(tempDir, 'sync-throw.db');
+    const port = await freePort();
+    const failure = new Error('listen blew up');
+    const pragma = vi.spyOn(Database.prototype, 'pragma');
+    vi.spyOn(NetServer.prototype, 'listen').mockImplementation(() => {
+      throw failure;
+    });
+
+    // When
+    const attempt = startServer({ env: envFor(port, dbFile), write: () => undefined });
+
+    // Then
+    await expect(attempt).rejects.toBe(failure);
+    expect(lastConnection(pragma).open).toBe(false);
+    expect(() => deleteDatabaseFiles(dbFile)).not.toThrow();
+    expect(existsSync(dbFile)).toBe(false);
   });
 
   it('main with an unusable DB_PATH writes one startup_failed line and sets exit code 1', async () => {
@@ -448,6 +488,7 @@ describe('database failure handling (AC-4)', () => {
     const port = await freePort();
     const lines: string[] = [];
     const codes: number[] = [];
+    const listen = vi.spyOn(NetServer.prototype, 'listen');
 
     // When
     await main({
@@ -461,7 +502,36 @@ describe('database failure handling (AC-4)', () => {
     expect(lines).toHaveLength(1);
     expect(JSON.parse(lines[0] ?? '')).toMatchObject({ level: 'error', msg: 'startup_failed' });
     expect(lines.join('')).not.toContain('server_started');
-    expect((await tryConnect(port))?.code).toBe('ECONNREFUSED');
+    expect(listen).not.toHaveBeenCalled();
+  });
+
+  it('main when runMigrations throws writes one startup_failed line, sets exit code 1 and closes the database', async () => {
+    // Given
+    const dbFile = path.join(tempDir, 'main-migration-failed.db');
+    const port = await freePort();
+    const lines: string[] = [];
+    const codes: number[] = [];
+    const pragma = vi.spyOn(Database.prototype, 'pragma');
+    const listen = vi.spyOn(NetServer.prototype, 'listen');
+    migrationFault.error = new Error('migration exploded');
+
+    // When
+    await main({
+      env: envFor(port, dbFile),
+      write: (line) => lines.push(line),
+      setExitCode: (code) => codes.push(code),
+    });
+
+    // Then
+    expect(codes).toEqual([1]);
+    expect(lines).toHaveLength(1);
+    expect(JSON.parse(lines[0] ?? '')).toMatchObject({
+      level: 'error',
+      msg: 'startup_failed',
+      error: { message: 'migration exploded' },
+    });
+    expect(listen).not.toHaveBeenCalled();
+    expect(lastConnection(pragma).open).toBe(false);
   });
 });
 
@@ -469,13 +539,16 @@ describe('database lifetime', () => {
   it('closing the server closes the database so the file and its WAL files can be deleted', async () => {
     // Given
     const dbFile = path.join(tempDir, 'lifetime.db');
+    const pragma = vi.spyOn(Database.prototype, 'pragma');
     const { server } = await startOnFreePort(dbFile);
-    expect(existsSync(dbFile)).toBe(true);
+    const connection = lastConnection(pragma);
+    expect(connection.open).toBe(true);
 
     // When
     await closeServer(server as Server);
 
     // Then
+    expect(connection.open).toBe(false);
     expect(() => deleteDatabaseFiles(dbFile)).not.toThrow();
     expect(existsSync(dbFile)).toBe(false);
   });
