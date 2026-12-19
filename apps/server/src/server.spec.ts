@@ -55,7 +55,7 @@ async function startOnFreePort(host: string): Promise<Started> {
     const { lines, write } = capture();
     try {
       const server = await startServer({
-        env: { PORT: String(port), HOST: host, STATIC_DIR: 'static-test' },
+        env: { PORT: String(port), HOST: host, STATIC_DIR: 'static-test', DB_PATH: ':memory:' },
         write,
       });
       return { server, port, lines };
@@ -118,7 +118,12 @@ describe('startServer', () => {
     try {
       // When
       const attempt = startServer({
-        env: { PORT: String(port), HOST: '127.0.0.1', STATIC_DIR: 'static-test' },
+        env: {
+          PORT: String(port),
+          HOST: '127.0.0.1',
+          STATIC_DIR: 'static-test',
+          DB_PATH: ':memory:',
+        },
         write,
       });
 

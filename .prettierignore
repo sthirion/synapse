@@ -4,6 +4,7 @@ coverage/
 test-results/
 playwright-report/
 package-lock.json
+apps/server/drizzle/
 .github/
 .private/
 .claude/

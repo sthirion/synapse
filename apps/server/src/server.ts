@@ -1,8 +1,11 @@
 import { serve } from '@hono/node-server';
 import type { ServerType } from '@hono/node-server';
+import type Database from 'better-sqlite3';
 import { getAppVersion } from './app-version.js';
 import { createApp } from './app.js';
 import { loadConfig } from './config.js';
+import { runMigrations } from './db/migrate.js';
+import { openSqlite } from './db/sqlite.js';
 import { createLogger } from './logger.js';
 import type { Logger } from './logger.js';
 
@@ -10,31 +13,59 @@ export interface StartServerOptions {
   env?: Record<string, string | undefined>;
   /** Receives log lines; defaults to process.stdout. */
   write?: (line: string) => void;
+  /** Folder with the Drizzle migrations; defaults to the package's `drizzle/` folder. */
+  migrationsFolder?: string;
 }
 
 /**
- * Loads the configuration and starts listening. Throws on a configuration error before any port
- * opens; rejects on a listen error such as EADDRINUSE.
+ * Loads the configuration, opens and migrates the database, then starts listening. Throws on a
+ * configuration error before any port opens; rejects on a database, migration or listen error
+ * (such as EADDRINUSE), closing the database first. The database closes when the server closes.
  */
 export function startServer({
   env = process.env,
   write,
+  migrationsFolder,
 }: StartServerOptions = {}): Promise<ServerType> {
   const config = loadConfig(env);
   const logger: Logger = createLogger({ level: config.logLevel, ...(write ? { write } : {}) });
-  const app = createApp({ config, logger });
 
   return new Promise((resolve, reject) => {
-    const server = serve({ fetch: app.fetch, hostname: config.host, port: config.port }, () => {
-      server.off('error', reject);
-      logger.info('server_started', {
-        host: config.host,
-        port: config.port,
-        version: getAppVersion(),
-        nodeEnv: config.nodeEnv,
+    let sqlite: Database.Database | undefined;
+    try {
+      sqlite = openSqlite(config.dbPath);
+      runMigrations(sqlite, migrationsFolder);
+    } catch (error) {
+      sqlite?.close();
+      reject(error);
+      return;
+    }
+    const database = sqlite;
+    function onListenError(error: Error): void {
+      database.close();
+      reject(error);
+    }
+    let server: ServerType;
+    try {
+      const app = createApp({ config, logger });
+      server = serve({ fetch: app.fetch, hostname: config.host, port: config.port }, () => {
+        server.off('error', onListenError);
+        logger.info('server_started', {
+          host: config.host,
+          port: config.port,
+          version: getAppVersion(),
+          nodeEnv: config.nodeEnv,
+        });
+        resolve(server);
       });
-      resolve(server);
+    } catch (error) {
+      database.close();
+      reject(error);
+      return;
+    }
+    server.once('error', onListenError);
+    server.once('close', () => {
+      if (database.open) database.close();
     });
-    server.once('error', reject);
   });
 }
