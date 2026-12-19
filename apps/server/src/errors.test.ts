@@ -1,0 +1,88 @@
+import { ApiError } from '@synapse/shared';
+import { HTTPException } from 'hono/http-exception';
+import { describe, expect, it } from 'vitest';
+import {
+  ForbiddenError,
+  NotFoundError,
+  OriginRejectedError,
+  PayloadTooLargeError,
+  UnauthenticatedError,
+  ValidationError,
+  describeUnexpected,
+  mapError,
+} from './errors.js';
+
+describe('mapError', () => {
+  it.each([
+    [
+      new ValidationError([{ path: 'a', message: 'bad' }]),
+      400,
+      'validation_failed',
+      'Request is invalid.',
+    ],
+    [new UnauthenticatedError(), 401, 'unauthenticated', 'Authentication required.'],
+    [new ForbiddenError(), 403, 'forbidden', 'Forbidden.'],
+    [new OriginRejectedError(), 403, 'origin_rejected', 'Origin not allowed.'],
+    [new NotFoundError(), 404, 'not_found', 'Not found.'],
+    [new PayloadTooLargeError(), 413, 'payload_too_large', 'Payload too large.'],
+  ])('maps %s', (error, status, code, message) => {
+    const mapped = mapError(error);
+    expect(mapped.status).toBe(status);
+    expect(mapped.unexpected).toBe(false);
+    expect(mapped.body.error).toMatchObject({ code, message });
+    expect(ApiError.safeParse(mapped.body).success).toBe(true);
+  });
+
+  it('includes details only for validation errors', () => {
+    const details = [{ path: 'a', message: 'bad' }];
+    expect(mapError(new ValidationError(details)).body.error.details).toEqual(details);
+    expect(mapError(new NotFoundError()).body.error).not.toHaveProperty('details');
+  });
+
+  it.each([
+    [400, 'validation_failed'],
+    [401, 'unauthenticated'],
+    [403, 'forbidden'],
+    [404, 'not_found'],
+    [413, 'payload_too_large'],
+  ])('maps an HTTPException %i', (status, code) => {
+    const mapped = mapError(new HTTPException(status as 400));
+    expect(mapped.status).toBe(status);
+    expect(mapped.body.error.code).toBe(code);
+    expect(mapped.unexpected).toBe(false);
+  });
+
+  it('maps an HTTPException with another status to a generic 500', () => {
+    const mapped = mapError(new HTTPException(418));
+    expect(mapped.status).toBe(500);
+    expect(mapped.unexpected).toBe(true);
+  });
+
+  it('maps an unexpected Error to a generic 500 without leaking its message', () => {
+    const mapped = mapError(new Error('SELECT * FROM secret_table at C:\\app\\x.ts'));
+    expect(mapped).toEqual({
+      status: 500,
+      unexpected: true,
+      body: { error: { code: 'internal_error', message: 'An unexpected error occurred.' } },
+    });
+  });
+
+  it('maps a non-Error value to a generic 500', () => {
+    const mapped = mapError('boom');
+    expect(mapped.status).toBe(500);
+    expect(mapped.unexpected).toBe(true);
+    expect(JSON.stringify(mapped.body)).not.toContain('boom');
+  });
+});
+
+describe('describeUnexpected', () => {
+  it('describes an Error with name, message and stack', () => {
+    const described = describeUnexpected(new TypeError('x'));
+    expect(described).toMatchObject({ name: 'TypeError', message: 'x' });
+    expect(typeof described.stack).toBe('string');
+  });
+
+  it('describes a non-Error by type only', () => {
+    expect(describeUnexpected('boom')).toEqual({ name: 'NonError', type: 'string' });
+  });
+});

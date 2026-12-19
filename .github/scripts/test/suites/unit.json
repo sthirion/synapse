@@ -1,6 +1,7 @@
 {
   "runner": "vitest",
-  "project": "packages/shared",
+  "project": ".",
+  "config": "vitest.unit.config.ts",
   "testFileGlobs": [
     "apps/server/**/*.test.ts",
     "packages/shared/**/*.test.ts"

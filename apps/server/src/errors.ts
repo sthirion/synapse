@@ -1,0 +1,126 @@
+import type { ApiError, ApiErrorCode, ApiErrorDetail } from '@synapse/shared';
+import { HTTPException } from 'hono/http-exception';
+
+export type ErrorStatus = 400 | 401 | 403 | 404 | 413 | 500;
+
+export abstract class AppError extends Error {
+  abstract readonly status: ErrorStatus;
+  abstract readonly code: ApiErrorCode;
+  readonly details?: ApiErrorDetail[];
+
+  constructor(publicMessage: string) {
+    super(publicMessage);
+    this.name = new.target.name;
+  }
+}
+
+export class ValidationError extends AppError {
+  readonly status = 400;
+  readonly code = 'validation_failed';
+  override readonly details: ApiErrorDetail[];
+
+  constructor(details: ApiErrorDetail[]) {
+    super('Request is invalid.');
+    this.details = details;
+  }
+}
+
+export class UnauthenticatedError extends AppError {
+  readonly status = 401;
+  readonly code = 'unauthenticated';
+
+  constructor() {
+    super('Authentication required.');
+  }
+}
+
+export class ForbiddenError extends AppError {
+  readonly status = 403;
+  readonly code = 'forbidden';
+
+  constructor() {
+    super('Forbidden.');
+  }
+}
+
+export class OriginRejectedError extends AppError {
+  readonly status = 403;
+  readonly code = 'origin_rejected';
+
+  constructor() {
+    super('Origin not allowed.');
+  }
+}
+
+export class NotFoundError extends AppError {
+  readonly status = 404;
+  readonly code = 'not_found';
+
+  constructor() {
+    super('Not found.');
+  }
+}
+
+export class PayloadTooLargeError extends AppError {
+  readonly status = 413;
+  readonly code = 'payload_too_large';
+
+  constructor() {
+    super('Payload too large.');
+  }
+}
+
+export interface MappedError {
+  status: ErrorStatus;
+  body: ApiError;
+  /** True when the error was unexpected and must be logged. */
+  unexpected: boolean;
+}
+
+const INTERNAL_ERROR_MESSAGE = 'An unexpected error occurred.';
+
+function bodyFor(error: AppError): ApiError {
+  const body: ApiError = { error: { code: error.code, message: error.message } };
+  if (error instanceof ValidationError) body.error.details = error.details;
+  return body;
+}
+
+function fromHttpStatus(status: number): AppError | undefined {
+  switch (status) {
+    case 400:
+      return new ValidationError([]);
+    case 401:
+      return new UnauthenticatedError();
+    case 403:
+      return new ForbiddenError();
+    case 404:
+      return new NotFoundError();
+    case 413:
+      return new PayloadTooLargeError();
+    default:
+      return undefined;
+  }
+}
+
+/** Maps any thrown value to the public error response. Never exposes the cause. */
+export function mapError(error: unknown): MappedError {
+  let appError: AppError | undefined;
+  if (error instanceof AppError) appError = error;
+  else if (error instanceof HTTPException) appError = fromHttpStatus(error.status);
+
+  if (appError) return { status: appError.status, body: bodyFor(appError), unexpected: false };
+
+  return {
+    status: 500,
+    body: { error: { code: 'internal_error', message: INTERNAL_ERROR_MESSAGE } },
+    unexpected: true,
+  };
+}
+
+/** Describes an unexpected thrown value for the log without including a non-Error value itself. */
+export function describeUnexpected(error: unknown): Record<string, unknown> {
+  if (error instanceof Error) {
+    return { name: error.name, message: error.message, stack: error.stack };
+  }
+  return { name: 'NonError', type: typeof error };
+}

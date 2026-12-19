@@ -1,0 +1,82 @@
+import { randomUUID } from 'node:crypto';
+import { bodyLimit } from 'hono/body-limit';
+import { secureHeaders } from 'hono/secure-headers';
+import type { MiddlewareHandler } from 'hono';
+import type { Logger } from './logger.js';
+import { OriginRejectedError, PayloadTooLargeError } from './errors.js';
+
+export const MAX_BODY_BYTES = 102_400;
+export const REQUEST_ID_HEADER = 'X-Request-Id';
+
+export interface AppEnv {
+  Variables: { requestId: string };
+}
+
+const SAFE_REQUEST_ID = /^[A-Za-z0-9_-]{1,64}$/;
+const STATE_CHANGING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+export function isSafeRequestId(value: string | null | undefined): value is string {
+  return typeof value === 'string' && SAFE_REQUEST_ID.test(value);
+}
+
+export function resolveRequestId(incoming: string | null | undefined): string {
+  return isSafeRequestId(incoming) ? incoming : randomUUID();
+}
+
+export function isApiPath(path: string): boolean {
+  return path === '/api' || path.startsWith('/api/');
+}
+
+export function requestId(): MiddlewareHandler<AppEnv> {
+  return async (c, next) => {
+    const id = resolveRequestId(c.req.header(REQUEST_ID_HEADER));
+    c.set('requestId', id);
+    await next();
+    // Set after next() so error responses built by onError carry it too.
+    c.res.headers.set(REQUEST_ID_HEADER, id);
+  };
+}
+
+export function requestLog(logger: Logger): MiddlewareHandler<AppEnv> {
+  return async (c, next) => {
+    const start = performance.now();
+    await next();
+    logger.info('request', {
+      requestId: c.get('requestId'),
+      method: c.req.method,
+      path: c.req.path,
+      status: c.res.status,
+      durationMs: Math.max(0, Math.round(performance.now() - start)),
+    });
+  };
+}
+
+export function securityHeaders(): MiddlewareHandler {
+  return secureHeaders({
+    contentSecurityPolicy: {
+      defaultSrc: ["'self'"],
+      frameAncestors: ["'none'"],
+      imgSrc: ["'self'", 'data:'],
+    },
+    strictTransportSecurity: 'max-age=31536000; includeSubDomains',
+    xFrameOptions: 'DENY',
+  });
+}
+
+export function originCheck(publicOrigin: string): MiddlewareHandler {
+  return async (c, next) => {
+    if (STATE_CHANGING_METHODS.has(c.req.method) && isApiPath(c.req.path)) {
+      if (c.req.header('Origin') !== publicOrigin) throw new OriginRejectedError();
+    }
+    await next();
+  };
+}
+
+export function limitBody(): MiddlewareHandler {
+  return bodyLimit({
+    maxSize: MAX_BODY_BYTES,
+    onError: () => {
+      throw new PayloadTooLargeError();
+    },
+  });
+}
