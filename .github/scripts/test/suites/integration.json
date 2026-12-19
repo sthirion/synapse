@@ -1,6 +1,7 @@
 {
   "runner": "vitest",
   "project": "apps/server",
+  "config": "vitest.integration.config.ts",
   "testFileGlobs": [
     "apps/server/**/*.spec.ts"
   ],
