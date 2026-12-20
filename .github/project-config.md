@@ -58,7 +58,7 @@
 ### Node.js (all Node stacks)
 
 - **Node version**: from `.nvmrc` and the `engines` field of `package.json`; do not run `node -v` to find it.
-- **Dependency audit**: `npm audit --omit=dev` (the lockfile is repository-wide, so it runs once, never per stack).
+- **Dependency audit**: `npm run audit` (`npm audit --omit=dev --audit-level=high`; the lockfile is repository-wide, so it runs once, never per stack).
 - **Format**: `npx prettier --write <changed files>` (Prettier). Make the `lint` script also run `prettier --check .`, so the review gate catches unformatted files.
 
 ### Backend — Node.js / TypeScript
@@ -86,7 +86,8 @@
 - **Lint**: `npm run lint` in the E2E project, when it has one. **Type-check**: none.
 - **Dependency audit** and **Format**: see **Node.js (all Node stacks)**.
 - **Source path**: `e2e`
-- **E2E authentication**: `personas` (test users per role, see below) | `none` (the app has no sign-in; skip personas and auth helpers)
+- **E2E authentication**: `none` (the app has no sign-in yet; skip personas and auth helpers until the accounts
+  feature, story 9 and later, adds them)
 
 ### Ticket Tracker — GitHub Issues
 
@@ -165,28 +166,29 @@ Document your project's authorization rules so agents apply them consistently.
 
 - **Setup**: `npm ci`, then copy `.env.example` to `.env` (ignored by git).
 - **Startup command**: `npm run dev`. It runs the `dev` script of each workspace that defines one: the
-  server (watch mode) and the Vite web app, once the server core and web app shell stories are done. Until
-  then it exits 0 without starting anything.
-- **Production-like run**: `npm start -w apps/server` serves the built client (after those stories).
+  server (watch mode, `apps/server`) and the Vite web app (`apps/web`).
+- **Production-like run**: `npm run build`, then `npm start -w apps/server`, which serves the built client.
 - **Local auth**: none yet; accounts arrive in a later feature.
 - **Local data**: SQLite file at `apps/server/data/synapse.db` (gitignored); override with `DB_PATH`.
 
 ## Build & Test Commands
 
-- **Build, lint, type-check, audit and format**: listed per stack under **Stack Details**: **Build**,
-  **Build before tests** (`yes` when the test run does not compile the code; implementers run **Build**
-  first only then), **Lint** (check only), **Type-check** (empty when **Build** already type-checks),
-  **Dependency audit**, **Format** (changed files only). A stack that leaves a line empty has no such command.
+- **Build**: `npm run build`. **Build before tests**: yes (the test runner does not compile the code).
+- **Lint**: `npm run lint` (ESLint, then `prettier --check .`). **Type-check**: none, the build runs `tsc`.
+- **Dependency audit**: `npm run audit` (`npm audit --omit=dev --audit-level=high`).
+- **Format**: `npx prettier --write <changed files>`.
 - **Tests**: run through the test runner, never with a stack command:
-  `node .github/scripts/test/test.mjs <suite> --scope created|related` with the suites `unit`, `integration`,
-  `frontend`, `e2e` defined in `.github/scripts/test/suites/*.json` (edit those files to match your test
-  projects). See `.github/skills/test-runner/SKILL.md`.
-- **Fallback test commands** (only for a stack the runner has no suite for yet; delete the ones you do not use):
-  - **Unit tests**: _e.g._ `./mvnw test` / `npm test`
-  - **Integration tests**: _e.g._ `./mvnw verify` / `npm run test:integration`
+  `node .github/scripts/test/test.mjs <suite> --scope created|impacted` with the suites `unit`,
+  `integration`, `frontend` and `e2e`, defined in `.github/scripts/test/suites/*.json`.
+  See `.claude/skills/test-runner/SKILL.md`.
+- **E2E prerequisite**: the Playwright browsers, installed once with `npx playwright install chromium webkit`
+  (add `--with-deps` on Linux). The E2E suite needs a built app (`npm run build`).
+- **Full suites (humans and CI)**: `node .github/scripts/test/test.mjs <suite> --scope all` for each suite.
+  Before a pull request, run `node .github/scripts/test/test.mjs e2e --scope all --repeat 3`. CI runs the
+  E2E suite once, without `--repeat`.
 
 Agents run only the tests they wrote or changed (`--scope created`); `@code-review` runs the impacted tests
-(`--scope impacted`). The full suites run in your pipeline (through your own scripts, or `test.mjs <suite> --scope all`).
+(`--scope impacted`). The full suites run in CI and by the human before the pull request.
 
 Test and coverage output folders (e.g. `TestResults/`, `coverage/`, `test-results/`) are build
 artifacts: add them to `.gitignore`. `@pr-create` stops and reports any that show up as untracked.
@@ -203,8 +205,9 @@ rest; `@test-review` judges the survivors. Add the tool's output folders (e.g. `
 
 ## Terminal & Shell
 
-- **Default shell**: _e.g._ PowerShell (Windows) | zsh (macOS/Linux)
-- Use the syntax matching your shell for all terminal commands.
+- **Default shell**: PowerShell on Windows for local development. CI steps run in bash on `ubuntu-latest`.
+- Give commands in a form that works in both: plain `npm` and `node` invocations, with no shell-specific
+  chaining or redirection.
 
 ## Project-Specific Conventions _(optional)_
 

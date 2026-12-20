@@ -42,8 +42,13 @@ export default defineConfig({
     { name: 'desktop-chromium', use: { ...devices['Desktop Chrome'] } },
     {
       name: 'phone-chromium',
-      testMatch: 'journeys.spec.ts',
+      testMatch: ['journeys.spec.ts', 'smoke.spec.ts'],
       use: { ...devices['Pixel 5'], viewport: { width: 320, height: 568 } },
+    },
+    {
+      name: 'desktop-webkit',
+      testMatch: 'smoke.spec.ts',
+      use: { ...devices['Desktop Safari'] },
     },
   ],
   webServer: {
