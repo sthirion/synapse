@@ -7,6 +7,9 @@
     "test": "playwright test",
     "lint": "eslint ."
   },
+  "dependencies": {
+    "@synapse/shared": "0.1.0"
+  },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
     "@playwright/test": "^1.66.1"
