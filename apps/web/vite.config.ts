@@ -24,7 +24,8 @@ export function createViteConfig(env: Readonly<Record<string, string | undefined
       coverage: {
         provider: 'v8',
         include: ['src/**/*.{ts,tsx}'],
-        exclude: ['src/**/*.test.{ts,tsx}', 'src/test/**'],
+        // The fixture is proven by `tsc -b`, not by running it.
+        exclude: ['src/**/*.test.{ts,tsx}', 'src/test/**', 'src/**/*.fixture.ts', 'src/**/*.d.ts'],
       },
     },
   });

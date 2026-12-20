@@ -1,15 +1,16 @@
 import { useId, useRef, useState, type SubmitEvent } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 
 const JOIN_CODE_PATTERN = /^[0-9]{6}$/;
-const JOIN_CODE_ERROR = 'Enter the 6-digit session code.';
 
 interface JoinFormProps {
   readonly initialCode: string;
 }
 
 function JoinForm({ initialCode }: JoinFormProps) {
+  const { t } = useTranslation();
   const [code, setCode] = useState(initialCode);
   // Counts failed submits; it keys the alert so assistive technology announces every failure.
   const [failedSubmits, setFailedSubmits] = useState(0);
@@ -31,7 +32,7 @@ function JoinForm({ initialCode }: JoinFormProps) {
 
   return (
     <form noValidate onSubmit={handleSubmit} className="form">
-      <label htmlFor={inputId}>Session code</label>
+      <label htmlFor={inputId}>{t('join.codeLabel')}</label>
       <input
         ref={inputRef}
         id={inputId}
@@ -46,22 +47,23 @@ function JoinForm({ initialCode }: JoinFormProps) {
       />
       {hasError ? (
         <p key={failedSubmits} id={errorId} role="alert" className="form__error">
-          {JOIN_CODE_ERROR}
+          {t('join.codeError')}
         </p>
       ) : null}
       <button type="submit" className="button button--primary">
-        Join
+        {t('join.submit')}
       </button>
     </form>
   );
 }
 
 export function JoinPage() {
+  const { t } = useTranslation();
   const { code } = useParams();
-  useDocumentTitle('Join a session - Synapse');
+  useDocumentTitle(t('join.title'));
   return (
     <>
-      <h1>Join a session</h1>
+      <h1>{t('join.heading')}</h1>
       <JoinForm key={code ?? ''} initialCode={code ?? ''} />
     </>
   );

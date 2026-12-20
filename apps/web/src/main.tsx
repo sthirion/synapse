@@ -1,4 +1,5 @@
 import './zod-config';
+import './i18n';
 import { QueryClient } from '@tanstack/react-query';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';

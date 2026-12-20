@@ -1,14 +1,16 @@
+import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 
 export function NotFoundPage() {
-  useDocumentTitle('Page not found - Synapse');
+  const { t } = useTranslation();
+  useDocumentTitle(t('notFound.title'));
   return (
     <>
-      <h1>Page not found</h1>
-      <p>We could not find that page.</p>
+      <h1>{t('notFound.heading')}</h1>
+      <p>{t('notFound.message')}</p>
       <Link className="button button--secondary" to="/">
-        Go to the home page
+        {t('notFound.goHome')}
       </Link>
     </>
   );

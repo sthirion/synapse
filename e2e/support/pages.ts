@@ -11,7 +11,8 @@ export interface ShellPage {
   readonly prepare?: (page: Page) => Promise<void>;
 }
 
-const COMMON_STOPS = ['Skip to main content', 'Synapse'] as const;
+/** The shared header stops: skip link, brand link, theme toggle. */
+export const COMMON_STOPS = ['Skip to main content', 'Synapse', 'Theme: System'] as const;
 
 export async function triggerJoinError(page: Page): Promise<void> {
   await page.getByLabel('Session code').fill('abc');

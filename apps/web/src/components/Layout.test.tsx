@@ -31,6 +31,18 @@ describe('Layout', () => {
     expect(screen.getByRole('link', { name: 'Skip to main content' })).toHaveFocus();
   });
 
+  it('tabs from the skip link to the brand link to the theme toggle', async () => {
+    const user = userEvent.setup();
+    renderApp('/');
+
+    await user.tab();
+    await user.tab();
+    expect(screen.getByRole('link', { name: 'Synapse' })).toHaveFocus();
+    await user.tab();
+
+    expect(screen.getByRole('button', { name: 'Theme: System' })).toHaveFocus();
+  });
+
   it('moves focus to main when the skip link is activated', async () => {
     const user = userEvent.setup();
     renderApp('/');
