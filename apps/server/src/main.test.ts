@@ -1,5 +1,6 @@
 import { createServer } from 'node:net';
 import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
 import { describe, expect, it } from 'vitest';
 import { ConfigError } from './config.js';
 import { formatStartupFailure, main } from './main.js';
@@ -30,7 +31,7 @@ describe('main', () => {
     const codes: number[] = [];
     try {
       await main({
-        env: { PORT: String(port), HOST: '127.0.0.1' },
+        env: { PORT: String(port), HOST: '127.0.0.1', STATIC_DIR: tmpdir() },
         write: (line) => lines.push(line),
         setExitCode: (code) => codes.push(code),
       });
