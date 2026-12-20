@@ -64,6 +64,13 @@ describe('loadConfig valid values', () => {
       DB_PATH: ':memory:',
       STATIC_DIR: 'public',
       LOG_LEVEL: 'debug',
+      MAIL_TRANSPORT: 'smtp',
+      MAIL_FROM: 'no-reply@example.com',
+      SMTP_HOST: 'smtp.example.com',
+      SMTP_PORT: '587',
+      SMTP_SECURE: 'false',
+      SMTP_USER: 'user',
+      SMTP_PASSWORD: 'password',
     });
     expect(config).toEqual({
       nodeEnv: 'production',
@@ -73,6 +80,17 @@ describe('loadConfig valid values', () => {
       dbPath: ':memory:',
       staticDir: path.resolve('public'),
       logLevel: 'debug',
+      mail: {
+        transport: 'smtp',
+        from: 'no-reply@example.com',
+        smtp: {
+          host: 'smtp.example.com',
+          port: 587,
+          secure: false,
+          user: 'user',
+          password: 'password',
+        },
+      },
     });
   });
 
@@ -156,5 +174,138 @@ describe('loadConfig invalid values', () => {
       'Invalid configuration: PORT must be an integer from 1 to 65535; LOG_LEVEL must be one of debug, info, warn, error.',
     );
     expect(error.name).toBe('ConfigError');
+  });
+});
+
+describe('mail configuration', () => {
+  const smtpEnv = {
+    MAIL_TRANSPORT: 'smtp',
+    MAIL_FROM: 'Synapse <no-reply@example.com>',
+    SMTP_HOST: 'smtp.example.com',
+    SMTP_PORT: '587',
+    SMTP_SECURE: 'false',
+    SMTP_USER: 'user-7f3a',
+    SMTP_PASSWORD: 'pw-9c1e',
+  };
+
+  it('defaults to the outbox and the local sender outside production', () => {
+    expect(loadConfig({}).mail).toEqual({
+      transport: 'outbox',
+      from: 'synapse <no-reply@localhost>',
+    });
+  });
+
+  it('reads a complete smtp configuration', () => {
+    expect(loadConfig({ NODE_ENV: 'production', ...smtpEnv }).mail).toEqual({
+      transport: 'smtp',
+      from: 'Synapse <no-reply@example.com>',
+      smtp: {
+        host: 'smtp.example.com',
+        port: 587,
+        secure: false,
+        user: 'user-7f3a',
+        password: 'pw-9c1e',
+      },
+    });
+  });
+
+  it('accepts a bare address as MAIL_FROM and SMTP_SECURE=true', () => {
+    const config = loadConfig({
+      ...smtpEnv,
+      MAIL_FROM: 'no-reply@example.com',
+      SMTP_SECURE: 'true',
+    });
+    expect(config.mail).toMatchObject({ from: 'no-reply@example.com', smtp: { secure: true } });
+  });
+
+  it('treats empty mail variables as unset', () => {
+    const config = loadConfig({ MAIL_TRANSPORT: '', MAIL_FROM: '' });
+    expect(config.mail.transport).toBe('outbox');
+    expect(config.mail.from).toBe(loadConfig({}).mail.from);
+  });
+
+  it('treats an empty SMTP_PASSWORD as unset with smtp', () => {
+    const error = catchConfigError({ ...smtpEnv, SMTP_PASSWORD: '' });
+    expect(error.variables).toEqual(['SMTP_PASSWORD']);
+  });
+
+  it('rejects an unknown transport in any environment without echoing it', () => {
+    const error = catchConfigError({ MAIL_TRANSPORT: 'sendgrid' });
+    expect(error.variables).toEqual(['MAIL_TRANSPORT']);
+    expect(error.message).not.toContain('sendgrid');
+  });
+
+  it('requires MAIL_TRANSPORT in production', () => {
+    expect(catchConfigError({ NODE_ENV: 'production' }).variables).toEqual(['MAIL_TRANSPORT']);
+  });
+
+  it('refuses the outbox in production', () => {
+    const error = catchConfigError({ NODE_ENV: 'production', MAIL_TRANSPORT: 'outbox' });
+    expect(error.variables).toEqual(['MAIL_TRANSPORT']);
+  });
+
+  it.each(['SMTP_HOST', 'SMTP_PORT', 'SMTP_SECURE', 'SMTP_USER', 'SMTP_PASSWORD', 'MAIL_FROM'])(
+    'requires %s with smtp',
+    (name) => {
+      const env: Record<string, string> = { ...smtpEnv };
+      delete env[name];
+      expect(catchConfigError(env).variables).toEqual([name]);
+    },
+  );
+
+  it('names every failing variable and never logs a value', () => {
+    const error = catchConfigError({
+      NODE_ENV: 'production',
+      ...smtpEnv,
+      SMTP_HOST: 'bad host!',
+      SMTP_PORT: '70000',
+      SMTP_SECURE: 'true',
+      MAIL_FROM: 'Ada <not-an-address>',
+    });
+    expect(error.variables).toEqual(['MAIL_FROM', 'SMTP_HOST', 'SMTP_PORT']);
+    for (const name of ['MAIL_FROM', 'SMTP_HOST', 'SMTP_PORT']) {
+      expect(error.message).toContain(name);
+    }
+    for (const value of ['bad host!', '70000', 'user-7f3a', 'pw-9c1e', 'not-an-address']) {
+      expect(error.message).not.toContain(value);
+    }
+  });
+
+  it.each(['Ada, Bob <a@b.io>', 'Ada; Bob <a@b.io>', 'Ada < a@b.io>', 'Ada  <a@b.io>'])(
+    'rejects MAIL_FROM %s',
+    (from) => {
+      expect(catchConfigError({ ...smtpEnv, MAIL_FROM: from }).variables).toEqual(['MAIL_FROM']);
+    },
+  );
+
+  it('rejects an invalid SMTP_SECURE', () => {
+    expect(catchConfigError({ ...smtpEnv, SMTP_SECURE: 'yes' }).variables).toEqual(['SMTP_SECURE']);
+  });
+
+  it('ignores invalid SMTP variables with the outbox', () => {
+    const config = loadConfig({ SMTP_HOST: 'bad host!', SMTP_PORT: '0', SMTP_SECURE: 'maybe' });
+    expect(config.mail.transport).toBe('outbox');
+  });
+
+  it('validates a set MAIL_FROM with the outbox', () => {
+    expect(catchConfigError({ MAIL_FROM: 'nope' }).variables).toEqual(['MAIL_FROM']);
+  });
+
+  it.each([
+    'Synapse <no-reply@example.com',
+    'Syn"apse <no-reply@example.com>',
+    'Syn<apse <no-reply@example.com>',
+    'Syn\r\nBcc: x@example.com <no-reply@example.com>',
+    `${'a'.repeat(65)} <no-reply@example.com>`,
+    ' no-reply@example.com',
+    'Synapse <no-reply>',
+    'no-reply@example.com\nBcc: x@example.com',
+  ])('rejects MAIL_FROM %j', (from) => {
+    expect(catchConfigError({ MAIL_FROM: from }).variables).toEqual(['MAIL_FROM']);
+  });
+
+  it('accepts a 64 character MAIL_FROM name', () => {
+    const from = `${'a'.repeat(64)} <no-reply@example.com>`;
+    expect(loadConfig({ MAIL_FROM: from }).mail.from).toBe(from);
   });
 });

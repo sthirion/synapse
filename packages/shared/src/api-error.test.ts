@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ApiError, ApiErrorCode, ApiErrorDetail } from './api-error.js';
 
 describe('ApiErrorCode', () => {
-  it('lists exactly the seven documented codes', () => {
+  it('lists exactly the thirteen documented codes', () => {
     expect(ApiErrorCode.options).toEqual([
       'validation_failed',
       'unauthenticated',
@@ -11,7 +11,29 @@ describe('ApiErrorCode', () => {
       'not_found',
       'payload_too_large',
       'internal_error',
+      'invalid_credentials',
+      'email_not_verified',
+      'password_rejected',
+      'invalid_current_password',
+      'invalid_token',
+      'rate_limited',
     ]);
+  });
+
+  it.each([
+    'invalid_credentials',
+    'email_not_verified',
+    'password_rejected',
+    'invalid_current_password',
+    'invalid_token',
+    'rate_limited',
+    'not_found',
+  ])('accepts %s', (code) => {
+    expect(ApiErrorCode.safeParse(code).success).toBe(true);
+  });
+
+  it('rejects an unknown code', () => {
+    expect(ApiErrorCode.safeParse('no_such_code').success).toBe(false);
   });
 });
 

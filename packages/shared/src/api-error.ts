@@ -8,6 +8,12 @@ export const ApiErrorCode = z.enum([
   'not_found',
   'payload_too_large',
   'internal_error',
+  'invalid_credentials',
+  'email_not_verified',
+  'password_rejected',
+  'invalid_current_password',
+  'invalid_token',
+  'rate_limited',
 ]);
 export type ApiErrorCode = z.infer<typeof ApiErrorCode>;
 

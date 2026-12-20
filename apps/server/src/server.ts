@@ -7,6 +7,7 @@ import { loadConfig } from './config.js';
 import { runMigrations } from './db/migrate.js';
 import { openSqlite } from './db/sqlite.js';
 import { createLogger } from './logger.js';
+import { createOutboxStore } from './mail/outbox-transport.js';
 import type { Logger } from './logger.js';
 
 export interface StartServerOptions {
@@ -47,7 +48,8 @@ export function startServer({
     }
     let server: ServerType;
     try {
-      const app = createApp({ config, logger });
+      // One store for the process: the mail transport wired in #10 must receive this same instance.
+      const app = createApp({ config, logger, outbox: createOutboxStore() });
       server = serve({ fetch: app.fetch, hostname: config.host, port: config.port }, () => {
         server.off('error', onListenError);
         logger.info('server_started', {

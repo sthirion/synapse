@@ -13,6 +13,8 @@ import {
   securityHeaders,
   type AppEnv,
 } from './middleware.js';
+import { createOutboxStore, type OutboxStore } from './mail/outbox-transport.js';
+import { registerDevOutbox } from './routes/dev-outbox.js';
 import { checkStaticDir, createStaticHandler } from './static.js';
 
 export type App = Hono<AppEnv>;
@@ -22,9 +24,11 @@ export interface CreateAppOptions {
   logger: Logger;
   /** Mounts extra routes before the not-found handler (used by tests). */
   registerRoutes?: (app: App) => void;
+  /** The store behind GET /api/dev/outbox; share it with the outbox mail transport. */
+  outbox?: OutboxStore;
 }
 
-export function createApp({ config, logger, registerRoutes }: CreateAppOptions): App {
+export function createApp({ config, logger, registerRoutes, outbox }: CreateAppOptions): App {
   const app = new Hono<AppEnv>();
   const version = getAppVersion();
 
@@ -57,6 +61,10 @@ export function createApp({ config, logger, registerRoutes }: CreateAppOptions):
     const body: HealthResponse = { status: 'ok', version };
     return c.json(body);
   });
+
+  if (config.mail.transport === 'outbox' && config.nodeEnv !== 'production') {
+    registerDevOutbox(app, outbox ?? createOutboxStore());
+  }
 
   registerRoutes?.(app);
 

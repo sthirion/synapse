@@ -1,4 +1,13 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { createServer, Server as NetServer } from 'node:net';
 import type { AddressInfo } from 'node:net';
 import { Server } from 'node:http';
@@ -23,6 +32,13 @@ vi.mock('./db/migrate.js', async (importOriginal) => {
     },
   };
 });
+
+// The shipped migrations: every fresh database holds exactly one row per journal entry.
+const SHIPPED_MIGRATION_COUNT = (
+  JSON.parse(
+    readFileSync(fileURLToPath(new URL('../drizzle/meta/_journal.json', import.meta.url)), 'utf8'),
+  ) as { entries: unknown[] }
+).entries.length;
 
 const HOST = '127.0.0.1';
 const MAX_START_ATTEMPTS = 5;
@@ -205,7 +221,7 @@ describe('database startup (AC-1)', () => {
 
     // Then
     expect(existsSync(dbFile)).toBe(true);
-    expect(readMigrations(dbFile)).toHaveLength(1);
+    expect(readMigrations(dbFile)).toHaveLength(SHIPPED_MIGRATION_COUNT);
     expect(health.status).toBe(200);
     expect(HealthResponse.parse(health.body).status).toBe('ok');
     expect(lines.filter((line) => line['msg'] === 'server_started')).toHaveLength(1);
@@ -233,7 +249,7 @@ describe('database startup (AC-1)', () => {
 
     // Then
     expect(snapshots.length).toBeGreaterThan(0);
-    expect(new Set(snapshots)).toEqual(new Set([1]));
+    expect(new Set(snapshots)).toEqual(new Set([SHIPPED_MIGRATION_COUNT]));
   });
 
   it('startServer with a failing migration never calls listen and closes the connection', async () => {
@@ -286,7 +302,7 @@ describe('database startup (AC-1)', () => {
     expect(health.status).toBe(200);
     expect(existsSync(':memory:')).toBe(false);
     const rows = lastConnection(pragma).prepare('SELECT hash FROM __drizzle_migrations').all();
-    expect(rows).toHaveLength(1);
+    expect(rows).toHaveLength(SHIPPED_MIGRATION_COUNT);
   });
 
   it('startServer with :memory: and a failing migration rejects, proving migrations run in memory', async () => {
@@ -321,7 +337,7 @@ describe('database restart (AC-2)', () => {
     const health = await getHealth(second.port);
 
     // Then
-    expect(before).toHaveLength(1);
+    expect(before).toHaveLength(SHIPPED_MIGRATION_COUNT);
     expect(readMigrations(dbFile)).toEqual(before);
     expect(health.status).toBe(200);
   });

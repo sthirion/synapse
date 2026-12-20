@@ -1,12 +1,28 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { emailSchema } from '@synapse/shared';
 
 export const NODE_ENVS = ['development', 'test', 'production'] as const;
 export const LOG_LEVELS = ['debug', 'info', 'warn', 'error'] as const;
 
+export const MAIL_TRANSPORTS = ['smtp', 'outbox'] as const;
+
 export type NodeEnv = (typeof NODE_ENVS)[number];
 export type LogLevel = (typeof LOG_LEVELS)[number];
+
+export type MailTransportName = (typeof MAIL_TRANSPORTS)[number];
+
+export interface SmtpConfig {
+  host: string;
+  port: number;
+  secure: boolean;
+  user: string;
+  password: string;
+}
+
+export type MailConfig =
+  { transport: 'outbox'; from: string } | { transport: 'smtp'; from: string; smtp: SmtpConfig };
 
 export interface Config {
   nodeEnv: NodeEnv;
@@ -16,6 +32,7 @@ export interface Config {
   dbPath: string;
   staticDir: string | undefined;
   logLevel: LogLevel;
+  mail: MailConfig;
 }
 
 export class ConfigError extends Error {
@@ -43,7 +60,11 @@ const DEFAULTS = {
   host: '127.0.0.1',
   publicOrigin: 'http://localhost:3300',
   logLevel: 'info',
+  mailFrom: 'synapse <no-reply@localhost>',
 } as const;
+
+const MAX_MAIL_NAME_LENGTH = 64;
+const MAIL_FROM_WITH_NAME = /^([^<>",;\p{Cc}]+) <([^<>\s\p{Cc}]+)>$/u;
 
 type Env = Record<string, string | undefined>;
 
@@ -90,10 +111,97 @@ function parsePublicOrigin(value: string): string | undefined {
   return isHttp && !hasExtras ? url.origin : undefined;
 }
 
+/** Accepts `address` or `Name <address>`; the name cannot hold characters that inject headers. */
+function parseMailFrom(value: string): string | undefined {
+  if (isPadded(value)) return undefined;
+  const withName = MAIL_FROM_WITH_NAME.exec(value);
+  if (withName) {
+    const [, name = '', address = ''] = withName;
+    const nameValid = [...name].length <= MAX_MAIL_NAME_LENGTH && name === name.trim();
+    return nameValid && emailSchema.safeParse(address).success ? value : undefined;
+  }
+  return emailSchema.safeParse(value).success && value === value.trim() ? value : undefined;
+}
+
+function parseSecure(value: string): boolean | undefined {
+  if (value === 'true') return true;
+  if (value === 'false') return false;
+  return undefined;
+}
+
 export const DEFAULT_STATIC_DIR = path.join(REPO_ROOT, 'apps', 'web', 'dist');
 
 function defaultStaticDir(): string | undefined {
   return existsSync(DEFAULT_STATIC_DIR) ? DEFAULT_STATIC_DIR : undefined;
+}
+
+function loadMailConfig(
+  env: Env,
+  nodeEnv: NodeEnv,
+  fail: (name: string, problem: string) => void,
+): MailConfig {
+  const rawTransport = readVariable(env, 'MAIL_TRANSPORT');
+  let transport: MailTransportName | undefined;
+  if (rawTransport === undefined) {
+    if (nodeEnv === 'production') fail('MAIL_TRANSPORT', 'is required in production');
+    else transport = 'outbox';
+  } else {
+    transport = parseOneOf(rawTransport, MAIL_TRANSPORTS);
+    if (!transport) fail('MAIL_TRANSPORT', `must be one of ${MAIL_TRANSPORTS.join(', ')}`);
+    else if (transport === 'outbox' && nodeEnv === 'production') {
+      fail('MAIL_TRANSPORT', 'must be smtp in production');
+    }
+  }
+
+  const rawFrom = readVariable(env, 'MAIL_FROM');
+  let from: string = DEFAULTS.mailFrom;
+  if (rawFrom !== undefined) {
+    const parsed = parseMailFrom(rawFrom);
+    if (parsed !== undefined) from = parsed;
+    else fail('MAIL_FROM', 'must be an address or Name <address> without special characters');
+  } else if (transport === 'smtp') {
+    fail('MAIL_FROM', 'is required with the smtp transport');
+  }
+
+  if (transport !== 'smtp') return { transport: 'outbox', from };
+
+  const rawHost = readVariable(env, 'SMTP_HOST');
+  let host = '';
+  if (rawHost === undefined) fail('SMTP_HOST', 'is required with the smtp transport');
+  else {
+    const parsed = parseHost(rawHost);
+    if (parsed !== undefined) host = parsed;
+    else fail('SMTP_HOST', 'must be a host name or IP address without brackets or spaces');
+  }
+
+  const rawPort = readVariable(env, 'SMTP_PORT');
+  let port = 0;
+  if (rawPort === undefined) fail('SMTP_PORT', 'is required with the smtp transport');
+  else {
+    const parsed = parsePort(rawPort);
+    if (parsed !== undefined) port = parsed;
+    else fail('SMTP_PORT', `must be an integer from ${MIN_PORT} to ${MAX_PORT}`);
+  }
+
+  const rawSecure = readVariable(env, 'SMTP_SECURE');
+  let secure = false;
+  if (rawSecure === undefined) fail('SMTP_SECURE', 'is required with the smtp transport');
+  else {
+    const parsed = parseSecure(rawSecure);
+    if (parsed !== undefined) secure = parsed;
+    else fail('SMTP_SECURE', 'must be true or false');
+  }
+
+  const user = readVariable(env, 'SMTP_USER');
+  if (user === undefined) fail('SMTP_USER', 'is required with the smtp transport');
+  const password = readVariable(env, 'SMTP_PASSWORD');
+  if (password === undefined) fail('SMTP_PASSWORD', 'is required with the smtp transport');
+
+  return {
+    transport,
+    from,
+    smtp: { host, port, secure, user: user ?? '', password: password ?? '' },
+  };
 }
 
 export function loadConfig(env: Env = process.env): Config {
@@ -159,7 +267,9 @@ export function loadConfig(env: Env = process.env): Config {
     else fail('LOG_LEVEL', `must be one of ${LOG_LEVELS.join(', ')}`);
   }
 
+  const mail = loadMailConfig(env, nodeEnv, fail);
+
   if (variables.length > 0) throw new ConfigError(variables, problems);
 
-  return { nodeEnv, port, host, publicOrigin, dbPath, staticDir, logLevel };
+  return { nodeEnv, port, host, publicOrigin, dbPath, staticDir, logLevel, mail };
 }
