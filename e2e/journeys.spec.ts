@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { JOIN_CODE_ERROR } from './support/pages';
+import { JOIN_CODE_ERROR, LANDING } from './support/pages';
 
 test.describe('Web app shell journeys @TEST', () => {
   test('visitor reaches the join page and the sign-in page from the landing page', async ({
@@ -91,9 +91,9 @@ test.describe('Web app shell journeys @TEST', () => {
     // Given
     await page.goto('/');
     const join = page.getByRole('link', { name: 'Join a session' });
-    await page.keyboard.press('Tab');
-    await page.keyboard.press('Tab');
-    await page.keyboard.press('Tab');
+    for (let press = 0; press <= LANDING.tabStops.indexOf('Join a session'); press += 1) {
+      await page.keyboard.press('Tab');
+    }
     await expect(join).toBeFocused();
 
     // When

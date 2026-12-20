@@ -1,4 +1,5 @@
 :root {
+  color-scheme: light;
   --color-background: #ffffff;
   --color-text: #1a1a1a;
   --color-primary: #1d4ed8;
@@ -14,4 +15,29 @@
   --content-max-width: 40rem;
   --radius: 0.5rem;
   --font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+
+/* System: no data-theme attribute, the browser's colour scheme decides. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    color-scheme: dark;
+    --color-background: #121212;
+    --color-text: #f2f2f2;
+    --color-primary: #93b4ff;
+    --color-primary-text: #0b1220;
+    --color-border: #9ca3af;
+    --color-error: #ff8a9b;
+    --color-focus: #93b4ff;
+  }
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --color-background: #121212;
+  --color-text: #f2f2f2;
+  --color-primary: #93b4ff;
+  --color-primary-text: #0b1220;
+  --color-border: #9ca3af;
+  --color-error: #ff8a9b;
+  --color-focus: #93b4ff;
 }

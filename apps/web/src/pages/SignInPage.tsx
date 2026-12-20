@@ -1,14 +1,16 @@
+import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 
 export function SignInPage() {
-  useDocumentTitle('Sign in - Synapse');
+  const { t } = useTranslation();
+  useDocumentTitle(t('signIn.title'));
   return (
     <>
-      <h1>Sign in</h1>
-      <p>Signing in is not available yet.</p>
+      <h1>{t('signIn.heading')}</h1>
+      <p>{t('signIn.unavailable')}</p>
       <Link className="button button--secondary" to="/">
-        Back to the home page
+        {t('signIn.backHome')}
       </Link>
     </>
   );

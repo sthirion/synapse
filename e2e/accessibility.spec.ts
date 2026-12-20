@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { blockingAxeRules, collectTabStops, documentProblems } from './support/accessibility';
-import { openShellPage, SHELL_PAGES } from './support/pages';
+import { COMMON_STOPS, openShellPage, SHELL_PAGES } from './support/pages';
+import { THEME_STATES, applyThemeState } from './support/theme';
 
 const BROKEN_FIXTURE = `<!doctype html>
 <html lang="en">
@@ -11,8 +12,8 @@ const BROKEN_FIXTURE = `<!doctype html>
   <body><main><h1>Broken</h1><button></button></main></body>
 </html>`;
 
-/** The skip link and the brand link come before the page heading. */
-const HEADER_STOPS = 2;
+/** The skip link, the brand link and the theme toggle come before the page heading. */
+const HEADER_STOPS = COMMON_STOPS.length;
 
 test.describe('Accessibility of the shell @TEST', () => {
   for (const shellPage of SHELL_PAGES) {
@@ -56,6 +57,24 @@ test.describe('Accessibility of the shell @TEST', () => {
       expect(stops.map((stop) => stop.name)).toEqual(shellPage.tabStops.slice(skipped));
       expect(stops.filter((stop) => !stop.hasVisibleFocus)).toEqual([]);
     });
+  }
+
+  for (const state of THEME_STATES) {
+    for (const shellPage of SHELL_PAGES) {
+      test(`${shellPage.name} page has no serious or critical axe violation in ${state.name}`, async ({
+        page,
+      }) => {
+        // Given
+        await applyThemeState(page, state);
+        await openShellPage(page, shellPage);
+
+        // When
+        const rules = await blockingAxeRules(page);
+
+        // Then
+        expect(rules).toEqual([]);
+      });
+    }
   }
 
   test('the same checks fail on a broken fixture with an unnamed button and no zoom', async ({
