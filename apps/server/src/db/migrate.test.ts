@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type Database from 'better-sqlite3';
@@ -42,6 +42,23 @@ function migrationRows(): { hash: string; created_at: number }[] {
   }[];
 }
 
+/** The tables the shipped migrations create, apart from Drizzle's own bookkeeping table. */
+const SHIPPED_TABLES = [
+  'auth_identities',
+  'auth_rate_limits',
+  'auth_sessions',
+  'auth_verifications',
+  'users',
+];
+
+/** One row per entry in the journal of the shipped migrations folder. */
+function shippedMigrationCount(): number {
+  const journal = JSON.parse(
+    readFileSync(path.join(DEFAULT_MIGRATIONS_FOLDER, 'meta', '_journal.json'), 'utf8'),
+  ) as { entries: unknown[] };
+  return journal.entries.length;
+}
+
 const CREATE_ITEMS: FixtureMigration = {
   tag: '0000_items',
   sql: 'CREATE TABLE items (id TEXT PRIMARY KEY);',
@@ -62,25 +79,25 @@ afterEach(() => {
 });
 
 describe('runMigrations', () => {
-  it('runMigrations with the real baseline migration records exactly one row', () => {
+  it('runMigrations with the shipped migrations records one row per journal entry', () => {
     // When
     runMigrations(sqlite, DEFAULT_MIGRATIONS_FOLDER);
 
     // Then
-    expect(migrationRows()).toHaveLength(1);
+    expect(migrationRows()).toHaveLength(shippedMigrationCount());
   });
 
-  it('runMigrations with the real baseline migration creates no product table', () => {
+  it('runMigrations with the shipped migrations creates only the auth tables', () => {
     // When
     runMigrations(sqlite, DEFAULT_MIGRATIONS_FOLDER);
 
     // Then
     const tables = sqlite
       .prepare(
-        "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '\\_\\_%' ESCAPE '\\'",
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '\\_\\_%' ESCAPE '\\' ORDER BY name",
       )
       .all();
-    expect(tables).toEqual([]);
+    expect(tables).toEqual(SHIPPED_TABLES.map((name) => ({ name })));
   });
 
   it('runMigrations a second time skips applied migrations even when the SQL is not idempotent', () => {
