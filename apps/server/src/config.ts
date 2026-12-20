@@ -90,9 +90,10 @@ function parsePublicOrigin(value: string): string | undefined {
   return isHttp && !hasExtras ? url.origin : undefined;
 }
 
+export const DEFAULT_STATIC_DIR = path.join(REPO_ROOT, 'apps', 'web', 'dist');
+
 function defaultStaticDir(): string | undefined {
-  const candidate = path.join(REPO_ROOT, 'apps', 'web', 'dist');
-  return existsSync(candidate) ? candidate : undefined;
+  return existsSync(DEFAULT_STATIC_DIR) ? DEFAULT_STATIC_DIR : undefined;
 }
 
 export function loadConfig(env: Env = process.env): Config {

@@ -3,7 +3,7 @@ import type { Context } from 'hono';
 import type { HealthResponse } from '@synapse/shared';
 import { getAppVersion } from './app-version.js';
 import type { Config } from './config.js';
-import { NotFoundError, describeUnexpected, mapError } from './errors.js';
+import { describeUnexpected, mapError } from './errors.js';
 import type { Logger } from './logger.js';
 import {
   limitBody,
@@ -13,6 +13,7 @@ import {
   securityHeaders,
   type AppEnv,
 } from './middleware.js';
+import { checkStaticDir, createStaticHandler } from './static.js';
 
 export type App = Hono<AppEnv>;
 
@@ -59,7 +60,17 @@ export function createApp({ config, logger, registerRoutes }: CreateAppOptions):
 
   registerRoutes?.(app);
 
-  app.notFound((c) => respondToError(new NotFoundError(), c));
+  const notServedReason = checkStaticDir(config.staticDir);
+  if (notServedReason) logger.warn('client_not_served', { reason: notServedReason });
+  const serveClient = createStaticHandler(notServedReason ? undefined : config.staticDir);
+  // Defensive: maps errors here too, so the response never depends on Hono's middleware/notFound order.
+  app.notFound(async (c) => {
+    try {
+      return await serveClient(c);
+    } catch (error) {
+      return respondToError(error, c);
+    }
+  });
   app.onError(respondToError);
 
   return app;
