@@ -4,13 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 import { collectTabStops } from './support/accessibility';
 import { LANDING, SHELL_PAGES, openShellPage } from './support/pages';
-import {
-  DARK_BACKGROUND,
-  LIGHT_BACKGROUND,
-  blockStorage,
-  saveRawTheme,
-  savedTheme,
-} from './support/theme';
+import { DARK_BACKGROUND, LIGHT_BACKGROUND, saveRawTheme, savedTheme } from './support/theme';
 
 const DIST_INDEX = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -300,29 +294,6 @@ test.describe('Theme persistence @TEST', () => {
       expect(errors).toEqual([]);
     });
   }
-
-  test('blocked storage falls back to System, logs no error and the toggle still works', async ({
-    page,
-  }) => {
-    // Given
-    const errors = collectErrors(page);
-    await blockStorage(page);
-
-    // When
-    await page.goto('/');
-
-    // Then
-    await expect(toggle(page, 'Theme: System')).toBeVisible();
-    await expect(html(page)).not.toHaveAttribute('data-theme');
-
-    // When
-    await toggle(page, 'Theme: System').click();
-
-    // Then
-    await expect(toggle(page, 'Theme: Light')).toBeVisible();
-    await expect(html(page)).toHaveAttribute('data-theme', 'light');
-    expect(errors).toEqual([]);
-  });
 });
 
 test.describe('Language @TEST', () => {

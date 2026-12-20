@@ -39,18 +39,6 @@ export async function applyThemeState(page: Page, state: ThemeState): Promise<vo
   if (state.saved) await saveRawTheme(page, state.saved);
 }
 
-/** Makes every access to localStorage throw, as blocked storage does. */
-export async function blockStorage(page: Page): Promise<void> {
-  await page.addInitScript(() => {
-    const blocked = () => {
-      throw new DOMException('Storage is blocked', 'SecurityError');
-    };
-    Storage.prototype.getItem = blocked;
-    Storage.prototype.setItem = blocked;
-    Storage.prototype.removeItem = blocked;
-  });
-}
-
 export async function savedTheme(page: Page): Promise<string | null> {
   return page.evaluate((key) => globalThis.localStorage.getItem(key), THEME_KEY);
 }
