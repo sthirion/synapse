@@ -1,0 +1,18 @@
+import './zod-config';
+import { QueryClient } from '@tanstack/react-query';
+import { StrictMode } from 'react';
+import { createRoot } from 'react-dom/client';
+import { createBrowserRouter } from 'react-router';
+import { App } from './App';
+import { routes } from './routes';
+import './styles/theme.css';
+import './styles/global.css';
+
+const rootElement = document.getElementById('root');
+if (!rootElement) throw new Error('Missing #root element');
+
+createRoot(rootElement).render(
+  <StrictMode>
+    <App router={createBrowserRouter(routes)} queryClient={new QueryClient()} />
+  </StrictMode>,
+);
