@@ -1,13 +1,12 @@
 import { readFileSync } from 'node:fs';
-import { createServer, Server as NetServer } from 'node:net';
-import type { AddressInfo } from 'node:net';
+import { Server as NetServer } from 'node:net';
 import type { Server } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ServerType } from '@hono/node-server';
 import { main } from './main.js';
 import { startServer } from './server.js';
-import { SIGN_UP_PATH, TEST_EMAIL, TEST_NAME, TEST_PASSWORD } from './test-support.js';
+import { SIGN_UP_PATH, TEST_EMAIL, TEST_NAME, TEST_PASSWORD, freePort } from './test-support.js';
 
 const HOST = '127.0.0.1';
 
@@ -56,17 +55,6 @@ interface StartupResult {
   lines: string[];
   codes: number[];
   listen: ReturnType<typeof vi.spyOn>;
-}
-
-async function freePort(): Promise<number> {
-  const probe = createServer();
-  await new Promise<void>((resolve, reject) => {
-    probe.once('error', reject);
-    probe.listen(0, HOST, resolve);
-  });
-  const { port } = probe.address() as AddressInfo;
-  await new Promise<void>((resolve) => probe.close(() => resolve()));
-  return port;
 }
 
 async function startThroughMain(env: Record<string, string>): Promise<StartupResult> {

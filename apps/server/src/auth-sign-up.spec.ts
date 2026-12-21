@@ -120,8 +120,6 @@ describe('sign-up with a new email (AC-001)', () => {
     ['a whitespace-only name', { name: '   ' }, 'name'],
     ['a name of 51 code points', { name: 'N'.repeat(51) }, 'name'],
     ['a name with a control character', { name: 'Ada\u0007Lovelace' }, 'name'],
-    ['a password of 14 code points', { password: 'p'.repeat(14) }, 'password'],
-    ['a password of 129 code points', { password: 'p'.repeat(129) }, 'password'],
     ['a missing callbackURL', { callbackURL: undefined }, 'callbackURL'],
     ['a callbackURL that is not /verify-email', { callbackURL: '/elsewhere' }, 'callbackURL'],
     ['an unknown key image', { image: 'https://example.com/a.png' }, ''],
@@ -142,6 +140,29 @@ describe('sign-up with a new email (AC-001)', () => {
       const body = ApiError.parse(await response.json());
       expect(body.error.code).toBe('validation_failed');
       expect(body.error.details?.map((detail) => detail.path)).toEqual([path]);
+      expect(users(h)).toEqual([]);
+      expect(identities(h)).toEqual([]);
+      expect(h.sent).toEqual([]);
+    },
+  );
+
+  it.each([
+    ['a password of 14 code points', 'p'.repeat(14), 'too_short'],
+    ['a password of 129 code points', 'p'.repeat(129), 'too_long'],
+  ])(
+    'POST /api/auth/sign-up/email with %s returns 400 password_rejected and creates nothing (story 11 AC-001)',
+    async (_name, password, reason) => {
+      // Given
+      const h = createAuthHarness();
+
+      // When
+      const response = await h.signUp({ password });
+
+      // Then
+      expect(response.status).toBe(400);
+      const body = ApiError.parse(await response.json());
+      expect(body.error.code).toBe('password_rejected');
+      expect(body.error.details).toEqual([{ path: 'password', message: reason }]);
       expect(users(h)).toEqual([]);
       expect(identities(h)).toEqual([]);
       expect(h.sent).toEqual([]);

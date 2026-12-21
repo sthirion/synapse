@@ -35,6 +35,8 @@ export interface Config {
   mail: MailConfig;
   /** Signs verification links and session cookies. Never log or return it. */
   authSecret: string;
+  /** Whether new passwords are checked against the HIBP range API. Off by default in tests. */
+  hibpEnabled: boolean;
 }
 
 /** Public on purpose: used outside production only, and refused in production. */
@@ -296,7 +298,26 @@ export function loadConfig(env: Env = process.env): Config {
   const mail = loadMailConfig(env, nodeEnv, fail);
   const authSecret = loadAuthSecret(env, nodeEnv, fail);
 
+  const rawHibp = readVariable(env, 'HIBP_ENABLED');
+  let hibpEnabled = nodeEnv !== 'test';
+  if (rawHibp !== undefined) {
+    const parsed = parseSecure(rawHibp);
+    if (parsed !== undefined) hibpEnabled = parsed;
+    else fail('HIBP_ENABLED', 'must be true or false');
+  }
+
   if (variables.length > 0) throw new ConfigError(variables, problems);
 
-  return { nodeEnv, port, host, publicOrigin, dbPath, staticDir, logLevel, mail, authSecret };
+  return {
+    nodeEnv,
+    port,
+    host,
+    publicOrigin,
+    dbPath,
+    staticDir,
+    logLevel,
+    mail,
+    authSecret,
+    hibpEnabled,
+  };
 }

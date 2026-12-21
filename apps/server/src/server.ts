@@ -6,6 +6,7 @@ import { createApp } from './app.js';
 import { loadConfig } from './config.js';
 import { runMigrations } from './db/migrate.js';
 import { openSqlite } from './db/sqlite.js';
+import { createConfiguredPasswordPolicy } from './auth/password-policy.js';
 import { createLogger } from './logger.js';
 import { createDatabase } from './db/database.js';
 import { createMailService, createMailTransport } from './mail/mail-service.js';
@@ -53,7 +54,16 @@ export function startServer({
       // One store for the process: the mail transport writes to it and the dev route reads from it.
       const outbox = createOutboxStore();
       const mail = createMailService(createMailTransport(config, logger, outbox), logger);
-      const app = createApp({ config, logger, db: createDatabase(database), mail, outbox });
+      // Loaded once here: a missing common-password list stops startup before any port opens.
+      const passwordPolicy = createConfiguredPasswordPolicy({ config, logger });
+      const app = createApp({
+        config,
+        logger,
+        db: createDatabase(database),
+        mail,
+        outbox,
+        passwordPolicy,
+      });
       server = serve({ fetch: app.fetch, hostname: config.host, port: config.port }, () => {
         server.off('error', onListenError);
         logger.info('server_started', {

@@ -1,5 +1,11 @@
-import type { ApiError, ApiErrorCode, ApiErrorDetail } from '@synapse/shared';
+import type {
+  ApiError,
+  ApiErrorCode,
+  ApiErrorDetail,
+  PasswordRejectionReason,
+} from '@synapse/shared';
 import { HTTPException } from 'hono/http-exception';
+import type { PasswordField } from './auth/password-hook.js';
 
 export type ErrorStatus = 400 | 401 | 403 | 404 | 413 | 500;
 
@@ -22,6 +28,20 @@ export class ValidationError extends AppError {
   constructor(details: ApiErrorDetail[]) {
     super('Request is invalid.');
     this.details = details;
+  }
+}
+
+export const PASSWORD_REJECTED_MESSAGE = 'Password is not allowed.';
+
+/** A refused new password: one detail with the field and the reason code, never the password. */
+export class PasswordRejectedError extends AppError {
+  readonly status = 400;
+  readonly code = 'password_rejected';
+  override readonly details: [{ path: PasswordField; message: PasswordRejectionReason }];
+
+  constructor(reason: PasswordRejectionReason, field: PasswordField = 'password') {
+    super(PASSWORD_REJECTED_MESSAGE);
+    this.details = [{ path: field, message: reason }];
   }
 }
 
@@ -81,7 +101,9 @@ const INTERNAL_ERROR_MESSAGE = 'An unexpected error occurred.';
 
 function bodyFor(error: AppError): ApiError {
   const body: ApiError = { error: { code: error.code, message: error.message } };
-  if (error instanceof ValidationError) body.error.details = error.details;
+  if (error instanceof ValidationError || error instanceof PasswordRejectedError) {
+    body.error.details = error.details;
+  }
   return body;
 }
 

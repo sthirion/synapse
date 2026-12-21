@@ -1,6 +1,5 @@
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { connect, createServer, Server as NetServer } from 'node:net';
-import type { AddressInfo } from 'node:net';
+import { connect, Server as NetServer } from 'node:net';
 import { Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -13,7 +12,7 @@ import { DEFAULT_STATIC_DIR, loadConfig } from './config.js';
 import { createLogger } from './logger.js';
 import { createOutboxStore } from './mail/outbox-transport.js';
 import { startServer } from './server.js';
-import { createTestDatabase, createTestMail } from './test-support.js';
+import { closeServer, createTestDatabase, createTestMail, freePort } from './test-support.js';
 import { IMMUTABLE_CACHE_CONTROL, NO_CACHE } from './static.js';
 
 const HOST = '127.0.0.1';
@@ -88,24 +87,6 @@ afterEach(async () => {
 afterAll(() => {
   rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
-
-function closeServer(server: Server): Promise<void> {
-  return new Promise((resolve, reject) => {
-    server.close((error) => (error ? reject(error) : resolve()));
-    server.closeAllConnections();
-  });
-}
-
-async function freePort(): Promise<number> {
-  const probe = createServer();
-  await new Promise<void>((resolve, reject) => {
-    probe.once('error', reject);
-    probe.listen(0, HOST, resolve);
-  });
-  const { port } = probe.address() as AddressInfo;
-  await new Promise<void>((resolve) => probe.close(() => resolve()));
-  return port;
-}
 
 type LogLine = Record<string, unknown>;
 

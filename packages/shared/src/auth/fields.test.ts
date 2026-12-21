@@ -34,6 +34,28 @@ describe('passwordSchema', () => {
   it.each([[123], [null], [undefined]])('rejects non-string %s', (value) => {
     expect(ok(passwordSchema, value)).toBe(false);
   });
+
+  it('marks the short issue with params.reason too_short and keeps its message', () => {
+    const result = passwordSchema.safeParse('a'.repeat(14));
+    expect(
+      result.error?.issues.map((i) => [i.code, i.message, (i as { params?: unknown }).params]),
+    ).toEqual([['custom', 'Password must be at least 15 characters.', { reason: 'too_short' }]]);
+  });
+
+  it('marks the long issue with params.reason too_long and keeps its message', () => {
+    const result = passwordSchema.safeParse('a'.repeat(129));
+    expect(
+      result.error?.issues.map((i) => [i.code, i.message, (i as { params?: unknown }).params]),
+    ).toEqual([['custom', 'Password must be at most 128 characters.', { reason: 'too_long' }]]);
+  });
+
+  it('gives a non-string an issue without params.reason', () => {
+    const issue = passwordSchema.safeParse(123).error?.issues[0] as {
+      code: string;
+      params?: unknown;
+    };
+    expect([issue.code, issue.params]).toEqual(['invalid_type', undefined]);
+  });
 });
 
 describe('existingPasswordSchema', () => {

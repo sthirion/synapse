@@ -84,6 +84,7 @@ describe('loadConfig valid values', () => {
       staticDir: path.resolve('public'),
       logLevel: 'debug',
       authSecret: AUTH_SECRET,
+      hibpEnabled: true,
       mail: {
         transport: 'smtp',
         from: 'no-reply@example.com',
@@ -330,6 +331,38 @@ const smtpOnly = {
   SMTP_USER: 'user-7f3a',
   SMTP_PASSWORD: 'pw-9c1e',
 };
+
+describe('HIBP_ENABLED', () => {
+  const productionEnv = { NODE_ENV: 'production', AUTH_SECRET, ...smtpOnly };
+
+  it.each([
+    ['unset in development', { NODE_ENV: 'development' }, true],
+    ['unset with no NODE_ENV', {}, true],
+    [
+      'empty in development (as copied from .env.example)',
+      { NODE_ENV: 'development', HIBP_ENABLED: '' },
+      true,
+    ],
+    ['unset in production', productionEnv, true],
+    ['unset in test', { NODE_ENV: 'test' }, false],
+    ['empty in test', { NODE_ENV: 'test', HIBP_ENABLED: '' }, false],
+    ['true in test', { NODE_ENV: 'test', HIBP_ENABLED: 'true' }, true],
+    ['false in development', { NODE_ENV: 'development', HIBP_ENABLED: 'false' }, false],
+    ['false in production', { ...productionEnv, HIBP_ENABLED: 'false' }, false],
+    ['true in production', { ...productionEnv, HIBP_ENABLED: 'true' }, true],
+  ])('is resolved for %s', (_name, env, expected) => {
+    expect(loadConfig(env).hibpEnabled).toBe(expected);
+  });
+
+  it.each(['TRUE', 'False', '1', '0', 'yes', ' false', 'true ', 'on'])(
+    'rejects %j and names only the variable',
+    (value) => {
+      const error = catchConfigError({ HIBP_ENABLED: value });
+      expect(error.variables).toEqual(['HIBP_ENABLED']);
+      expect(error.message).toContain('HIBP_ENABLED must be true or false');
+    },
+  );
+});
 
 describe('AUTH_SECRET', () => {
   const FORTY = 'k'.repeat(40);
