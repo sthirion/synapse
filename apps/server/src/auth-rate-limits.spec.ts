@@ -315,25 +315,24 @@ describe('sign-up and resend are limited to 3 per minute per IP (AC-002)', () =>
     expect(response.status).toBe(VERIFY_WITHOUT_TOKEN_STATUS);
   });
 
-  it.each(['/api/auth/request-password-reset', '/api/auth/change-email'])(
-    'POST %s still returns 404 not_found through the public app before any limiter runs (AC-002)',
-    async (path) => {
-      // Given
-      const h = harness();
+  it('POST /api/auth/change-email still returns 404 not_found through the public app before any limiter runs (AC-002)', async () => {
+    // Given
+    const h = harness();
 
-      // When
-      const responses: Response[] = [];
-      for (let index = 0; index < SIGN_IN_RATE_RULE.max; index += 1) {
-        responses.push(await h.post(path, { email: TEST_EMAIL }, forwardedFor(IP_A)));
-      }
+    // When
+    const responses: Response[] = [];
+    for (let index = 0; index < SIGN_IN_RATE_RULE.max; index += 1) {
+      responses.push(
+        await h.post('/api/auth/change-email', { email: TEST_EMAIL }, forwardedFor(IP_A)),
+      );
+    }
 
-      // Then
-      for (const response of responses) {
-        expect(response.status).toBe(404);
-        expect(ApiError.parse(await response.json()).error.code).toBe('not_found');
-      }
-    },
-  );
+    // Then
+    for (const response of responses) {
+      expect(response.status).toBe(404);
+      expect(ApiError.parse(await response.json()).error.code).toBe('not_found');
+    }
+  });
 });
 
 describe('the 429 answer carries Retry-After through the rewrite (AC-003)', () => {

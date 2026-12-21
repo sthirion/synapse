@@ -5,6 +5,7 @@ import type { MailMessage, MailService } from '../mail/types.js';
 import { createTestDatabase } from '../test-support.js';
 import {
   ALLOWED_AUTH_ROUTES,
+  buildResetUrl,
   buildVerificationUrl,
   createAuthGateway,
   createAuthOptions,
@@ -108,6 +109,29 @@ describe('createAuthOptions', () => {
     });
   });
 
+  it('sets reset tokens to 30 minutes, revokes sessions on reset and wires the reset mail', async () => {
+    const { logger } = captureLogger();
+    const { mail, sent } = stubMail();
+    const result = createAuthOptions(
+      configFor(),
+      createTestDatabase().db,
+      mail,
+      logger,
+      stubPolicy,
+    );
+
+    expect(result.emailAndPassword).toMatchObject({
+      resetPasswordTokenExpiresIn: 1800,
+      revokeSessionsOnPasswordReset: true,
+    });
+    await result.emailAndPassword?.sendResetPassword?.({
+      user: { ...USER, emailVerified: true, createdAt: new Date(), updatedAt: new Date() },
+      url: 'ignored',
+      token: 'rEs3t',
+    });
+    expect(sent[0]).toMatchObject({ kind: 'reset-password', to: 'ada@example.com' });
+  });
+
   it('keeps sessions 30 days, refreshes after a day and disables the cookie cache', () => {
     expect(options().session).toEqual({
       expiresIn: 2_592_000,
@@ -166,6 +190,7 @@ describe('createAuthOptions', () => {
         '/sign-up/email': { window: 60, max: 3 },
         '/send-verification-email': { window: 60, max: 3 },
         '/request-password-reset': { window: 60, max: 3 },
+        '/reset-password': { window: 60, max: 5 },
         '/change-email': { window: 60, max: 3 },
       },
     });
@@ -234,13 +259,16 @@ describe('createAuthOptions', () => {
 });
 
 describe('ALLOWED_AUTH_ROUTES', () => {
-  it('lists exactly the five routes', () => {
+  it('lists exactly the eight routes', () => {
     expect(ALLOWED_AUTH_ROUTES.map((route) => `${route.method} ${route.path}`)).toEqual([
       'POST /api/auth/sign-up/email',
       'POST /api/auth/sign-in/email',
       'POST /api/auth/sign-out',
       'POST /api/auth/send-verification-email',
       'GET /api/auth/verify-email',
+      'POST /api/auth/request-password-reset',
+      'GET /api/auth/reset-password/:token',
+      'POST /api/auth/reset-password',
     ]);
   });
 });
@@ -277,6 +305,18 @@ describe('buildVerificationUrl', () => {
 
   it('encodes a token with reserved characters', () => {
     expect(buildVerificationUrl(ORIGIN, 'a&b=c')).toContain('token=a%26b%3Dc&');
+  });
+});
+
+describe('buildResetUrl', () => {
+  it('builds the fixed link with the token in the path and the encoded callback', () => {
+    expect(buildResetUrl(ORIGIN, 'aB3dE')).toBe(
+      `${ORIGIN}/api/auth/reset-password/aB3dE?callbackURL=%2Freset-password`,
+    );
+  });
+
+  it('encodes a token with reserved characters', () => {
+    expect(buildResetUrl(ORIGIN, 'a/b?c')).toContain('/reset-password/a%2Fb%3Fc?');
   });
 });
 
@@ -337,6 +377,71 @@ describe('mail callbacks', () => {
 
     expect(outcome).toBe('returned');
   });
+
+  it('sendResetPassword does not wait for a send that never finishes', async () => {
+    const { logger } = captureLogger();
+    const { mail } = stubMail(() => new Promise<void>(() => undefined));
+    const callbacks = createMailCallbacks(configFor(), mail, logger);
+
+    const outcome = await Promise.race([
+      callbacks.sendResetPassword({ user: USER, token: 't' }).then(() => 'returned'),
+      new Promise((resolve) => setTimeout(() => resolve('waited'), 200)),
+    ]);
+
+    expect(outcome).toBe('returned');
+  });
+
+  it('sendResetPassword starts one reset-password send with the fixed link, not the library url', async () => {
+    const { logger } = captureLogger();
+    const { mail, sent } = stubMail();
+
+    await createMailCallbacks(configFor(), mail, logger).sendResetPassword({
+      user: USER,
+      token: 'rEs3t',
+    });
+
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({
+      to: 'ada@example.com',
+      kind: 'reset-password',
+      userId: 'user-1',
+    });
+    expect(sent[0]?.text).toContain(
+      `${ORIGIN}/api/auth/reset-password/rEs3t?callbackURL=%2Freset-password`,
+    );
+    expect(sent[0]?.text).toContain('Hi Ada,');
+  });
+
+  it.each([
+    ['rejects', () => Promise.reject(new Error('smtp said ada@example.com'))],
+    [
+      'throws',
+      () => {
+        throw new Error('smtp said ada@example.com');
+      },
+    ],
+  ])(
+    'a reset send that %s leaves the callback resolved and logs only kind and userId',
+    async (_, send) => {
+      const { logger, lines } = captureLogger();
+      const { mail } = stubMail(send);
+
+      await createMailCallbacks(configFor(), mail, logger).sendResetPassword({
+        user: USER,
+        token: 'rEs3t',
+      });
+      await vi.waitFor(() => expect(lines).toHaveLength(1));
+
+      expect(lines[0]).toEqual({
+        time: expect.any(String) as unknown,
+        level: 'warn',
+        msg: 'mail_send_failed',
+        kind: 'reset-password',
+        userId: 'user-1',
+      });
+      expect(JSON.stringify(lines)).not.toContain('rEs3t');
+    },
+  );
 
   it('onExistingUserSignUp sends one already-registered mail with the sign-in and reset links', async () => {
     const { logger } = captureLogger();
