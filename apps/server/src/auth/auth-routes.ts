@@ -1,7 +1,9 @@
 import { z } from 'zod';
 import type { Context } from 'hono';
 import {
+  requestPasswordResetRequest,
   resendVerificationRequest,
+  resetPasswordRequest,
   signInRequest,
   signUpRequest,
   type ApiError,
@@ -21,6 +23,8 @@ import type { AppEnv } from '../middleware.js';
 import {
   ALLOWED_AUTH_ROUTES,
   AUTH_BASE_PATH,
+  RESET_LINK_ROUTE_PATH,
+  RESET_PASSWORD_PATH,
   VERIFY_EMAIL_PATH,
   type AllowedRoute,
   type AuthGateway,
@@ -38,7 +42,18 @@ const SIGN_UP_PATH = `${AUTH_BASE_PATH}/sign-up/email`;
 const SIGN_IN_PATH = `${AUTH_BASE_PATH}/sign-in/email`;
 const RESEND_PATH = `${AUTH_BASE_PATH}/send-verification-email`;
 const VERIFY_PATH = `${AUTH_BASE_PATH}/verify-email`;
+const REQUEST_RESET_PATH = `${AUTH_BASE_PATH}/request-password-reset`;
+const RESET_PATH = `${AUTH_BASE_PATH}${RESET_PASSWORD_PATH}`;
+const RESET_LINK_PREFIX = `${RESET_PATH}/`;
 const INVALID_TOKEN_REDIRECT = `${VERIFY_EMAIL_PATH}?error=INVALID_TOKEN`;
+const RESET_INVALID_TOKEN_REDIRECT = `${RESET_PASSWORD_PATH}?error=INVALID_TOKEN`;
+export const MAX_RESET_TOKEN_LENGTH = 256;
+const RESET_TOKEN_PATTERN = /^[A-Za-z0-9_-]+$/;
+/** Routes whose mail is limited per target email, with the name written to the log. */
+const EMAIL_LIMITED_ROUTES = new Map([
+  [RESEND_PATH, 'send-verification-email'],
+  [REQUEST_RESET_PATH, 'request-password-reset'],
+]);
 const LIBRARY_CODE_PATTERN = /^[A-Z0-9_]{1,64}$/;
 const JSON_CONTENT_TYPE = 'application/json';
 
@@ -50,12 +65,34 @@ const BODY_SCHEMAS: Record<string, z.ZodType> = {
   [SIGN_IN_PATH]: signInRequest,
   [RESEND_PATH]: resendVerificationRequest,
   [SIGN_OUT_PATH]: signOutRequest,
+  [REQUEST_RESET_PATH]: requestPasswordResetRequest,
+  [RESET_PATH]: resetPasswordRequest,
 };
 
-/** Exact, case-sensitive match on the raw URL path: no trailing-slash or percent-decoding rules. */
-export function findAllowedRoute(method: string, pathname: string): AllowedRoute | undefined {
-  return ALLOWED_AUTH_ROUTES.find((route) => route.method === method && route.path === pathname);
+/** The one path segment after the reset link prefix, or undefined for any other path. */
+export function resetLinkToken(pathname: string): string | undefined {
+  if (!pathname.startsWith(RESET_LINK_PREFIX)) return undefined;
+  const segment = pathname.slice(RESET_LINK_PREFIX.length);
+  return segment === '' || segment.includes('/') ? undefined : segment;
 }
+
+/**
+ * Case-sensitive match on the raw URL path, with no trailing-slash or percent-decoding rules. Every
+ * route is an exact match except the reset link, which takes exactly one segment after its prefix.
+ */
+export function findAllowedRoute(method: string, pathname: string): AllowedRoute | undefined {
+  return ALLOWED_AUTH_ROUTES.find((route) => {
+    if (route.method !== method) return false;
+    if (route.path === RESET_LINK_ROUTE_PATH) return resetLinkToken(pathname) !== undefined;
+    return route.path === pathname;
+  });
+}
+
+/** Routes where a length-only password failure is answered as `password_rejected`. */
+const LENGTH_MAPPED_FIELDS: ReadonlyMap<string, PasswordField> = new Map([
+  [SIGN_UP_PATH, 'password'],
+  [RESET_PATH, 'newPassword'],
+]);
 
 function isJsonContentType(contentType: string | null | undefined): boolean {
   const mediaType = (contentType ?? '').split(';')[0]?.trim().toLowerCase();
@@ -97,8 +134,9 @@ export function parseAuthBody(
   }
   const result = schema.safeParse(json);
   if (!result.success) {
-    const reason = pathname === SIGN_UP_PATH ? lengthReasonOf(result.error) : undefined;
-    if (reason) throw new PasswordRejectedError(reason, 'password');
+    const field = LENGTH_MAPPED_FIELDS.get(pathname);
+    const reason = field ? lengthReasonOf(result.error, field) : undefined;
+    if (field && reason) throw new PasswordRejectedError(reason, field);
     throw new ValidationError(toDetails(result.error));
   }
   return result.data;
@@ -108,10 +146,13 @@ export function parseAuthBody(
  * The reason when the password length is the only thing wrong with the body. Recognised by the
  * `params.reason` of the shared schema's custom issue, never by its message text.
  */
-export function lengthReasonOf(error: z.ZodError): 'too_short' | 'too_long' | undefined {
+export function lengthReasonOf(
+  error: z.ZodError,
+  field: PasswordField = 'password',
+): 'too_short' | 'too_long' | undefined {
   const [issue, ...others] = error.issues;
   if (!issue || others.length > 0 || issue.code !== 'custom') return undefined;
-  if (issue.path.length !== 1 || issue.path[0] !== 'password') return undefined;
+  if (issue.path.length !== 1 || issue.path[0] !== field) return undefined;
   const reason: unknown = issue.params?.['reason'];
   return reason === 'too_short' || reason === 'too_long' ? reason : undefined;
 }
@@ -128,7 +169,49 @@ export function parseVerifyQuery(search: URLSearchParams): { token: string } | u
   return { token };
 }
 
+/**
+ * The token of a followed reset link, when it is well formed and the one fixed callback is given
+ * exactly once. Anything else is answered with the error redirect and never reaches the library.
+ */
+export function parseResetLink(
+  token: string,
+  search: URLSearchParams,
+): { token: string } | undefined {
+  const callbacks = search.getAll('callbackURL');
+  if (callbacks.length !== 1 || callbacks[0] !== RESET_PASSWORD_PATH) return undefined;
+  if (token.length > MAX_RESET_TOKEN_LENGTH || !RESET_TOKEN_PATTERN.test(token)) return undefined;
+  return { token };
+}
+
+/**
+ * The relative redirect for the library's (absolute) answer to a reset link: the token page for the
+ * token that was asked about, the error page otherwise. No other location can leave this route.
+ */
+export function resetRedirectFor(
+  location: string | null,
+  token: string,
+  publicOrigin: string,
+): string {
+  if (location === null) return RESET_INVALID_TOKEN_REDIRECT;
+  let target: URL;
+  try {
+    target = new URL(location, publicOrigin);
+  } catch {
+    return RESET_INVALID_TOKEN_REDIRECT;
+  }
+  if (target.origin !== publicOrigin || target.pathname !== RESET_PASSWORD_PATH) {
+    return RESET_INVALID_TOKEN_REDIRECT;
+  }
+  const entries = [...target.searchParams.entries()];
+  const [entry] = entries;
+  if (entries.length === 1 && entry?.[0] === 'token' && entry[1] === token) {
+    return `${RESET_PASSWORD_PATH}?token=${encodeURIComponent(token)}`;
+  }
+  return RESET_INVALID_TOKEN_REDIRECT;
+}
+
 const MESSAGES = {
+  invalid_token: 'The reset link is invalid or has expired.',
   invalid_credentials: 'Invalid email or password.',
   email_not_verified: 'Email address not verified.',
   validation_failed: 'Request is invalid.',
@@ -175,6 +258,7 @@ export function rewriteLibraryError(
   status: number,
   libraryCode: string | undefined,
   field: PasswordField = 'password',
+  path?: string,
 ): RewrittenError {
   if (status === 429) return rewritten(429, 'rate_limited');
   const reason = libraryCode === undefined ? undefined : REASON_BY_LIBRARY_CODE.get(libraryCode);
@@ -190,6 +274,14 @@ export function rewriteLibraryError(
       },
       mapped: true,
     };
+  }
+  // The message is reset-specific, so only the reset route may answer it.
+  if (
+    status === 400 &&
+    path === RESET_PATH &&
+    (libraryCode === 'INVALID_TOKEN' || libraryCode === 'USER_NOT_FOUND')
+  ) {
+    return rewritten(400, 'invalid_token');
   }
   if (status === 401 && libraryCode === 'INVALID_EMAIL_OR_PASSWORD') {
     return rewritten(401, 'invalid_credentials');
@@ -300,10 +392,11 @@ export function registerAuthRoutes(
     c: Context<AppEnv>,
     response: Response,
     field?: PasswordField,
+    path?: string,
   ): Promise<Response> => {
     if (response.status < 400 || thrown.has(response)) return response;
     const libraryCode = await readLibraryCode(response);
-    const result = rewriteLibraryError(response.status, libraryCode, field);
+    const result = rewriteLibraryError(response.status, libraryCode, field, path);
     if (!result.mapped) {
       logger.error('auth_library_error', {
         requestId: c.get('requestId'),
@@ -336,13 +429,30 @@ export function registerAuthRoutes(
     return new Response(null, { status: response.status, headers: safe });
   };
 
+  const resetLink = async (c: Context<AppEnv>, token: string, url: URL): Promise<Response> => {
+    const query = parseResetLink(token, url.searchParams);
+    if (!query) return c.redirect(RESET_INVALID_TOKEN_REDIRECT, 302);
+    const search = `?callbackURL=${encodeURIComponent(RESET_PASSWORD_PATH)}`;
+    const headers = new Headers(c.req.raw.headers);
+    const response = await callLibrary(
+      c,
+      new Request(libraryUrl(`${RESET_LINK_PREFIX}${query.token}`, search), { headers }),
+    );
+    if (response.status < 300 || response.status >= 400) return finish(c, response);
+    // Only the relative token or error location is sent; the library's headers are not.
+    const location = resetRedirectFor(
+      response.headers.get('Location'),
+      query.token,
+      config.publicOrigin,
+    );
+    return new Response(null, { status: 302, headers: { Location: location } });
+  };
+
   /** Answers before the library when a limiter refuses; the answer never reveals the limiter. */
   const checkLimiters = (c: Context<AppEnv>, path: string, email: string): Response | undefined => {
-    if (path === RESEND_PATH && emailSendLimiter && !emailSendLimiter.tryConsume(email)) {
-      logger.info('email_send_limited', {
-        requestId: c.get('requestId'),
-        route: 'send-verification-email',
-      });
+    const limitedRoute = EMAIL_LIMITED_ROUTES.get(path);
+    if (limitedRoute !== undefined && emailSendLimiter && !emailSendLimiter.tryConsume(email)) {
+      logger.info('email_send_limited', { requestId: c.get('requestId'), route: limitedRoute });
       return jsonResponse({}, 200, new Headers());
     }
     // A refused reservation (locked, or failures plus attempts in flight at the maximum) gets
@@ -416,7 +526,8 @@ export function registerAuthRoutes(
       if (reserved !== undefined && !tracked) signInThrottle?.release(reserved);
     }
     if (response.status >= 400) {
-      return finish(c, response, PASSWORD_ROUTES.get(route.path.slice(AUTH_BASE_PATH.length)));
+      const field = PASSWORD_ROUTES.get(route.path.slice(AUTH_BASE_PATH.length));
+      return finish(c, response, field, route.path);
     }
     // The library success bodies hold the session token or a synthetic user: the client gets `{}`.
     const successHeaders = new Headers(response.headers);
@@ -428,7 +539,9 @@ export function registerAuthRoutes(
     const url = new URL(c.req.url);
     const route = findAllowedRoute(c.req.method, url.pathname);
     if (!route) throw new NotFoundError();
-    return route.method === 'GET' ? verifyEmail(c, url) : postRoute(c, route);
+    if (route.method === 'POST') return postRoute(c, route);
+    const token = route.path === RESET_LINK_ROUTE_PATH ? resetLinkToken(url.pathname) : undefined;
+    return token === undefined ? verifyEmail(c, url) : resetLink(c, token, url);
   });
 
   app.get(

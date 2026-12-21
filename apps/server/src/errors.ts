@@ -139,8 +139,16 @@ export function mapError(error: unknown): MappedError {
   };
 }
 
-/** Describes an unexpected thrown value for the log without including a non-Error value itself. */
+/**
+ * Describes an unexpected thrown value for the log without including a non-Error value itself.
+ * Hono 5 wraps a thrown non-Error in `new Error(<the string, if it is one>, { cause: <value> })`
+ * before it reaches `onError`; that wrapper's message would carry the value, so it is described by
+ * the type of its cause instead.
+ */
 export function describeUnexpected(error: unknown): Record<string, unknown> {
+  if (error instanceof Error && error.cause !== undefined && !(error.cause instanceof Error)) {
+    return { name: 'NonError', type: typeof error.cause };
+  }
   if (error instanceof Error) {
     return { name: error.name, message: error.message, stack: error.stack };
   }

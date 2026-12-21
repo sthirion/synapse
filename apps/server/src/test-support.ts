@@ -1,4 +1,4 @@
-import { createHmac } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import type { Server } from 'node:http';
 import { createServer as createNetServer } from 'node:net';
 import type { AddressInfo } from 'node:net';
@@ -130,6 +130,85 @@ export const SIGN_OUT_PATH = '/api/auth/sign-out';
 export const RESEND_PATH = '/api/auth/send-verification-email';
 export const VERIFY_PATH = '/api/auth/verify-email';
 export const ME_PATH = '/api/me';
+export const REQUEST_RESET_PATH = '/api/auth/request-password-reset';
+export const RESET_PASSWORD_PATH = '/api/auth/reset-password';
+export const RESET_PAGE_PATH = '/reset-password';
+
+/** The body of a password reset request for an address. */
+export const resetRequestBody = (email: string): { email: string; redirectTo: string } => ({
+  email,
+  redirectTo: RESET_PAGE_PATH,
+});
+
+/** `GET /api/me` with a session cookie, kept out of the recorded bodies (it answers the address). */
+export const meOf = (h: { app: App }, cookie: string): Promise<Response> | Response =>
+  h.app.request(ME_PATH, { headers: { Cookie: cookie } });
+
+/** Lets the pending (not awaited) mail sends settle; polls with `setImmediate`, never sleeps. */
+export async function waitForMails(
+  h: { mailsOf: (email: string, kind?: MailKind) => OutboxMessage[] },
+  email: string,
+  kind: MailKind,
+  count: number,
+): Promise<OutboxMessage[]> {
+  for (let attempt = 0; attempt < 1000; attempt += 1) {
+    const found = h.mailsOf(email, kind);
+    if (found.length >= count) return found;
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  }
+  throw new Error(`expected ${count} ${kind} mail(s) for the address`);
+}
+
+/** The newest reset link of an address: the path and query a browser follows, and its raw token. */
+export function resetLinkOf(
+  h: { mailsOf: (email: string, kind?: MailKind) => OutboxMessage[] },
+  email: string,
+): { url: string; path: string; token: string } {
+  const url = h.mailsOf(email, 'reset-password').at(-1)?.links[0];
+  if (!url) throw new Error('no reset mail');
+  const parsed = new URL(url);
+  const token = decodeURIComponent(parsed.pathname.slice(parsed.pathname.lastIndexOf('/') + 1));
+  return { url, path: `${parsed.pathname}${parsed.search}`, token };
+}
+
+/** Acceptable passwords for a reset (not common, not breached, 15+ code points). */
+export const NEW_PASSWORD = 'fresh-staple-Hq47-battery';
+export const SECOND_PASSWORD = 'second-staple-Wd58-battery';
+/** The query of a mailed reset link. */
+export const LINK_QUERY = `callbackURL=${encodeURIComponent(RESET_PAGE_PATH)}`;
+export const HIBP_RANGE_URL = 'https://api.pwnedpasswords.com/range/';
+
+const sha1Of = (password: string): string =>
+  createHash('sha1').update(password.normalize('NFKC'), 'utf8').digest('hex').toUpperCase();
+
+/** A range API stub that lists the given passwords as breached. */
+export function hibpStub(breached: string[]): (url: string) => Promise<Response> {
+  return (url) => {
+    const prefix = url.slice(HIBP_RANGE_URL.length);
+    const lines = breached
+      .filter((password) => sha1Of(password).startsWith(prefix))
+      .map((password) => `${sha1Of(password).slice(5)}:7`);
+    return Promise.resolve(
+      new Response(['0'.repeat(35) + ':0', ...lines].join('\r\n'), { status: 200 }),
+    );
+  };
+}
+
+/** Lets pending (not awaited) work settle for one macrotask. */
+export const flush = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+
+/** Requests a reset and returns the raw token of the newly mailed link. */
+export async function requestResetToken(
+  h: AuthHarness,
+  email: string = TEST_EMAIL,
+  extra?: PostExtra,
+): Promise<string> {
+  const before = h.mailsOf(email, 'reset-password').length;
+  const response = await h.post(REQUEST_RESET_PATH, resetRequestBody(email), extra);
+  expect(response.status).toBe(200);
+  await waitForMails(h, email, 'reset-password', before + 1);
+  return resetLinkOf(h, email).token;
+}
 
 export const TEST_HOST = '127.0.0.1';
 

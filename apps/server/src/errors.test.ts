@@ -106,4 +106,28 @@ describe('describeUnexpected', () => {
   it('describes a non-Error by type only', () => {
     expect(describeUnexpected('boom')).toEqual({ name: 'NonError', type: 'string' });
   });
+
+  it('describes a framework wrapper around a thrown string by the type of its cause', () => {
+    // Given Hono 5's wrapper of a thrown string: the message repeats the value
+    const wrapper = new Error('secret-value', { cause: 'secret-value' });
+
+    // When
+    const described = describeUnexpected(wrapper);
+
+    // Then
+    expect(described).toEqual({ name: 'NonError', type: 'string' });
+    expect(JSON.stringify(described)).not.toContain('secret-value');
+  });
+
+  it('describes a framework wrapper around a thrown object by the type of its cause', () => {
+    expect(describeUnexpected(new Error(undefined, { cause: { token: 'x' } }))).toEqual({
+      name: 'NonError',
+      type: 'object',
+    });
+  });
+
+  it('keeps the details of an Error whose cause is an Error', () => {
+    const described = describeUnexpected(new Error('outer', { cause: new Error('inner') }));
+    expect(described).toMatchObject({ name: 'Error', message: 'outer' });
+  });
 });

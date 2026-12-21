@@ -14,9 +14,11 @@ function policyReturning(reason: 'too_short' | 'too_long' | 'common' | 'breached
 }
 
 let noSession: Mock<() => Promise<PasswordContext | undefined>>;
+let noToken: Mock<(token: string) => Promise<PasswordContext>>;
 
 beforeEach(() => {
   noSession = vi.fn<() => Promise<PasswordContext | undefined>>(() => Promise.resolve({}));
+  noToken = vi.fn<(token: string) => Promise<PasswordContext>>(() => Promise.resolve({}));
 });
 
 async function thrownBy(run: () => Promise<unknown>): Promise<unknown> {
@@ -59,7 +61,7 @@ describe('runPasswordHook', () => {
   ])('checks the password field of %s', async (path, body, expected) => {
     const { policy, check } = policyReturning(undefined);
 
-    await runPasswordHook(policy, { path, body, sessionContext: noSession });
+    await runPasswordHook(policy, { path, body, sessionContext: noSession, tokenContext: noToken });
 
     expect(check).toHaveBeenCalledTimes(1);
     expect(check.mock.calls[0]?.[0]).toBe(expected);
@@ -78,6 +80,7 @@ describe('runPasswordHook', () => {
         path: '/sign-up/email',
         body: { password: 'secret-value-123' },
         sessionContext: noSession,
+        tokenContext: noToken,
       }),
     );
 
@@ -93,6 +96,7 @@ describe('runPasswordHook', () => {
       path: '/sign-up/email',
       body: { password: 'p', email: 'ada@example.com', name: 'Ada' },
       sessionContext: noSession,
+      tokenContext: noToken,
     });
 
     expect(check.mock.calls[0]?.[1]).toEqual({ email: 'ada@example.com', displayName: 'Ada' });
@@ -106,6 +110,7 @@ describe('runPasswordHook', () => {
       path: '/sign-up/email',
       body: { password: 'p', email: 5, name: '' },
       sessionContext: noSession,
+      tokenContext: noToken,
     });
 
     expect(check.mock.calls[0]?.[1]).toEqual({});
@@ -143,17 +148,56 @@ describe('runPasswordHook', () => {
     expect(check).not.toHaveBeenCalled();
   });
 
-  it('uses no account words on reset-password', async () => {
+  it('uses the account words of the reset token on reset-password', async () => {
     const { policy, check } = policyReturning(undefined);
+    const tokenContext = vi.fn<(token: string) => Promise<PasswordContext>>(() =>
+      Promise.resolve({ email: 'ada@example.com', displayName: 'Ada' }),
+    );
 
     await runPasswordHook(policy, {
       path: '/reset-password',
       body: { newPassword: 'p', token: 'x' },
       sessionContext: noSession,
+      tokenContext,
     });
 
-    expect(check.mock.calls[0]?.[1]).toEqual({});
+    expect(tokenContext).toHaveBeenCalledWith('x');
+    expect(check.mock.calls[0]?.[1]).toEqual({ email: 'ada@example.com', displayName: 'Ada' });
     expect(noSession).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a missing token', { newPassword: 'p' }],
+    ['an empty token', { newPassword: 'p', token: '' }],
+    ['a numeric token', { newPassword: 'p', token: 5 }],
+  ])(
+    'uses no account words on reset-password with %s and does not look one up',
+    async (_, body) => {
+      const { policy, check } = policyReturning(undefined);
+
+      await runPasswordHook(policy, {
+        path: '/reset-password',
+        body,
+        sessionContext: noSession,
+        tokenContext: noToken,
+      });
+
+      expect(check.mock.calls[0]?.[1]).toEqual({});
+      expect(noToken).not.toHaveBeenCalled();
+    },
+  );
+
+  it('does not look up a reset token on other routes', async () => {
+    const { policy } = policyReturning(undefined);
+
+    await runPasswordHook(policy, {
+      path: '/sign-up/email',
+      body: { password: 'p', token: 'x' },
+      sessionContext: noSession,
+      tokenContext: noToken,
+    });
+
+    expect(noToken).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -170,6 +214,7 @@ describe('runPasswordHook', () => {
       path,
       body: { password: 'p', newPassword: 'p' },
       sessionContext: noSession,
+      tokenContext: noToken,
     });
 
     expect(check).not.toHaveBeenCalled();
@@ -184,15 +229,95 @@ describe('runPasswordHook', () => {
   ])('leaves %s to the library on sign-up', async (_name, body) => {
     const { policy, check } = policyReturning('common');
 
-    await runPasswordHook(policy, { path: '/sign-up/email', body, sessionContext: noSession });
+    await runPasswordHook(policy, {
+      path: '/sign-up/email',
+      body,
+      sessionContext: noSession,
+      tokenContext: noToken,
+    });
 
     expect(check).not.toHaveBeenCalled();
   });
 });
 
 describe('createPasswordHook', () => {
-  const call = (policy: PasswordPolicy, path: string, body: unknown) =>
-    createPasswordHook(policy)({ path, body, headers: new Headers(), context: {} } as never);
+  interface Adapter {
+    findVerificationValue: Mock<(identifier: string) => Promise<unknown>>;
+    findUserById: Mock<(id: string) => Promise<unknown>>;
+  }
+
+  function adapterWith(verification: unknown, user: unknown): Adapter {
+    return {
+      findVerificationValue: vi.fn(() => Promise.resolve(verification)),
+      findUserById: vi.fn(() => Promise.resolve(user)),
+    };
+  }
+
+  const call = (
+    policy: PasswordPolicy,
+    path: string,
+    body: unknown,
+    internalAdapter: Adapter = adapterWith(null, null),
+  ) =>
+    createPasswordHook(policy)({
+      path,
+      body,
+      headers: new Headers(),
+      context: { internalAdapter },
+    } as never);
+
+  const FUTURE = new Date(Date.now() + 600_000);
+  const PAST = new Date(Date.now() - 1000);
+  const ADA = { id: 'u1', email: 'ada@example.com', name: 'Ada' };
+
+  it('passes the words of the token owner to the policy on reset-password', async () => {
+    const { policy, check } = policyReturning(undefined);
+    const adapter = adapterWith({ value: 'u1', expiresAt: FUTURE }, ADA);
+
+    await call(policy, '/reset-password', { newPassword: 'p', token: 'tok' }, adapter);
+
+    expect(adapter.findVerificationValue).toHaveBeenCalledWith('reset-password:tok');
+    expect(adapter.findUserById).toHaveBeenCalledWith('u1');
+    expect(check.mock.calls[0]?.[1]).toEqual({ email: 'ada@example.com', displayName: 'Ada' });
+  });
+
+  it.each([
+    ['an unknown token', null, ADA],
+    ['an expired token', { value: 'u1', expiresAt: PAST }, ADA],
+    ['a token whose user is gone', { value: 'u1', expiresAt: FUTURE }, null],
+  ])('uses no account words for %s', async (_, verification, user) => {
+    const { policy, check } = policyReturning(undefined);
+    const adapter = adapterWith(verification, user);
+
+    await call(policy, '/reset-password', { newPassword: 'p', token: 'tok' }, adapter);
+
+    expect(check.mock.calls[0]?.[1]).toEqual({});
+  });
+
+  it('still uses the account words for a token that expires at exactly now (AC-008)', async () => {
+    vi.useFakeTimers();
+    try {
+      const now = new Date('2026-01-01T00:00:00.000Z');
+      vi.setSystemTime(now);
+      const { policy, check } = policyReturning(undefined);
+      const adapter = adapterWith({ value: 'u1', expiresAt: new Date(now.getTime()) }, ADA);
+
+      await call(policy, '/reset-password', { newPassword: 'p', token: 'tok' }, adapter);
+
+      expect(check.mock.calls[0]?.[1]).toEqual({ email: 'ada@example.com', displayName: 'Ada' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not load the user for an unknown token', async () => {
+    const { policy } = policyReturning(undefined);
+    const adapter = adapterWith(null, ADA);
+
+    await call(policy, '/reset-password', { newPassword: 'p', token: 'tok' }, adapter);
+
+    expect(adapter.findUserById).not.toHaveBeenCalled();
+  });
 
   it('rejects a bad password on a route that sets one', async () => {
     const { policy } = policyReturning('breached');

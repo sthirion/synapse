@@ -12,7 +12,10 @@ import {
   findAllowedRoute,
   lengthReasonOf,
   parseAuthBody,
+  parseResetLink,
   parseVerifyQuery,
+  resetLinkToken,
+  resetRedirectFor,
   retryAfterSeconds,
   rewriteLibraryError,
 } from './auth-routes.js';
@@ -26,6 +29,9 @@ const SIGN_IN = '/api/auth/sign-in/email';
 const SIGN_OUT = '/api/auth/sign-out';
 const RESEND = '/api/auth/send-verification-email';
 const VERIFY = '/api/auth/verify-email';
+const REQUEST_RESET = '/api/auth/request-password-reset';
+const RESET = '/api/auth/reset-password';
+const RESET_LINK = `${RESET}/tok3n?callbackURL=%2Freset-password`;
 
 const validSignUp = {
   email: ' Ada@Example.COM ',
@@ -51,8 +57,31 @@ describe('findAllowedRoute', () => {
     ['POST', SIGN_OUT],
     ['POST', RESEND],
     ['GET', VERIFY],
+    ['POST', REQUEST_RESET],
+    ['POST', RESET],
   ])('allows %s %s', (method, path) => {
     expect(findAllowedRoute(method, path)).toEqual({ method, path });
+  });
+
+  it('allows GET of the reset link with one segment and names the pattern route', () => {
+    expect(findAllowedRoute('GET', `${RESET}/tok3n`)).toEqual({
+      method: 'GET',
+      path: `${RESET}/:token`,
+    });
+  });
+
+  it.each([
+    ['GET', RESET],
+    ['GET', `${RESET}/`],
+    ['GET', `${RESET}/a/b`],
+    ['POST', `${RESET}/tok3n`],
+    ['GET', REQUEST_RESET],
+    ['POST', '/api/auth/forget-password'],
+    ['GET', '/api/auth/Reset-Password/tok3n'],
+    ['GET', `${RESET}x/tok3n`],
+    ['POST', '/api/auth/change-password'],
+  ])('does not allow %s %s', (method, path) => {
+    expect(findAllowedRoute(method, path)).toBeUndefined();
   });
 
   it.each([
@@ -84,6 +113,12 @@ describe('lengthReasonOf', () => {
     expect(lengthReasonOf(error)).toBe('too_long');
   });
 
+  it('returns the reason of a single custom issue on the named field', () => {
+    const error = new z.ZodError([issue(['newPassword'], 'too_short', 'custom')]);
+    expect(lengthReasonOf(error, 'newPassword')).toBe('too_short');
+    expect(lengthReasonOf(error)).toBeUndefined();
+  });
+
   it.each([
     ['another field', issue(['name'], 'too_short', 'custom')],
     ['a nested password path', issue(['password', 0], 'too_short', 'custom')],
@@ -102,7 +137,138 @@ describe('lengthReasonOf', () => {
   });
 });
 
+describe('resetLinkToken', () => {
+  it('returns the one segment after the prefix', () => {
+    expect(resetLinkToken(`${RESET}/abc`)).toBe('abc');
+  });
+
+  it.each([RESET, `${RESET}/`, `${RESET}/a/b`, '/api/auth/other/abc'])(
+    'returns nothing for %s',
+    (path) => {
+      expect(resetLinkToken(path)).toBeUndefined();
+    },
+  );
+});
+
+describe('parseResetLink', () => {
+  const query = (token: string, text: string) => parseResetLink(token, new URLSearchParams(text));
+
+  it('returns the token for the fixed callback', () => {
+    expect(query('abc_DEF-1', 'callbackURL=%2Freset-password')).toEqual({ token: 'abc_DEF-1' });
+  });
+
+  it('accepts a token of 256 characters and rejects 257', () => {
+    expect(query('a'.repeat(256), 'callbackURL=%2Freset-password')).toBeDefined();
+    expect(query('a'.repeat(257), 'callbackURL=%2Freset-password')).toBeUndefined();
+  });
+
+  it.each([
+    ['no callbackURL', ''],
+    ['a repeated callbackURL', 'callbackURL=%2Freset-password&callbackURL=%2Freset-password'],
+    ['another callbackURL', 'callbackURL=%2Faccount'],
+    ['an absolute callbackURL', 'callbackURL=https%3A%2F%2Fevil.example'],
+    ['a protocol-relative callbackURL', 'callbackURL=%2F%2Fevil.example'],
+  ])('rejects %s', (_, text) => {
+    expect(query('abc', text)).toBeUndefined();
+  });
+
+  it.each(['', 'a%2Fb', 'a b', 'a.b', 'a%00b'])('rejects the token %j', (token) => {
+    expect(query(token, 'callbackURL=%2Freset-password')).toBeUndefined();
+  });
+});
+
+describe('resetRedirectFor', () => {
+  const ERROR = '/reset-password?error=INVALID_TOKEN';
+
+  it.each([
+    [`${ORIGIN}/reset-password?token=T1`, '/reset-password?token=T1'],
+    ['/reset-password?token=T1', '/reset-password?token=T1'],
+    [`${ORIGIN}/reset-password?error=INVALID_TOKEN`, ERROR],
+  ])('rewrites %s to the relative %s', (location, expected) => {
+    expect(resetRedirectFor(location, 'T1', ORIGIN)).toBe(expected);
+  });
+
+  it.each([
+    ['no Location', null],
+    ['a foreign origin', 'https://evil.example/reset-password?token=T1'],
+    ['another path', `${ORIGIN}/account?token=T1`],
+    ['another token', `${ORIGIN}/reset-password?token=OTHER`],
+    ['an extra parameter', `${ORIGIN}/reset-password?token=T1&x=1`],
+    ['another error code', `${ORIGIN}/reset-password?error=OTHER`],
+    ['no parameter', `${ORIGIN}/reset-password`],
+    ['an unparseable value', 'http://'],
+  ])('answers the error redirect for %s', (_, location) => {
+    expect(resetRedirectFor(location, 'T1', ORIGIN)).toBe(ERROR);
+  });
+});
+
 describe('parseAuthBody', () => {
+  const resetBody = (overrides: Record<string, unknown> = {}) =>
+    JSON.stringify({ newPassword: PASSWORD, token: 'tok3n', ...overrides });
+
+  it('returns the parsed reset-password body', () => {
+    expect(parseAuthBody(RESET, JSON_TYPE, resetBody())).toEqual({
+      newPassword: PASSWORD,
+      token: 'tok3n',
+    });
+  });
+
+  it('returns the parsed request-password-reset body with the email normalized', () => {
+    const body = JSON.stringify({ email: ' ADA@Example.com ', redirectTo: '/reset-password' });
+    expect(parseAuthBody(REQUEST_RESET, JSON_TYPE, body)).toEqual({
+      email: 'ada@example.com',
+      redirectTo: '/reset-password',
+    });
+  });
+
+  it.each([
+    ['14 code points', 'a'.repeat(14), 'too_short'],
+    ['129 code points', 'a'.repeat(129), 'too_long'],
+  ])(
+    'answers a reset whose only failure is the length (%s) as password_rejected on newPassword',
+    (_, newPassword, reason) => {
+      let thrown: unknown;
+      try {
+        parseAuthBody(RESET, JSON_TYPE, resetBody({ newPassword }));
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(PasswordRejectedError);
+      expect((thrown as PasswordRejectedError).details).toEqual([
+        { path: 'newPassword', message: reason },
+      ]);
+    },
+  );
+
+  it('keeps validation_failed when the reset token is missing as well', () => {
+    const body = JSON.stringify({ newPassword: 'a'.repeat(14) });
+    expect(failureDetails(() => parseAuthBody(RESET, JSON_TYPE, body)).map((d) => d.path)).toEqual([
+      'newPassword',
+      'token',
+    ]);
+  });
+
+  it.each([
+    ['an empty token', { token: '' }, ['token']],
+    ['a 257-character token', { token: 'a'.repeat(257) }, ['token']],
+    ['an extra field', { extra: 1 }, ['']],
+    ['a missing newPassword', { newPassword: undefined }, ['newPassword']],
+    ['a non-string newPassword', { newPassword: 12345678901234 }, ['newPassword']],
+  ])('rejects a reset with %s as validation_failed naming the field', (_, overrides, paths) => {
+    const details = failureDetails(() => parseAuthBody(RESET, JSON_TYPE, resetBody(overrides)));
+    expect(details.map((d) => d.path)).toEqual(paths);
+  });
+
+  it.each([['https://evil.example/x'], ['//evil'], [undefined]])(
+    'rejects the request-password-reset redirectTo %s',
+    (redirectTo) => {
+      const body = JSON.stringify({ email: 'a@b.io', redirectTo });
+      expect(
+        failureDetails(() => parseAuthBody(REQUEST_RESET, JSON_TYPE, body)).map((d) => d.path),
+      ).toEqual(['redirectTo']);
+    },
+  );
+
   it('returns the parsed values: email trimmed and lowercased, name trimmed, password unchanged', () => {
     const body = JSON.stringify({ ...validSignUp, password: ` ${PASSWORD} ` });
     expect(parseAuthBody(SIGN_UP, JSON_TYPE, body)).toEqual({
@@ -349,6 +515,35 @@ describe('rewriteLibraryError', () => {
     expect(passwordRejectedError.parse(result.body).error.details).toEqual([
       { path: 'newPassword', message: 'breached' },
     ]);
+  });
+
+  it.each(['INVALID_TOKEN', 'USER_NOT_FOUND'])(
+    'maps 400 %s on the reset route to invalid_token',
+    (code) => {
+      expect(rewriteLibraryError(400, code, 'newPassword', RESET)).toEqual(
+        message(400, 'invalid_token', 'The reset link is invalid or has expired.'),
+      );
+    },
+  );
+
+  it.each([VERIFY, RESEND, undefined])(
+    'answers 400 INVALID_TOKEN on %s as an unmapped internal error, not the reset wording',
+    (path) => {
+      expect(rewriteLibraryError(400, 'INVALID_TOKEN', 'password', path)).toMatchObject({
+        status: 500,
+        mapped: false,
+      });
+    },
+  );
+
+  it.each([
+    [401, 'INVALID_TOKEN'],
+    [404, 'USER_NOT_FOUND'],
+  ])('answers %i %s as an unmapped internal error', (status, code) => {
+    expect(rewriteLibraryError(status, code, 'newPassword', RESET)).toMatchObject({
+      status: 500,
+      mapped: false,
+    });
   });
 
   it.each([
@@ -814,6 +1009,204 @@ describe('the email send limiter on the resend route', () => {
     for (let i = 0; i < EMAIL_SEND_MAX + 2; i += 1) await post(app, RESEND, resendBody('a@b.io'));
 
     expect(handler).toHaveBeenCalledTimes(EMAIL_SEND_MAX + 2);
+  });
+});
+
+describe('the email send limiter on the request-password-reset route', () => {
+  const requestBody = (email: string) => JSON.stringify({ email, redirectTo: '/reset-password' });
+
+  it('forwards 3 requests and answers the 4th with 200 {} without calling the library', async () => {
+    const { app, handler } = harness();
+    for (let i = 0; i < EMAIL_SEND_MAX; i += 1) {
+      await post(app, REQUEST_RESET, requestBody('a@b.io'));
+    }
+    handler.mockClear();
+
+    const response = await post(app, REQUEST_RESET, requestBody('A@B.io'));
+
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe('{}');
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it('logs email_send_limited with the route name and without the address', async () => {
+    const { app, lines } = harness();
+    for (let i = 0; i <= EMAIL_SEND_MAX; i += 1) {
+      await post(app, REQUEST_RESET, requestBody('a@b.io'));
+    }
+
+    const logged = lines.filter((line) => line['msg'] === 'email_send_limited');
+
+    expect(logged).toEqual([expect.objectContaining({ route: 'request-password-reset' })]);
+    expect(JSON.stringify(lines)).not.toContain('a@b.io');
+  });
+
+  it('does not limit another email', async () => {
+    const { app, handler } = harness();
+    for (let i = 0; i < EMAIL_SEND_MAX; i += 1) {
+      await post(app, REQUEST_RESET, requestBody('a@b.io'));
+    }
+    handler.mockClear();
+
+    await post(app, REQUEST_RESET, requestBody('other@b.io'));
+
+    expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  it('replaces the library success body with {}', async () => {
+    const { app, handler } = harness();
+    handler.mockResolvedValueOnce(
+      new Response(JSON.stringify({ status: true, message: 'If this email exists' })),
+    );
+
+    const response = await post(app, REQUEST_RESET, requestBody('a@b.io'));
+
+    expect(await response.text()).toBe('{}');
+  });
+
+  it('does not limit POST /reset-password by email', async () => {
+    const { app, handler } = harness();
+    for (let i = 0; i < EMAIL_SEND_MAX + 2; i += 1) {
+      await post(app, RESET, JSON.stringify({ newPassword: PASSWORD, token: 'tok3n' }));
+    }
+
+    expect(handler).toHaveBeenCalledTimes(EMAIL_SEND_MAX + 2);
+  });
+
+  it('answers a reset-password library 400 INVALID_TOKEN as invalid_token without an error log', async () => {
+    const { app, handler, lines } = harness();
+    handler.mockResolvedValueOnce(
+      new Response(JSON.stringify({ code: 'INVALID_TOKEN', message: 'Invalid token' }), {
+        status: 400,
+      }),
+    );
+
+    const response = await post(
+      app,
+      RESET,
+      JSON.stringify({ newPassword: PASSWORD, token: 'tok3n' }),
+    );
+
+    expect(response.status).toBe(400);
+    expect(await readError(response)).toEqual({
+      error: { code: 'invalid_token', message: 'The reset link is invalid or has expired.' },
+    });
+    expect(lines.filter((line) => line['msg'] === 'auth_library_error')).toEqual([]);
+  });
+
+  it('names newPassword in a rejected reset password', async () => {
+    const { app, handler } = harness();
+    handler.mockResolvedValueOnce(
+      new Response(JSON.stringify({ code: 'PASSWORD_REJECTED_COMMON' }), { status: 400 }),
+    );
+
+    const response = await post(
+      app,
+      RESET,
+      JSON.stringify({ newPassword: PASSWORD, token: 'tok3n' }),
+    );
+
+    expect((await readError(response)).error.details).toEqual([
+      { path: 'newPassword', message: 'common' },
+    ]);
+  });
+
+  it('forwards only the parsed reset body, without the query string', async () => {
+    const { app, handler } = harness();
+
+    await post(
+      app,
+      `${RESET}?token=fromquery`,
+      JSON.stringify({ newPassword: PASSWORD, token: 'tok3n' }),
+    );
+
+    const request = handler.mock.calls[0]?.[0] as Request;
+    expect(request.url).toBe(`${ORIGIN}${RESET}`);
+    expect(await request.json()).toEqual({ newPassword: PASSWORD, token: 'tok3n' });
+  });
+});
+
+describe('GET /api/auth/reset-password/:token', () => {
+  it('forwards only the token and the fixed callback and answers a relative token redirect without cookies', async () => {
+    const { app, handler } = harness();
+    const library = new Response(null, {
+      status: 302,
+      headers: { Location: `${ORIGIN}/reset-password?token=tok3n` },
+    });
+    library.headers.append('Set-Cookie', 'x=1');
+    handler.mockResolvedValueOnce(library);
+
+    const response = await app.request(`${RESET_LINK}&junk=1`, { headers: { Cookie: 'z=1' } });
+
+    expect(response.status).toBe(302);
+    expect(response.headers.get('location')).toBe('/reset-password?token=tok3n');
+    expect(response.headers.getSetCookie()).toEqual([]);
+    const request = handler.mock.calls[0]?.[0] as Request;
+    expect(request.method).toBe('GET');
+    expect(request.url).toBe(`${ORIGIN}${RESET_LINK}`);
+  });
+
+  it('answers the library error redirect as the relative error redirect', async () => {
+    const { app, handler } = harness();
+    handler.mockResolvedValueOnce(
+      new Response(null, {
+        status: 302,
+        headers: { Location: `${ORIGIN}/reset-password?error=INVALID_TOKEN` },
+      }),
+    );
+
+    const response = await app.request(RESET_LINK);
+
+    expect(response.headers.get('location')).toBe('/reset-password?error=INVALID_TOKEN');
+  });
+
+  it('replaces a library redirect to another place with the error redirect', async () => {
+    const { app, handler } = harness();
+    handler.mockResolvedValueOnce(
+      new Response(null, { status: 302, headers: { Location: 'https://evil.example/' } }),
+    );
+
+    const response = await app.request(RESET_LINK);
+
+    expect(response.headers.get('location')).toBe('/reset-password?error=INVALID_TOKEN');
+  });
+
+  it.each([
+    ['no callbackURL', `${RESET}/tok3n`],
+    ['a repeated callbackURL', `${RESET_LINK}&callbackURL=%2Freset-password`],
+    ['a foreign callbackURL', `${RESET}/tok3n?callbackURL=https%3A%2F%2Fevil.example`],
+    ['a token of 257 characters', `${RESET}/${'a'.repeat(257)}?callbackURL=%2Freset-password`],
+    ['a token with an encoded slash', `${RESET}/a%2Fb?callbackURL=%2Freset-password`],
+  ])('redirects %s to the error page without calling the library', async (_, path) => {
+    const { app, handler } = harness();
+
+    const response = await app.request(path);
+
+    expect(response.status).toBe(302);
+    expect(response.headers.get('location')).toBe('/reset-password?error=INVALID_TOKEN');
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it.each([RESET, `${RESET}/`, `${RESET}/a/b`])(
+    'answers GET %s as not_found without calling the library',
+    async (path) => {
+      const { app, handler } = harness();
+
+      const response = await app.request(path);
+
+      expect(response.status).toBe(404);
+      expect(handler).not.toHaveBeenCalled();
+    },
+  );
+
+  it('answers a library failure status like any other error', async () => {
+    const { app, handler } = harness();
+    handler.mockResolvedValueOnce(new Response(JSON.stringify({ code: 'X_Y' }), { status: 500 }));
+
+    const response = await app.request(RESET_LINK);
+
+    expect(response.status).toBe(500);
+    expect((await readError(response)).error.code).toBe('internal_error');
   });
 });
 

@@ -4,14 +4,16 @@ import { createHmac, randomBytes } from 'node:crypto';
 export const SIGN_IN_RATE_RULE = { window: 60, max: 5 } as const;
 export const SIGN_UP_RATE_RULE = { window: 60, max: 3 } as const;
 export const EMAIL_MAIL_RATE_RULE = { window: 60, max: 3 } as const;
+/** The reset submission runs the password policy (and so the breach lookup) before the token check. */
+export const RESET_PASSWORD_RATE_RULE = { window: 60, max: 5 } as const;
 export const DEFAULT_RATE_RULE = { window: 10, max: 100 } as const;
 
 export const RATE_LIMIT_CUSTOM_RULES: Record<string, { window: number; max: number }> = {
   '/sign-in/email': SIGN_IN_RATE_RULE,
   '/sign-up/email': SIGN_UP_RATE_RULE,
   '/send-verification-email': EMAIL_MAIL_RATE_RULE,
-  // Mounted in story 13.
   '/request-password-reset': EMAIL_MAIL_RATE_RULE,
+  '/reset-password': RESET_PASSWORD_RATE_RULE,
   // Mounted in story 14.
   '/change-email': EMAIL_MAIL_RATE_RULE,
 };
