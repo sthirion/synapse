@@ -1,15 +1,21 @@
 import type { RouteObject } from 'react-router';
 import { Layout } from './components/Layout';
+import { CheckEmailPage } from './pages/CheckEmailPage';
 import { ErrorPage } from './pages/ErrorPage';
 import { JoinPage } from './pages/JoinPage';
 import { LandingPage } from './pages/LandingPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { SignInPage } from './pages/SignInPage';
+import { SignUpPage } from './pages/SignUpPage';
+import { VerifyEmailPage } from './pages/VerifyEmailPage';
 
 const pageRoutes: RouteObject[] = [
   { path: '/', element: <LandingPage /> },
   { path: '/join/:code?', element: <JoinPage /> },
   { path: '/signin', element: <SignInPage /> },
+  { path: '/signup', element: <SignUpPage /> },
+  { path: '/signup/check-email', element: <CheckEmailPage /> },
+  { path: '/verify-email', element: <VerifyEmailPage /> },
   { path: '*', element: <NotFoundPage /> },
 ];
 

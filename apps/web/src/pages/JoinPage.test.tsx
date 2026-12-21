@@ -1,14 +1,14 @@
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, type Mock } from 'vitest';
+import { installFetch, requestsBesidesSession, signedOut } from '../test/fetchMock';
 import { renderApp } from '../test/renderApp';
 
 const ERROR_TEXT = 'Enter the 6-digit session code.';
-const fetchMock = vi.fn();
+let fetchMock: Mock<typeof fetch>;
 
 beforeEach(() => {
-  fetchMock.mockReset();
-  vi.stubGlobal('fetch', fetchMock);
+  fetchMock = installFetch({ 'GET /api/me': signedOut });
 });
 
 async function submit(value: string) {
@@ -72,7 +72,7 @@ describe('JoinPage validation', () => {
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
       expect(screen.getByLabelText('Session code')).not.toHaveAttribute('aria-invalid');
       expect(router.state.location.pathname).toBe('/join');
-      expect(fetchMock).not.toHaveBeenCalled();
+      expect(requestsBesidesSession(fetchMock)).toEqual([]);
     },
   );
 
@@ -89,7 +89,7 @@ describe('JoinPage validation', () => {
       expect(field).toHaveAttribute('aria-invalid', 'true');
       expect(field).toHaveAccessibleDescription(ERROR_TEXT);
       expect(field).toHaveFocus();
-      expect(fetchMock).not.toHaveBeenCalled();
+      expect(requestsBesidesSession(fetchMock)).toEqual([]);
     },
   );
 

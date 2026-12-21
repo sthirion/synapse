@@ -14,6 +14,9 @@ export interface ShellPage {
 /** The shared header stops: skip link, brand link, theme toggle. */
 export const COMMON_STOPS = ['Skip to main content', 'Synapse', 'Theme: System'] as const;
 
+/** The stops before the page content on a signed-out page: the shared stops and the header link. */
+export const SIGNED_OUT_HEADER_STOPS = [...COMMON_STOPS, 'Sign in'] as const;
+
 export async function triggerJoinError(page: Page): Promise<void> {
   await page.getByLabel('Session code').fill('abc');
   await page.getByRole('button', { name: 'Join' }).click();
@@ -23,22 +26,22 @@ export async function triggerJoinError(page: Page): Promise<void> {
 export const LANDING: ShellPage = {
   name: 'landing',
   path: '/',
-  tabStops: [...COMMON_STOPS, 'Join a session', 'Sign in'],
+  tabStops: [...SIGNED_OUT_HEADER_STOPS, 'Join a session', 'Sign in'],
 };
 export const JOIN: ShellPage = {
   name: 'join',
   path: '/join',
-  tabStops: [...COMMON_STOPS, 'Session code', 'Join'],
+  tabStops: [...SIGNED_OUT_HEADER_STOPS, 'Session code', 'Join'],
 };
 export const JOIN_PREFILLED: ShellPage = {
   name: 'join with code',
   path: '/join/123456',
-  tabStops: [...COMMON_STOPS, 'Session code', 'Join'],
+  tabStops: [...SIGNED_OUT_HEADER_STOPS, 'Session code', 'Join'],
 };
 export const JOIN_WITH_ERROR: ShellPage = {
   name: 'join with validation error',
   path: '/join/123456',
-  tabStops: [...COMMON_STOPS, 'Session code', 'Join'],
+  tabStops: [...SIGNED_OUT_HEADER_STOPS, 'Session code', 'Join'],
   prepare: async (page) => {
     await page.getByLabel('Session code').fill('12345');
     await page.getByRole('button', { name: 'Join' }).click();
@@ -48,12 +51,40 @@ export const JOIN_WITH_ERROR: ShellPage = {
 export const SIGN_IN: ShellPage = {
   name: 'sign-in',
   path: '/signin',
-  tabStops: [...COMMON_STOPS, 'Back to the home page'],
+  // No header "Sign in" link here: the form is the only sign-in control.
+  tabStops: [...COMMON_STOPS, 'Email', 'Password', 'Show password', 'Sign in', 'Create an account'],
+};
+export const SIGN_UP: ShellPage = {
+  name: 'sign-up',
+  path: '/signup',
+  tabStops: [
+    ...SIGNED_OUT_HEADER_STOPS,
+    'Email',
+    'Display name',
+    'Password',
+    'Show password',
+    'Create account',
+  ],
+};
+export const CHECK_EMAIL: ShellPage = {
+  name: 'check-email',
+  path: '/signup/check-email',
+  tabStops: [...SIGNED_OUT_HEADER_STOPS, 'Email', 'Send a new link'],
+};
+export const VERIFY_EXPIRED: ShellPage = {
+  name: 'verification link expired',
+  path: '/verify-email?error=TOKEN_EXPIRED',
+  tabStops: [...SIGNED_OUT_HEADER_STOPS, 'Email', 'Send a new link', 'Go to sign in'],
+};
+export const VERIFY_INVALID: ShellPage = {
+  name: 'verification link invalid',
+  path: '/verify-email?error=INVALID_TOKEN',
+  tabStops: [...SIGNED_OUT_HEADER_STOPS, 'Email', 'Send a new link', 'Go to sign in'],
 };
 export const NOT_FOUND: ShellPage = {
   name: 'not found',
   path: '/nope',
-  tabStops: [...COMMON_STOPS, 'Go to the home page'],
+  tabStops: [...SIGNED_OUT_HEADER_STOPS, 'Go to the home page'],
 };
 
 /** The pages AC-9 and AC-11 name; the join page is covered with and without its error. */
@@ -63,11 +94,25 @@ export const SHELL_PAGES: readonly ShellPage[] = [
   JOIN_PREFILLED,
   JOIN_WITH_ERROR,
   SIGN_IN,
+  SIGN_UP,
+  CHECK_EMAIL,
+  VERIFY_EXPIRED,
+  VERIFY_INVALID,
   NOT_FOUND,
 ];
+
+/** The header only shows its signed-out state once `/api/me` has answered; wait for it. */
+async function waitForSignedOutHeader(page: Page, shellPage: ShellPage): Promise<void> {
+  if (shellPage.path === SIGN_IN.path) {
+    await page.getByLabel('Email').waitFor();
+    return;
+  }
+  await page.getByRole('banner').getByRole('link', { name: 'Sign in' }).waitFor();
+}
 
 export async function openShellPage(page: Page, shellPage: ShellPage): Promise<void> {
   await page.goto(shellPage.path);
   await page.getByRole('heading', { level: 1 }).waitFor();
+  await waitForSignedOutHeader(page, shellPage);
   await shellPage.prepare?.(page);
 }

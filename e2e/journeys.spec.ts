@@ -17,7 +17,7 @@ test.describe('Web app shell journeys @TEST', () => {
 
     // When
     await page.getByRole('link', { name: 'Synapse' }).click();
-    await page.getByRole('link', { name: 'Sign in' }).click();
+    await page.getByRole('banner').getByRole('link', { name: 'Sign in' }).click();
 
     // Then
     await expect(page).toHaveURL(/\/signin$/);
@@ -84,12 +84,18 @@ test.describe('Web app shell journeys @TEST', () => {
 
     // Then
     await expect(page.getByRole('link', { name: 'Join a session' })).toBeInViewport({ ratio: 1 });
-    await expect(page.getByRole('link', { name: 'Sign in' })).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole('main').getByRole('link', { name: 'Sign in' })).toBeInViewport({
+      ratio: 1,
+    });
+    await expect(page.getByRole('banner').getByRole('link', { name: 'Sign in' })).toBeInViewport({
+      ratio: 1,
+    });
   });
 
   test('visitor opens the join page from the landing page with the keyboard', async ({ page }) => {
     // Given
     await page.goto('/');
+    await expect(page.getByRole('banner').getByRole('link', { name: 'Sign in' })).toBeVisible();
     const join = page.getByRole('link', { name: 'Join a session' });
     for (let press = 0; press <= LANDING.tabStops.indexOf('Join a session'); press += 1) {
       await page.keyboard.press('Tab');

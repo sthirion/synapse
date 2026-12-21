@@ -41,7 +41,7 @@ test.describe('Smoke: shell navigation @TEST', () => {
     ).toBeVisible();
 
     // When
-    await page.getByRole('link', { name: 'Sign in' }).click();
+    await page.getByRole('banner').getByRole('link', { name: 'Sign in' }).click();
 
     // Then
     await expect(page).toHaveURL(/\/signin$/);

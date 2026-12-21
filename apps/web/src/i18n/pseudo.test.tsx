@@ -2,6 +2,7 @@ import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createRoutes } from '../routes';
+import { apiErrorResponse, installFetch, signedInAs } from '../test/fetchMock';
 import { renderApp } from '../test/renderApp';
 import { en, type Translation } from './en';
 import { i18n } from './index';
@@ -56,14 +57,53 @@ afterEach(async () => {
 });
 
 describe('shell strings come from the English file', () => {
-  it.each(['/', '/join', '/join/123456', '/signin', '/nope'])(
-    'wraps every text, aria-label and the title on %s',
-    (path) => {
-      renderApp(path);
+  it.each([
+    '/',
+    '/join',
+    '/join/123456',
+    '/signin',
+    '/signup',
+    '/signup/check-email',
+    '/verify-email?error=TOKEN_EXPIRED',
+    '/verify-email?error=INVALID_TOKEN',
+    '/nope',
+  ])('wraps every text, aria-label and the title on %s', async (path) => {
+    renderApp(path);
+    await screen.findByRole('heading', { level: 1 });
 
-      expect(unwrappedTexts()).toEqual([]);
-    },
-  );
+    expect(unwrappedTexts()).toEqual([]);
+  });
+
+  it('wraps the signed-in menu; only the display name is user data', async () => {
+    const user = userEvent.setup();
+    installFetch({ 'GET /api/me': signedInAs('Ada') });
+    renderApp('/join');
+
+    await user.click(await screen.findByRole('button', { name: 'Ada' }));
+
+    expect(unwrappedTexts()).toEqual(['text: Ada']);
+  });
+
+  it('wraps the sign-up validation messages', async () => {
+    const user = userEvent.setup();
+    renderApp('/signup');
+
+    await user.click(
+      await screen.findByRole('button', { name: `${OPEN}${en.signUp.submit}${CLOSE}` }),
+    );
+
+    expect(screen.getAllByRole('alert').length).toBeGreaterThan(0);
+    expect(unwrappedTexts()).toEqual([]);
+  });
+
+  it('wraps the session error', async () => {
+    installFetch({ 'GET /api/me': () => apiErrorResponse(500, 'internal_error') });
+    renderApp('/verify-email');
+
+    await screen.findByRole('alert');
+
+    expect(unwrappedTexts()).toEqual([]);
+  });
 
   it('wraps the join validation error', async () => {
     const user = userEvent.setup();

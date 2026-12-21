@@ -52,7 +52,7 @@ main:focus {
 
 .app-header {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-1);
@@ -152,6 +152,101 @@ main:focus {
   margin: 0;
   color: var(--color-error);
   font-weight: 600;
+}
+
+.form__status,
+.form__hint,
+.session-status {
+  margin: 0;
+}
+
+.form a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap-target);
+}
+
+.password-field {
+  display: flex;
+  gap: var(--space-1);
+}
+
+.password-field input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.password-field__toggle {
+  min-height: var(--tap-target);
+  padding: 0 var(--space-1);
+  font: inherit;
+  color: var(--color-text);
+  background: var(--color-background);
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.app-header__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.app-header__link,
+.user-menu__button,
+.user-menu__item {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap-target);
+  min-width: var(--tap-target);
+  padding: 0 var(--space-2);
+  font: inherit;
+  color: var(--color-text);
+  text-decoration: none;
+  white-space: nowrap;
+  background: var(--color-background);
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.user-menu {
+  position: relative;
+  max-width: 100%;
+}
+
+/* Long display names are cut with an ellipsis; the button keeps the full name as its accessible name. */
+.user-menu__button {
+  display: block;
+  max-width: 10rem;
+  overflow: hidden;
+  line-height: calc(var(--tap-target) - 4px);
+  text-overflow: ellipsis;
+}
+
+.user-menu__panel {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 10rem;
+  max-width: calc(100vw - 2 * var(--space-2));
+  margin-top: var(--space-1);
+  padding: var(--space-1);
+  background: var(--color-background);
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.user-menu__item {
+  justify-content: flex-start;
 }
 
 @media (min-width: 40rem) {

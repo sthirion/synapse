@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { blockingAxeRules, collectTabStops, documentProblems } from './support/accessibility';
-import { COMMON_STOPS, openShellPage, SHELL_PAGES } from './support/pages';
+import { openShellPage, SHELL_PAGES, SIGNED_OUT_HEADER_STOPS } from './support/pages';
 import { THEME_STATES, applyThemeState } from './support/theme';
 
 const BROKEN_FIXTURE = `<!doctype html>
@@ -12,8 +12,8 @@ const BROKEN_FIXTURE = `<!doctype html>
   <body><main><h1>Broken</h1><button></button></main></body>
 </html>`;
 
-/** The skip link, the brand link and the theme toggle come before the page heading. */
-const HEADER_STOPS = COMMON_STOPS.length;
+/** The skip link, the brand link, the theme toggle and the "Sign in" link come before the heading. */
+const HEADER_STOPS = SIGNED_OUT_HEADER_STOPS.length;
 
 test.describe('Accessibility of the shell @TEST', () => {
   for (const shellPage of SHELL_PAGES) {
