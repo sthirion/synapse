@@ -1,0 +1,6 @@
+# Every change needs the owner's review request.
+* @sthirion
+
+# Changes to CI, repository automation and security policy deserve a deliberate look.
+/.github/ @sthirion
+/SECURITY.md @sthirion
