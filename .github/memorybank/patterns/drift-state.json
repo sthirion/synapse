@@ -1,0 +1,116 @@
+{
+  "lastScan": {
+    "date": "2026-12-20",
+    "commit": "d58e87959c1406a129a618683871a552afd838d9"
+  },
+  "libraries": {
+    "npm:@hono/node-server": {
+      "version": "^2.1.13",
+      "manifest": "apps/server/package.json"
+    },
+    "npm:@synapse/shared": {
+      "version": "0.1.0",
+      "manifest": "apps/server/package.json"
+    },
+    "npm:better-sqlite3": {
+      "version": "^13.2.0",
+      "manifest": "apps/server/package.json"
+    },
+    "npm:drizzle-orm": {
+      "version": "^0.45.4",
+      "manifest": "apps/server/package.json"
+    },
+    "npm:hono": {
+      "version": "^4.9.0",
+      "manifest": "apps/server/package.json"
+    },
+    "npm:nodemailer": {
+      "version": "^10.6.8",
+      "manifest": "apps/server/package.json"
+    },
+    "npm:zod": {
+      "version": "^4.6.7",
+      "manifest": "apps/server/package.json"
+    },
+    "npm:@types/better-sqlite3": {
+      "version": "^9.6.0",
+      "manifest": "apps/server/package.json"
+    },
+    "npm:@types/nodemailer": {
+      "version": "^8.0.2",
+      "manifest": "apps/server/package.json"
+    },
+    "npm:drizzle-kit": {
+      "version": "^0.31.11",
+      "manifest": "apps/server/package.json"
+    },
+    "npm:tsx": {
+      "version": "^4.23.16",
+      "manifest": "apps/server/package.json"
+    },
+    "npm:@tanstack/react-query": {
+      "version": "^5.108.9",
+      "manifest": "apps/web/package.json"
+    },
+    "npm:i18next": {
+      "version": "^27.2.16",
+      "manifest": "apps/web/package.json"
+    },
+    "npm:react": {
+      "version": "^19.3.1",
+      "manifest": "apps/web/package.json"
+    },
+    "npm:react-dom": {
+      "version": "^19.3.1",
+      "manifest": "apps/web/package.json"
+    },
+    "npm:react-i18next": {
+      "version": "^18.0.4",
+      "manifest": "apps/web/package.json"
+    },
+    "npm:react-router": {
+      "version": "^8.5.5",
+      "manifest": "apps/web/package.json"
+    },
+    "npm:@testing-library/jest-dom": {
+      "version": "^8.0.0",
+      "manifest": "apps/web/package.json"
+    },
+    "npm:@testing-library/react": {
+      "version": "^16.3.3",
+      "manifest": "apps/web/package.json"
+    },
+    "npm:@testing-library/user-event": {
+      "version": "^14.6.15",
+      "manifest": "apps/web/package.json"
+    },
+    "npm:@types/react": {
+      "version": "^19.3.4",
+      "manifest": "apps/web/package.json"
+    },
+    "npm:@types/react-dom": {
+      "version": "^19.3.0",
+      "manifest": "apps/web/package.json"
+    },
+    "npm:@vitejs/plugin-react": {
+      "version": "^6.3.1",
+      "manifest": "apps/web/package.json"
+    },
+    "npm:jsdom": {
+      "version": "^31.3.0",
+      "manifest": "apps/web/package.json"
+    },
+    "npm:vite": {
+      "version": "^8.4.4",
+      "manifest": "apps/web/package.json"
+    },
+    "npm:@axe-core/playwright": {
+      "version": "^4.14.1",
+      "manifest": "e2e/package.json"
+    },
+    "npm:@playwright/test": {
+      "version": "^1.66.1",
+      "manifest": "e2e/package.json"
+    }
+  }
+}
