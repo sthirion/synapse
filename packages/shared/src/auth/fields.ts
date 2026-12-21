@@ -35,9 +35,12 @@ export const passwordSchema = z
   .string()
   .refine((value) => codePointsAfterNfkc(value) >= PASSWORD_MIN_LENGTH, {
     message: `Password must be at least ${PASSWORD_MIN_LENGTH} characters.`,
+    // The reason identifies a length issue for callers; they never compare the message text.
+    params: { reason: 'too_short' },
   })
   .refine((value) => codePointsAfterNfkc(value) <= PASSWORD_MAX_LENGTH, {
     message: `Password must be at most ${PASSWORD_MAX_LENGTH} characters.`,
+    params: { reason: 'too_long' },
   });
 
 /** A password that is verified, never set: no minimum beyond one character. */

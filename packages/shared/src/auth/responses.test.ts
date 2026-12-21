@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { meResponse, passwordRejectionReason } from './responses.js';
+import { meResponse, passwordRejectedError, passwordRejectionReason } from './responses.js';
 
 const valid = {
   user: { id: 'u1', email: 'ada@example.com', displayName: 'Ada', emailVerified: true },
@@ -37,6 +37,48 @@ describe('meResponse', () => {
 
   it('rejects a missing sessionExpiresAt', () => {
     expect(meResponse.safeParse({ user: valid.user }).success).toBe(false);
+  });
+});
+
+describe('passwordRejectedError', () => {
+  const example = {
+    error: {
+      code: 'password_rejected',
+      message: 'Password is not allowed.',
+      details: [{ path: 'password', message: 'too_short' }],
+    },
+  };
+
+  it('parses the documented example', () => {
+    expect(passwordRejectedError.parse(example)).toEqual(example);
+  });
+
+  it('accepts newPassword as the path', () => {
+    const body = {
+      error: { ...example.error, details: [{ path: 'newPassword', message: 'common' }] },
+    };
+    expect(passwordRejectedError.safeParse(body).success).toBe(true);
+  });
+
+  it('rejects a fifth reason', () => {
+    const body = { error: { ...example.error, details: [{ path: 'password', message: 'weak' }] } };
+    expect(passwordRejectedError.safeParse(body).success).toBe(false);
+  });
+
+  it('rejects two details', () => {
+    const detail = { path: 'password', message: 'common' };
+    const body = { error: { ...example.error, details: [detail, detail] } };
+    expect(passwordRejectedError.safeParse(body).success).toBe(false);
+  });
+
+  it('rejects another path', () => {
+    const body = { error: { ...example.error, details: [{ path: 'email', message: 'common' }] } };
+    expect(passwordRejectedError.safeParse(body).success).toBe(false);
+  });
+
+  it('rejects another code', () => {
+    const body = { error: { ...example.error, code: 'validation_failed' } };
+    expect(passwordRejectedError.safeParse(body).success).toBe(false);
   });
 });
 

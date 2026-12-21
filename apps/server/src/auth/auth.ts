@@ -9,6 +9,8 @@ import type { Logger } from '../logger.js';
 import { renderMail } from '../mail/templates.js';
 import type { MailKind, MailMessage, MailService } from '../mail/types.js';
 import type { AuthSession, AuthUser } from '../middleware.js';
+import { createPasswordHook } from './password-hook.js';
+import type { PasswordPolicy } from './password-policy.js';
 
 export const AUTH_BASE_PATH = '/api/auth';
 export const VERIFY_EMAIL_PATH = '/verify-email';
@@ -127,6 +129,7 @@ export function createAuthOptions(
   db: Database,
   mail: MailService,
   logger: Logger,
+  passwordPolicy: PasswordPolicy,
 ): BetterAuthOptions {
   const callbacks = createMailCallbacks(config, mail, logger);
   return {
@@ -172,13 +175,21 @@ export function createAuthOptions(
       ipAddress: { ipAddressHeaders: ['x-forwarded-for'] },
       database: { generateId: 'uuid' },
     },
+    // Runs before the endpoint hashes or stores anything, on the routes that set a password.
+    hooks: { before: createPasswordHook(passwordPolicy) },
     logger: createLibraryLogger(logger),
     telemetry: { enabled: false },
   };
 }
 
-export function createAuth(config: Config, db: Database, mail: MailService, logger: Logger) {
-  return betterAuth(createAuthOptions(config, db, mail, logger));
+export function createAuth(
+  config: Config,
+  db: Database,
+  mail: MailService,
+  logger: Logger,
+  passwordPolicy: PasswordPolicy,
+) {
+  return betterAuth(createAuthOptions(config, db, mail, logger, passwordPolicy));
 }
 
 export type Auth = ReturnType<typeof createAuth>;

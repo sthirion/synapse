@@ -15,6 +15,7 @@ import {
 } from './middleware.js';
 import { createAuth, createAuthGateway, type AuthGateway } from './auth/auth.js';
 import { registerAuthRoutes } from './auth/auth-routes.js';
+import { createConfiguredPasswordPolicy, type PasswordPolicy } from './auth/password-policy.js';
 import type { Database } from './db/database.js';
 import type { OutboxStore } from './mail/outbox-transport.js';
 import type { MailService } from './mail/types.js';
@@ -39,6 +40,11 @@ export interface CreateAppOptions {
   outbox?: OutboxStore;
   /** Replaces the library gateway (used by tests). */
   auth?: AuthGateway;
+  /**
+   * The password rules for the library hook. Defaults to the bundled list with HIBP as configured;
+   * `server.ts` builds it at startup so a missing list stops the server before it listens.
+   */
+  passwordPolicy?: PasswordPolicy;
 }
 
 export function createApp({
@@ -49,6 +55,7 @@ export function createApp({
   registerRoutes,
   outbox,
   auth,
+  passwordPolicy,
 }: CreateAppOptions): App {
   const usesOutbox = config.mail.transport === 'outbox' && config.nodeEnv !== 'production';
   if (usesOutbox && !outbox) {
@@ -89,8 +96,19 @@ export function createApp({
 
   if (usesOutbox && outbox) registerDevOutbox(app, outbox);
 
+  const gateway =
+    auth ??
+    createAuthGateway(
+      createAuth(
+        config,
+        db,
+        mail,
+        logger,
+        passwordPolicy ?? createConfiguredPasswordPolicy({ config, logger }),
+      ),
+    );
   registerAuthRoutes(app, {
-    auth: auth ?? createAuthGateway(createAuth(config, db, mail, logger)),
+    auth: gateway,
     config,
     logger,
   });

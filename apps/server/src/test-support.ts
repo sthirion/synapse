@@ -1,7 +1,11 @@
 import { createHmac } from 'node:crypto';
+import type { Server } from 'node:http';
+import { createServer as createNetServer } from 'node:net';
+import type { AddressInfo } from 'node:net';
 import type SqliteConnection from 'better-sqlite3';
 import { createApp, type App } from './app.js';
 import { createAuth, createAuthGateway, type AuthGateway } from './auth/auth.js';
+import { createConfiguredPasswordPolicy } from './auth/password-policy.js';
 import { loadConfig, type Config } from './config.js';
 import { createDatabase, type Database } from './db/database.js';
 import { runMigrations } from './db/migrate.js';
@@ -51,7 +55,29 @@ export const RESEND_PATH = '/api/auth/send-verification-email';
 export const VERIFY_PATH = '/api/auth/verify-email';
 export const ME_PATH = '/api/me';
 
-const PRODUCTION_SMTP_ENV = {
+export const TEST_HOST = '127.0.0.1';
+
+/** A TCP port that was free a moment ago (the probe server is closed before returning). */
+export async function freePort(): Promise<number> {
+  const probe = createNetServer();
+  await new Promise<void>((resolve, reject) => {
+    probe.once('error', reject);
+    probe.listen(0, TEST_HOST, resolve);
+  });
+  const { port } = probe.address() as AddressInfo;
+  await new Promise<void>((resolve) => probe.close(() => resolve()));
+  return port;
+}
+
+/** Closes an HTTP server and drops its open connections so the close callback fires. */
+export function closeServer(server: Server): Promise<void> {
+  return new Promise((resolve, reject) => {
+    server.close((error) => (error ? reject(error) : resolve()));
+    server.closeAllConnections();
+  });
+}
+
+export const PRODUCTION_SMTP_ENV = {
   MAIL_TRANSPORT: 'smtp',
   MAIL_FROM: 'Synapse <noreply@example.com>',
   SMTP_HOST: 'smtp.example.com',
@@ -67,6 +93,22 @@ export interface AuthHarnessOptions {
   mail?: (logger: Logger, outbox: OutboxStore) => MailService;
   /** Mounts extra routes, for example one protected with `requireUser`. */
   routes?: (app: App, auth: AuthGateway) => void;
+  /** HIBP settings; the harness never reaches the network: its default fetch answers a miss. */
+  hibp?: {
+    /** Defaults to the config default (off when `NODE_ENV=test`). */
+    enabled?: boolean;
+    /** Replaces the stub; every call is still recorded in `hibpCalls`. */
+    fetch?: (url: string, init: RequestInit) => Promise<Response>;
+    timeoutMs?: number;
+  };
+}
+
+export interface HibpCall {
+  url: string;
+  method: string | undefined;
+  headers: Record<string, string>;
+  body: unknown;
+  signal: AbortSignal | null | undefined;
 }
 
 export interface PostExtra {
@@ -159,7 +201,27 @@ export function createAuthHarness(options: AuthHarnessOptions = {}) {
     PUBLIC_ORIGIN: TEST_ORIGIN,
     STATIC_DIR: 'static-test',
     AUTH_SECRET: TEST_AUTH_SECRET,
+    ...(options.hibp?.enabled === undefined ? {} : { HIBP_ENABLED: String(options.hibp.enabled) }),
     ...(nodeEnv === 'production' ? PRODUCTION_SMTP_ENV : {}),
+  });
+  const hibpCalls: HibpCall[] = [];
+  const stubHibp =
+    options.hibp?.fetch ?? (() => Promise.resolve(new Response('', { status: 200 })));
+  const hibpFetch: typeof fetch = (input, init = {}) => {
+    hibpCalls.push({
+      url: String(input),
+      method: init.method,
+      headers: Object.fromEntries(new Headers(init.headers).entries()),
+      body: init.body,
+      signal: init.signal,
+    });
+    return stubHibp(String(input), init);
+  };
+  const passwordPolicy = createConfiguredPasswordPolicy({
+    config,
+    logger,
+    fetch: hibpFetch,
+    ...(options.hibp?.timeoutMs === undefined ? {} : { timeoutMs: options.hibp.timeoutMs }),
   });
   const { db, sqlite } = createTestDatabase();
   const inner = createOutboxStore();
@@ -177,7 +239,7 @@ export function createAuthHarness(options: AuthHarnessOptions = {}) {
       createOutboxTransport(outbox, logger, undefined, nodeEnv === 'development'),
       logger,
     );
-  const auth = createAuthGateway(createAuth(config, db, mail, logger));
+  const auth = createAuthGateway(createAuth(config, db, mail, logger, passwordPolicy));
   const app: App = createApp({
     config,
     logger,
@@ -185,6 +247,7 @@ export function createAuthHarness(options: AuthHarnessOptions = {}) {
     mail,
     outbox,
     auth,
+    passwordPolicy,
     ...(options.routes
       ? { registerRoutes: (instance: App) => options.routes?.(instance, auth) }
       : {}),
@@ -262,6 +325,8 @@ export function createAuthHarness(options: AuthHarnessOptions = {}) {
     logger,
     lines,
     bodies,
+    hibpCalls,
+    passwordPolicy,
     outbox,
     sent,
     post,

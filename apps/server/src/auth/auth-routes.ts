@@ -9,7 +9,12 @@ import {
   type MeResponse,
 } from '@synapse/shared';
 import type { Config } from '../config.js';
-import { NotFoundError, ValidationError } from '../errors.js';
+import {
+  NotFoundError,
+  PASSWORD_REJECTED_MESSAGE,
+  PasswordRejectedError,
+  ValidationError,
+} from '../errors.js';
 import type { Logger } from '../logger.js';
 import type { App } from '../app.js';
 import type { AppEnv } from '../middleware.js';
@@ -20,6 +25,7 @@ import {
   type AllowedRoute,
   type AuthGateway,
 } from './auth.js';
+import { PASSWORD_REJECTED_CODES, PASSWORD_ROUTES, type PasswordField } from './password-hook.js';
 import { requireUser } from './require-user.js';
 
 export const ME_PATH = '/api/me';
@@ -27,6 +33,7 @@ export const MAX_VERIFICATION_TOKEN_LENGTH = 2048;
 export const VERIFY_ERROR_CODES = ['TOKEN_EXPIRED', 'INVALID_TOKEN', 'USER_NOT_FOUND'] as const;
 
 const SIGN_OUT_PATH = `${AUTH_BASE_PATH}/sign-out`;
+const SIGN_UP_PATH = `${AUTH_BASE_PATH}/sign-up/email`;
 const VERIFY_PATH = `${AUTH_BASE_PATH}/verify-email`;
 const INVALID_TOKEN_REDIRECT = `${VERIFY_EMAIL_PATH}?error=INVALID_TOKEN`;
 const LIBRARY_CODE_PATTERN = /^[A-Z0-9_]{1,64}$/;
@@ -36,7 +43,7 @@ const JSON_CONTENT_TYPE = 'application/json';
 const signOutRequest = z.strictObject({});
 
 const BODY_SCHEMAS: Record<string, z.ZodType> = {
-  [`${AUTH_BASE_PATH}/sign-up/email`]: signUpRequest,
+  [SIGN_UP_PATH]: signUpRequest,
   [`${AUTH_BASE_PATH}/sign-in/email`]: signInRequest,
   [`${AUTH_BASE_PATH}/send-verification-email`]: resendVerificationRequest,
   [SIGN_OUT_PATH]: signOutRequest,
@@ -86,8 +93,24 @@ export function parseAuthBody(
     throw wholeBodyFailure('Body must be valid JSON.');
   }
   const result = schema.safeParse(json);
-  if (!result.success) throw new ValidationError(toDetails(result.error));
+  if (!result.success) {
+    const reason = pathname === SIGN_UP_PATH ? lengthReasonOf(result.error) : undefined;
+    if (reason) throw new PasswordRejectedError(reason, 'password');
+    throw new ValidationError(toDetails(result.error));
+  }
   return result.data;
+}
+
+/**
+ * The reason when the password length is the only thing wrong with the body. Recognised by the
+ * `params.reason` of the shared schema's custom issue, never by its message text.
+ */
+export function lengthReasonOf(error: z.ZodError): 'too_short' | 'too_long' | undefined {
+  const [issue, ...others] = error.issues;
+  if (!issue || others.length > 0 || issue.code !== 'custom') return undefined;
+  if (issue.path.length !== 1 || issue.path[0] !== 'password') return undefined;
+  const reason: unknown = issue.params?.['reason'];
+  return reason === 'too_short' || reason === 'too_long' ? reason : undefined;
 }
 
 /** The fixed callback is the only value accepted, so no query value can steer the redirect. */
@@ -137,12 +160,34 @@ function rewritten(
   return { status, body: { error }, mapped };
 }
 
-/** Maps a library failure to the public error; nothing from the library body reaches the client. */
+const REASON_BY_LIBRARY_CODE = new Map(
+  Object.entries(PASSWORD_REJECTED_CODES).map(([reason, code]) => [code, reason]),
+);
+
+/**
+ * Maps a library failure to the public error; nothing from the library body reaches the client.
+ * `field` is the body field that carried the password, for a `password_rejected` answer.
+ */
 export function rewriteLibraryError(
   status: number,
   libraryCode: string | undefined,
+  field: PasswordField = 'password',
 ): RewrittenError {
   if (status === 429) return rewritten(429, 'rate_limited');
+  const reason = libraryCode === undefined ? undefined : REASON_BY_LIBRARY_CODE.get(libraryCode);
+  if (status === 400 && reason !== undefined) {
+    return {
+      status: 400,
+      body: {
+        error: {
+          code: 'password_rejected',
+          message: PASSWORD_REJECTED_MESSAGE,
+          details: [{ path: field, message: reason }],
+        },
+      },
+      mapped: true,
+    };
+  }
   if (status === 401 && libraryCode === 'INVALID_EMAIL_OR_PASSWORD') {
     return rewritten(401, 'invalid_credentials');
   }
@@ -214,10 +259,14 @@ export function registerAuthRoutes(app: App, { auth, config, logger }: AuthRoute
     }
   };
 
-  const finish = async (c: Context<AppEnv>, response: Response): Promise<Response> => {
+  const finish = async (
+    c: Context<AppEnv>,
+    response: Response,
+    field?: PasswordField,
+  ): Promise<Response> => {
     if (response.status < 400 || thrown.has(response)) return response;
     const libraryCode = await readLibraryCode(response);
-    const result = rewriteLibraryError(response.status, libraryCode);
+    const result = rewriteLibraryError(response.status, libraryCode, field);
     if (!result.mapped) {
       logger.error('auth_library_error', {
         requestId: c.get('requestId'),
@@ -263,7 +312,9 @@ export function registerAuthRoutes(app: App, { auth, config, logger }: AuthRoute
       body: JSON.stringify(parsed),
     });
     const response = await callLibrary(c, request);
-    if (response.status >= 400) return finish(c, response);
+    if (response.status >= 400) {
+      return finish(c, response, PASSWORD_ROUTES.get(route.path.slice(AUTH_BASE_PATH.length)));
+    }
     // The library success bodies hold the session token or a synthetic user: the client gets `{}`.
     const successHeaders = new Headers(response.headers);
     successHeaders.delete('Content-Length');

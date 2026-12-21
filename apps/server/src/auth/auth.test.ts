@@ -14,6 +14,7 @@ import {
   verifyPasswordNfkc,
   type Auth,
 } from './auth.js';
+import type { PasswordPolicy } from './password-policy.js';
 
 const ORIGIN = 'http://localhost:3300';
 const SECRET = 'auth-test-secret-0123456789-abcdefghijkl';
@@ -44,6 +45,8 @@ function configFor(nodeEnv: 'development' | 'test' | 'production' = 'test') {
   return loadConfig({ NODE_ENV: nodeEnv, PUBLIC_ORIGIN: ORIGIN, AUTH_SECRET: SECRET, ...smtp });
 }
 
+const stubPolicy: PasswordPolicy = { check: () => Promise.resolve(undefined) };
+
 function stubMail(send: MailService['send'] = () => Promise.resolve()) {
   const sent: MailMessage[] = [];
   const mail: MailService = {
@@ -57,7 +60,13 @@ function stubMail(send: MailService['send'] = () => Promise.resolve()) {
 
 function options(nodeEnv: 'development' | 'test' | 'production' = 'test') {
   const { logger } = captureLogger();
-  return createAuthOptions(configFor(nodeEnv), createTestDatabase().db, stubMail().mail, logger);
+  return createAuthOptions(
+    configFor(nodeEnv),
+    createTestDatabase().db,
+    stubMail().mail,
+    logger,
+    stubPolicy,
+  );
 }
 
 describe('createAuthOptions', () => {
@@ -124,13 +133,41 @@ describe('createAuthOptions', () => {
     });
   });
 
+  it('registers the password hook, built from the given policy, before every endpoint', async () => {
+    const { logger } = captureLogger();
+    const rejecting: PasswordPolicy = { check: () => Promise.resolve('common') };
+    const result = createAuthOptions(
+      configFor(),
+      createTestDatabase().db,
+      stubMail().mail,
+      logger,
+      rejecting,
+    );
+    const before = result.hooks?.before as unknown as (ctx: unknown) => Promise<unknown>;
+
+    const error = await before({
+      path: '/sign-up/email',
+      body: { password: 'whatever-it-is-123' },
+      headers: new Headers(),
+      context: {},
+    }).catch((thrown: unknown) => thrown);
+
+    expect(error).toMatchObject({ statusCode: 400, body: { code: 'PASSWORD_REJECTED_COMMON' } });
+  });
+
   it('turns telemetry off', () => {
     expect(options().telemetry).toEqual({ enabled: false });
   });
 
   it('carries the library logger: warn level, and warn lines reach the app logger as auth_library_log', () => {
     const { logger, lines } = captureLogger();
-    const result = createAuthOptions(configFor(), createTestDatabase().db, stubMail().mail, logger);
+    const result = createAuthOptions(
+      configFor(),
+      createTestDatabase().db,
+      stubMail().mail,
+      logger,
+      stubPolicy,
+    );
 
     result.logger?.log?.('warn', 'text with ada@example.com');
 
@@ -142,7 +179,13 @@ describe('createAuthOptions', () => {
   it('wires emailVerification.sendVerificationEmail to the verify-email mail callback', async () => {
     const { logger } = captureLogger();
     const { mail, sent } = stubMail();
-    const result = createAuthOptions(configFor(), createTestDatabase().db, mail, logger);
+    const result = createAuthOptions(
+      configFor(),
+      createTestDatabase().db,
+      mail,
+      logger,
+      stubPolicy,
+    );
 
     await result.emailVerification?.sendVerificationEmail?.({
       user: { ...USER, emailVerified: false, createdAt: new Date(), updatedAt: new Date() },

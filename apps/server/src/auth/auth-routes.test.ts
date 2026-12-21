@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ApiError, meResponse } from '@synapse/shared';
+import { ApiError, meResponse, passwordRejectedError } from '@synapse/shared';
+import { z } from 'zod';
 import { createApp } from '../app.js';
-import { ValidationError } from '../errors.js';
+import { PasswordRejectedError, ValidationError } from '../errors.js';
 import { loadConfig } from '../config.js';
 import { createLogger } from '../logger.js';
 import { createOutboxStore } from '../mail/outbox-transport.js';
@@ -9,6 +10,7 @@ import { createTestDatabase, createTestMail } from '../test-support.js';
 import type { AuthGateway, SessionLookup } from './auth.js';
 import {
   findAllowedRoute,
+  lengthReasonOf,
   parseAuthBody,
   parseVerifyQuery,
   rewriteLibraryError,
@@ -71,6 +73,33 @@ describe('findAllowedRoute', () => {
   });
 });
 
+describe('lengthReasonOf', () => {
+  const issue = (path: (string | number)[], reason: unknown, code: 'custom' | 'invalid_type') =>
+    ({ code, path, message: 'm', params: { reason } }) as unknown as z.core.$ZodIssue;
+
+  it('returns the reason of a single custom issue on the password field', () => {
+    const error = new z.ZodError([issue(['password'], 'too_long', 'custom')]);
+    expect(lengthReasonOf(error)).toBe('too_long');
+  });
+
+  it.each([
+    ['another field', issue(['name'], 'too_short', 'custom')],
+    ['a nested password path', issue(['password', 0], 'too_short', 'custom')],
+    ['a non-custom issue', issue(['password'], 'too_short', 'invalid_type')],
+    ['an unknown reason', issue(['password'], 'common', 'custom')],
+  ])('returns nothing for %s', (_, single) => {
+    expect(lengthReasonOf(new z.ZodError([single]))).toBeUndefined();
+  });
+
+  it('returns nothing when another issue comes with it', () => {
+    const error = new z.ZodError([
+      issue(['password'], 'too_short', 'custom'),
+      issue(['email'], undefined, 'custom'),
+    ]);
+    expect(lengthReasonOf(error)).toBeUndefined();
+  });
+});
+
 describe('parseAuthBody', () => {
   it('returns the parsed values: email trimmed and lowercased, name trimmed, password unchanged', () => {
     const body = JSON.stringify({ ...validSignUp, password: ` ${PASSWORD} ` });
@@ -96,6 +125,60 @@ describe('parseAuthBody', () => {
       email: 'a@b.io',
       callbackURL: '/verify-email',
     });
+  });
+
+  it.each([
+    ['14 code points', 'a'.repeat(14), 'too_short'],
+    ['129 code points', 'a'.repeat(129), 'too_long'],
+    ['13 letters and a composing pair', `${'a'.repeat(13)}e\u0301`, 'too_short'],
+    ['the empty string', '', 'too_short'],
+  ])(
+    'answers a sign-up whose only failure is the length (%s) as password_rejected',
+    (_, password, reason) => {
+      const body = JSON.stringify({ ...validSignUp, password });
+      let thrown: unknown;
+      try {
+        parseAuthBody(SIGN_UP, JSON_TYPE, body);
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(PasswordRejectedError);
+      expect((thrown as PasswordRejectedError).details).toEqual([
+        { path: 'password', message: reason },
+      ]);
+    },
+  );
+
+  it('keeps validation_failed when the length issue comes with another failing field', () => {
+    const body = JSON.stringify({
+      ...validSignUp,
+      email: 'not-an-email',
+      password: 'a'.repeat(14),
+    });
+    expect(
+      failureDetails(() => parseAuthBody(SIGN_UP, JSON_TYPE, body)).map((d) => d.path),
+    ).toEqual(['email', 'password']);
+  });
+
+  it('keeps validation_failed for a sign-in password of 129 code points', () => {
+    const body = JSON.stringify({ email: 'a@b.io', password: 'a'.repeat(129) });
+    expect(
+      failureDetails(() => parseAuthBody(SIGN_IN, JSON_TYPE, body)).map((d) => d.path),
+    ).toEqual(['password']);
+  });
+
+  it('keeps validation_failed when the password is not a string', () => {
+    const body = JSON.stringify({ ...validSignUp, password: 12345678901234 });
+    expect(
+      failureDetails(() => parseAuthBody(SIGN_UP, JSON_TYPE, body)).map((d) => d.path),
+    ).toEqual(['password']);
+  });
+
+  it('keeps validation_failed when the password is missing', () => {
+    const body = JSON.stringify({ ...validSignUp, password: undefined });
+    expect(
+      failureDetails(() => parseAuthBody(SIGN_UP, JSON_TYPE, body)).map((d) => d.path),
+    ).toEqual(['password']);
   });
 
   it('reports one detail per failing field and one with an empty path for an unknown key', () => {
@@ -238,6 +321,43 @@ describe('rewriteLibraryError', () => {
     [429, undefined, message(429, 'rate_limited', 'Too many requests.')],
   ])('maps %i %s', (status, code, expected) => {
     expect(rewriteLibraryError(status, code)).toEqual(expected);
+  });
+
+  it.each([
+    ['PASSWORD_REJECTED_TOO_SHORT', 'too_short'],
+    ['PASSWORD_REJECTED_TOO_LONG', 'too_long'],
+    ['PASSWORD_REJECTED_COMMON', 'common'],
+    ['PASSWORD_REJECTED_BREACHED', 'breached'],
+  ])('maps 400 %s to password_rejected with reason %s on the password field', (code, reason) => {
+    expect(rewriteLibraryError(400, code)).toEqual({
+      status: 400,
+      body: {
+        error: {
+          code: 'password_rejected',
+          message: 'Password is not allowed.',
+          details: [{ path: 'password', message: reason }],
+        },
+      },
+      mapped: true,
+    });
+  });
+
+  it('names the newPassword field when asked', () => {
+    const result = rewriteLibraryError(400, 'PASSWORD_REJECTED_BREACHED', 'newPassword');
+    expect(passwordRejectedError.parse(result.body).error.details).toEqual([
+      { path: 'newPassword', message: 'breached' },
+    ]);
+  });
+
+  it.each([
+    [400, 'PASSWORD_REJECTED_WEAK'],
+    [422, 'PASSWORD_REJECTED_COMMON'],
+    [403, 'PASSWORD_REJECTED_TOO_SHORT'],
+  ])('answers %i %s as an unmapped internal error', (status, code) => {
+    expect(rewriteLibraryError(status, code)).toMatchObject({
+      status: 500,
+      mapped: false,
+    });
   });
 
   it.each([

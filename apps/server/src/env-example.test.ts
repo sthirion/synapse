@@ -12,4 +12,12 @@ describe('.env.example', () => {
   it('loads with the empty AUTH_SECRET outside production', () => {
     expect(() => loadConfig({ NODE_ENV: 'development', AUTH_SECRET: '' })).not.toThrow();
   });
+
+  it('lists HIBP_ENABLED as a live line without a value', () => {
+    expect(example).toMatch(/^HIBP_ENABLED=\r?$/m);
+  });
+
+  it('loads with the empty HIBP_ENABLED and then enables the check', () => {
+    expect(loadConfig({ NODE_ENV: 'development', HIBP_ENABLED: '' }).hibpEnabled).toBe(true);
+  });
 });

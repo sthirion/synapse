@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && node scripts/copy-assets.mjs",
     "db:generate": "drizzle-kit generate",
     "start": "node --env-file-if-exists=../../.env dist/index.js",
     "dev": "node --watch --env-file-if-exists=../../.env --import tsx src/index.ts"

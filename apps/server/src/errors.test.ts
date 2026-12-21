@@ -1,10 +1,11 @@
-import { ApiError } from '@synapse/shared';
+import { ApiError, passwordRejectedError } from '@synapse/shared';
 import { HTTPException } from 'hono/http-exception';
 import { describe, expect, it } from 'vitest';
 import {
   ForbiddenError,
   NotFoundError,
   OriginRejectedError,
+  PasswordRejectedError,
   PayloadTooLargeError,
   UnauthenticatedError,
   ValidationError,
@@ -31,6 +32,26 @@ describe('mapError', () => {
     expect(mapped.unexpected).toBe(false);
     expect(mapped.body.error).toMatchObject({ code, message });
     expect(ApiError.safeParse(mapped.body).success).toBe(true);
+  });
+
+  it('maps a password rejection to 400 password_rejected with exactly one detail', () => {
+    const mapped = mapError(new PasswordRejectedError('common', 'newPassword'));
+
+    expect(mapped.status).toBe(400);
+    expect(mapped.unexpected).toBe(false);
+    expect(passwordRejectedError.parse(mapped.body)).toEqual({
+      error: {
+        code: 'password_rejected',
+        message: 'Password is not allowed.',
+        details: [{ path: 'newPassword', message: 'common' }],
+      },
+    });
+  });
+
+  it('defaults a password rejection to the password field', () => {
+    expect(new PasswordRejectedError('too_short').details).toEqual([
+      { path: 'password', message: 'too_short' },
+    ]);
   });
 
   it('includes details only for validation errors', () => {

@@ -19,6 +19,7 @@ import type { ServerType } from '@hono/node-server';
 import { HealthResponse } from '@synapse/shared';
 import { main } from './main.js';
 import { startServer } from './server.js';
+import { closeServer, freePort } from './test-support.js';
 
 // Lets one test make runMigrations throw (through main) while all others use the real one.
 const migrationFault = vi.hoisted(() => ({ error: null as Error | null }));
@@ -85,24 +86,6 @@ afterEach(async () => {
   }
   rmSync(tempDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
-
-function closeServer(server: Server): Promise<void> {
-  return new Promise((resolve, reject) => {
-    server.close((error) => (error ? reject(error) : resolve()));
-    server.closeAllConnections();
-  });
-}
-
-async function freePort(): Promise<number> {
-  const probe = createServer();
-  await new Promise<void>((resolve, reject) => {
-    probe.once('error', reject);
-    probe.listen(0, HOST, resolve);
-  });
-  const { port } = probe.address() as AddressInfo;
-  await new Promise<void>((resolve) => probe.close(() => resolve()));
-  return port;
-}
 
 function capture(): { lines: Record<string, unknown>[]; write: (line: string) => void } {
   const lines: Record<string, unknown>[] = [];
