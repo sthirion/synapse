@@ -28,6 +28,10 @@ export const VERIFICATION_LIFETIME_SECONDS = 86_400;
 /** The library's own length checks count UTF-16 units; the shared schemas decide the real bounds. */
 export const LIBRARY_PASSWORD_MIN_LENGTH = 1;
 export const LIBRARY_PASSWORD_MAX_LENGTH = 1024;
+export const RESET_PASSWORD_PATH = '/reset-password';
+export const RESET_PASSWORD_LIFETIME_SECONDS = 1800;
+/** The route with a path parameter: one non-empty segment after the prefix matches. */
+export const RESET_LINK_ROUTE_PATH = `${AUTH_BASE_PATH}${RESET_PASSWORD_PATH}/:token`;
 
 export interface AllowedRoute {
   method: 'GET' | 'POST';
@@ -41,6 +45,9 @@ export const ALLOWED_AUTH_ROUTES: readonly AllowedRoute[] = [
   { method: 'POST', path: `${AUTH_BASE_PATH}/sign-out` },
   { method: 'POST', path: `${AUTH_BASE_PATH}/send-verification-email` },
   { method: 'GET', path: `${AUTH_BASE_PATH}/verify-email` },
+  { method: 'POST', path: `${AUTH_BASE_PATH}/request-password-reset` },
+  { method: 'GET', path: RESET_LINK_ROUTE_PATH },
+  { method: 'POST', path: `${AUTH_BASE_PATH}${RESET_PASSWORD_PATH}` },
 ];
 
 /** Hashes the NFKC form, so visually equal passwords always match. */
@@ -55,6 +62,12 @@ export function verifyPasswordNfkc(data: { hash: string; password: string }): Pr
 export function buildVerificationUrl(publicOrigin: string, token: string): string {
   const callback = encodeURIComponent(VERIFY_EMAIL_PATH);
   return `${publicOrigin}${AUTH_BASE_PATH}/verify-email?token=${encodeURIComponent(token)}&callbackURL=${callback}`;
+}
+
+/** The link in the reset mail; the library's own `url` is not used. */
+export function buildResetUrl(publicOrigin: string, token: string): string {
+  const callback = encodeURIComponent(RESET_PASSWORD_PATH);
+  return `${publicOrigin}${AUTH_BASE_PATH}${RESET_PASSWORD_PATH}/${encodeURIComponent(token)}?callbackURL=${callback}`;
 }
 
 /** Library output goes to the app logger without its text, which can hold an email address. */
@@ -119,6 +132,12 @@ export function createMailCallbacks(config: Config, mail: MailService, logger: L
       sendWithoutWaiting(mail, logger, toMessage('verify-email', user, rendered));
       return Promise.resolve();
     },
+    sendResetPassword: ({ user, token }: { user: LibraryUser; token: string }): Promise<void> => {
+      const url = buildResetUrl(config.publicOrigin, token);
+      const rendered = renderMail('en', 'reset-password', { displayName: user.name, url });
+      sendWithoutWaiting(mail, logger, toMessage('reset-password', user, rendered));
+      return Promise.resolve();
+    },
     onExistingUserSignUp: ({ user }: { user: LibraryUser }): Promise<void> => {
       const rendered = renderMail('en', 'already-registered', {
         displayName: user.name,
@@ -176,6 +195,9 @@ export function createAuthOptions(
       maxPasswordLength: LIBRARY_PASSWORD_MAX_LENGTH,
       password: { hash: hashPasswordNfkc, verify: verifyPasswordNfkc },
       onExistingUserSignUp: callbacks.onExistingUserSignUp,
+      sendResetPassword: callbacks.sendResetPassword,
+      resetPasswordTokenExpiresIn: RESET_PASSWORD_LIFETIME_SECONDS,
+      revokeSessionsOnPasswordReset: true,
     },
     emailVerification: {
       sendVerificationEmail: callbacks.sendVerificationEmail,

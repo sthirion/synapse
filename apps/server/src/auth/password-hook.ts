@@ -24,6 +24,8 @@ export interface PasswordHookInput {
   body: unknown;
   /** Loads the signed-in user's words, or undefined without a session; only called on change-password. */
   sessionContext: () => Promise<PasswordContext | undefined>;
+  /** Loads the words of the account that owns a reset token; `{}` for an unknown or expired one. */
+  tokenContext: (token: string) => Promise<PasswordContext>;
 }
 
 function stringField(body: unknown, name: string): string | undefined {
@@ -41,6 +43,10 @@ async function contextFor(
     return { ...(email ? { email } : {}), ...(displayName ? { displayName } : {}) };
   }
   if (path === '/change-password') return input.sessionContext();
+  if (path === '/reset-password') {
+    const token = stringField(input.body, 'token');
+    return token ? input.tokenContext(token) : {};
+  }
   return {};
 }
 
@@ -78,6 +84,14 @@ export function createPasswordHook(policy: PasswordPolicy) {
       sessionContext: async () => {
         const session = await getSessionFromCtx(ctx);
         return session ? { email: session.user.email, displayName: session.user.name } : undefined;
+      },
+      // Read-only lookups through the library, which hashes the identifier; nothing is consumed.
+      tokenContext: async (token) => {
+        const { internalAdapter } = ctx.context;
+        const verification = await internalAdapter.findVerificationValue(`reset-password:${token}`);
+        if (!verification || verification.expiresAt < new Date()) return {};
+        const user = await internalAdapter.findUserById(verification.value);
+        return user ? { email: user.email, displayName: user.name } : {};
       },
     });
   });
