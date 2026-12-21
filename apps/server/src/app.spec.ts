@@ -12,6 +12,8 @@ import {
   ValidationError,
 } from './errors.js';
 import { createLogger } from './logger.js';
+import { createOutboxStore } from './mail/outbox-transport.js';
+import { createTestDatabase, createTestMail } from './test-support.js';
 import type { LogLevel } from './config.js';
 
 const ORIGIN = 'http://localhost:3300';
@@ -44,9 +46,13 @@ function createHarness(logLevel: LogLevel = 'info'): Harness {
     LOG_LEVEL: logLevel,
     STATIC_DIR: 'static-test',
   });
+  const outbox = createOutboxStore();
   const app = createApp({
     config,
     logger,
+    db: createTestDatabase().db,
+    mail: createTestMail(config, logger, outbox),
+    outbox,
     registerRoutes: (instance) => {
       instance.all('/api/test-echo', async (c) => {
         handlerCalls.count += 1;

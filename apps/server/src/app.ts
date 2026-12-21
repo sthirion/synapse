@@ -13,7 +13,11 @@ import {
   securityHeaders,
   type AppEnv,
 } from './middleware.js';
-import { createOutboxStore, type OutboxStore } from './mail/outbox-transport.js';
+import { createAuth, createAuthGateway, type AuthGateway } from './auth/auth.js';
+import { registerAuthRoutes } from './auth/auth-routes.js';
+import type { Database } from './db/database.js';
+import type { OutboxStore } from './mail/outbox-transport.js';
+import type { MailService } from './mail/types.js';
 import { registerDevOutbox } from './routes/dev-outbox.js';
 import { checkStaticDir, createStaticHandler } from './static.js';
 
@@ -22,13 +26,34 @@ export type App = Hono<AppEnv>;
 export interface CreateAppOptions {
   config: Config;
   logger: Logger;
+  /** The migrated database the auth library reads and writes. */
+  db: Database;
+  /** Sends the auth mails; build it with the same outbox that is passed below. */
+  mail: MailService;
   /** Mounts extra routes before the not-found handler (used by tests). */
   registerRoutes?: (app: App) => void;
-  /** The store behind GET /api/dev/outbox; share it with the outbox mail transport. */
+  /**
+   * The store behind GET /api/dev/outbox, shared with the outbox mail transport. Required whenever
+   * the outbox transport runs, so the app never reads a store nothing writes to.
+   */
   outbox?: OutboxStore;
+  /** Replaces the library gateway (used by tests). */
+  auth?: AuthGateway;
 }
 
-export function createApp({ config, logger, registerRoutes, outbox }: CreateAppOptions): App {
+export function createApp({
+  config,
+  logger,
+  db,
+  mail,
+  registerRoutes,
+  outbox,
+  auth,
+}: CreateAppOptions): App {
+  const usesOutbox = config.mail.transport === 'outbox' && config.nodeEnv !== 'production';
+  if (usesOutbox && !outbox) {
+    throw new Error('createApp needs the shared outbox store when the outbox transport is used.');
+  }
   const app = new Hono<AppEnv>();
   const version = getAppVersion();
 
@@ -62,9 +87,13 @@ export function createApp({ config, logger, registerRoutes, outbox }: CreateAppO
     return c.json(body);
   });
 
-  if (config.mail.transport === 'outbox' && config.nodeEnv !== 'production') {
-    registerDevOutbox(app, outbox ?? createOutboxStore());
-  }
+  if (usesOutbox && outbox) registerDevOutbox(app, outbox);
+
+  registerAuthRoutes(app, {
+    auth: auth ?? createAuthGateway(createAuth(config, db, mail, logger)),
+    config,
+    logger,
+  });
 
   registerRoutes?.(app);
 

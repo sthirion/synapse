@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createApp } from '../app.js';
 import { loadConfig } from '../config.js';
 import { createLogger } from '../logger.js';
+import { createTestDatabase, createTestMail } from '../test-support.js';
 import {
   createOutboxStore,
   type OutboxMessage,
@@ -9,6 +10,7 @@ import {
 } from '../mail/outbox-transport.js';
 
 const ORIGIN = 'http://localhost:3300';
+const AUTH_SECRET = 'dev-outbox-test-secret-0123456789abcdefgh';
 
 function message(to: string, subject: string): OutboxMessage {
   return {
@@ -23,8 +25,15 @@ function message(to: string, subject: string): OutboxMessage {
 
 function build(env: Record<string, string>, outbox: OutboxStore) {
   const logger = createLogger({ level: 'error', write: () => undefined });
-  const config = loadConfig({ STATIC_DIR: '', PUBLIC_ORIGIN: ORIGIN, ...env });
-  return createApp({ config: { ...config, staticDir: undefined }, logger, outbox });
+  const config = loadConfig({ STATIC_DIR: '', PUBLIC_ORIGIN: ORIGIN, AUTH_SECRET, ...env });
+  const withoutStatic = { ...config, staticDir: undefined };
+  return createApp({
+    config: withoutStatic,
+    logger,
+    db: createTestDatabase().db,
+    mail: createTestMail(withoutStatic, logger, outbox),
+    outbox,
+  });
 }
 
 describe('GET /api/dev/outbox', () => {
@@ -116,7 +125,13 @@ describe('route registration', () => {
     const logger = createLogger({ level: 'error', write: () => undefined });
     const base = loadConfig({ PUBLIC_ORIGIN: ORIGIN });
     const config = { ...base, nodeEnv: 'production' as const, staticDir: undefined };
-    const response = await createApp({ config, logger }).request('/api/dev/outbox?to=a@x.io');
+    const app = createApp({
+      config,
+      logger,
+      db: createTestDatabase().db,
+      mail: createTestMail(config, logger, createOutboxStore()),
+    });
+    const response = await app.request('/api/dev/outbox?to=a@x.io');
     expect(response.status).toBe(404);
     expect(await response.json()).toEqual({ error: { code: 'not_found', message: 'Not found.' } });
   });

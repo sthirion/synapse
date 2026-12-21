@@ -8,8 +8,27 @@ import { OriginRejectedError, PayloadTooLargeError } from './errors.js';
 export const MAX_BODY_BYTES = 102_400;
 export const REQUEST_ID_HEADER = 'X-Request-Id';
 
+export interface AuthUser {
+  id: string;
+  email: string;
+  displayName: string;
+  emailVerified: boolean;
+}
+
+export interface AuthSession {
+  id: string;
+  userId: string;
+  expiresAt: Date;
+}
+
 export interface AppEnv {
-  Variables: { requestId: string };
+  Variables: {
+    requestId: string;
+    /** Set by `requireUser` only. */
+    user: AuthUser;
+    /** Set by `requireUser` only. */
+    session: AuthSession;
+  };
 }
 
 const SAFE_REQUEST_ID = /^[A-Za-z0-9_-]{1,64}$/;

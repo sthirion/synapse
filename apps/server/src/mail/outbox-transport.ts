@@ -47,6 +47,8 @@ export function createOutboxTransport(
   store: OutboxStore,
   logger: Logger,
   now: () => Date = () => new Date(),
+  /** Links hold tokens: only development logs them. */
+  logLinks = true,
 ): MailTransport {
   return {
     send(message: MailMessage): Promise<void> {
@@ -60,7 +62,10 @@ export function createOutboxTransport(
         sentAt: now().toISOString(),
       });
       // Never log the recipient address.
-      logger.info('mail_captured', { kind: message.kind, links });
+      logger.info(
+        'mail_captured',
+        logLinks ? { kind: message.kind, links } : { kind: message.kind },
+      );
       return Promise.resolve();
     },
   };

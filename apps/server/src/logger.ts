@@ -28,6 +28,10 @@ const REDACTED_KEYS = new Set([
   'token',
   'email',
   'nickname',
+  'to',
+  'currentpassword',
+  'newpassword',
+  'secret',
 ]);
 
 function normalizeKey(key: string): string {

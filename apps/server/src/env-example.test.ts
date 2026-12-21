@@ -1,0 +1,15 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { loadConfig } from './config.js';
+
+const example = readFileSync(new URL('../../../.env.example', import.meta.url), 'utf8');
+
+describe('.env.example', () => {
+  it('lists AUTH_SECRET as a live line without a value', () => {
+    expect(example).toMatch(/^AUTH_SECRET=\r?$/m);
+  });
+
+  it('loads with the empty AUTH_SECRET outside production', () => {
+    expect(() => loadConfig({ NODE_ENV: 'development', AUTH_SECRET: '' })).not.toThrow();
+  });
+});

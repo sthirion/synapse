@@ -56,6 +56,21 @@ describe('createOutboxTransport', () => {
     });
   });
 
+  it('logs only the kind, never the links, when links are not to be logged', async () => {
+    const { lines, logger } = captureLogger();
+    const store = createOutboxStore();
+    await createOutboxTransport(store, logger, fixedNow, false).send(mailTo('ada@example.com'));
+    const entry = JSON.parse(lines[0] ?? '{}') as Record<string, unknown>;
+    expect(entry).toEqual({
+      time: expect.any(String) as unknown,
+      level: 'info',
+      msg: 'mail_captured',
+      kind: 'verify-email',
+    });
+    expect(lines.join('')).not.toContain('localhost:3300/a');
+    expect(store.listFor('ada@example.com')[0]?.links).toEqual(['http://localhost:3300/a?x=1']);
+  });
+
   it('keeps the address out of the log line', async () => {
     const { lines, logger } = captureLogger();
     await createOutboxTransport(createOutboxStore(), logger).send(mailTo('ada@example.com'));
