@@ -758,7 +758,7 @@ describe('the hook on the library handler (story 11 AC-010)', () => {
     expect(h.hibpCalls).toHaveLength(0);
   });
 
-  it('POST /change-password through the public app still answers 404 not_found (AC-010)', async () => {
+  it('POST /change-password through the public app without a session answers 401 unauthenticated and makes no HIBP call (AC-010)', async () => {
     // Given
     const h = createAuthHarness(enabled());
 
@@ -769,8 +769,8 @@ describe('the hook on the library handler (story 11 AC-010)', () => {
     });
 
     // Then
-    expect(response.status).toBe(404);
-    expect(ApiError.parse(await response.json()).error.code).toBe('not_found');
+    expect(response.status).toBe(401);
+    expect(ApiError.parse(await response.json()).error.code).toBe('unauthenticated');
     expect(h.hibpCalls).toHaveLength(0);
   });
 

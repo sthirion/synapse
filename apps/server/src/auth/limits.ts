@@ -6,6 +6,7 @@ export const SIGN_UP_RATE_RULE = { window: 60, max: 3 } as const;
 export const EMAIL_MAIL_RATE_RULE = { window: 60, max: 3 } as const;
 /** The reset submission runs the password policy (and so the breach lookup) before the token check. */
 export const RESET_PASSWORD_RATE_RULE = { window: 60, max: 5 } as const;
+export const CURRENT_PASSWORD_RATE_RULE = { window: 60, max: 5 } as const;
 export const DEFAULT_RATE_RULE = { window: 10, max: 100 } as const;
 
 export const RATE_LIMIT_CUSTOM_RULES: Record<string, { window: number; max: number }> = {
@@ -14,8 +15,10 @@ export const RATE_LIMIT_CUSTOM_RULES: Record<string, { window: number; max: numb
   '/send-verification-email': EMAIL_MAIL_RATE_RULE,
   '/request-password-reset': EMAIL_MAIL_RATE_RULE,
   '/reset-password': RESET_PASSWORD_RATE_RULE,
-  // Mounted in story 14.
   '/change-email': EMAIL_MAIL_RATE_RULE,
+  // Both check the current password, so a stolen session cannot guess it quickly.
+  '/change-password': CURRENT_PASSWORD_RATE_RULE,
+  '/delete-user': CURRENT_PASSWORD_RATE_RULE,
 };
 
 export const EMAIL_SEND_MAX = 3;

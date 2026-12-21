@@ -5,6 +5,7 @@ import type { MailMessage, MailService } from '../mail/types.js';
 import { createTestDatabase } from '../test-support.js';
 import {
   ALLOWED_AUTH_ROUTES,
+  buildChangeEmailUrl,
   buildResetUrl,
   buildVerificationUrl,
   createAuthGateway,
@@ -12,9 +13,11 @@ import {
   createLibraryLogger,
   createMailCallbacks,
   hashPasswordNfkc,
+  requestTypeOf,
   verifyPasswordNfkc,
   type Auth,
 } from './auth.js';
+import { EMAIL_SEND_MAX, EmailSendLimiter } from './limits.js';
 import type { PasswordPolicy } from './password-policy.js';
 
 const ORIGIN = 'http://localhost:3300';
@@ -79,6 +82,117 @@ describe('createAuthOptions', () => {
       secret: SECRET,
       trustedOrigins: [ORIGIN],
     });
+  });
+
+  it('enables change-email and delete-user', () => {
+    const { user } = options();
+    expect(user?.changeEmail?.enabled).toBe(true);
+    expect(user?.deleteUser?.enabled).toBe(true);
+  });
+
+  it('wires changeEmail.sendChangeEmailConfirmation to the approve mail', async () => {
+    const { mail, sent } = stubMail();
+    const result = createAuthOptions(
+      configFor(),
+      createTestDatabase().db,
+      mail,
+      captureLogger().logger,
+      stubPolicy,
+    );
+
+    await result.user?.changeEmail?.sendChangeEmailConfirmation?.({
+      user: { ...USER, emailVerified: true, createdAt: new Date(), updatedAt: new Date() },
+      newEmail: 'new@example.com',
+      url: 'ignored',
+      token: 'tok.en',
+    });
+
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ kind: 'change-email-approve', to: 'ada@example.com' });
+  });
+
+  it('wires deleteUser.afterDelete to the account-deleted mail', async () => {
+    const { mail, sent } = stubMail();
+    const result = createAuthOptions(
+      configFor(),
+      createTestDatabase().db,
+      mail,
+      captureLogger().logger,
+      stubPolicy,
+    );
+
+    await result.user?.deleteUser?.afterDelete?.({
+      ...USER,
+      emailVerified: true,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ kind: 'account-deleted', to: 'ada@example.com' });
+  });
+
+  it('passes the email send limiter and the request id to the approve mail callback', async () => {
+    const { logger, lines } = captureLogger();
+    const { mail, sent } = stubMail();
+    const result = createAuthOptions(
+      configFor(),
+      createTestDatabase().db,
+      mail,
+      logger,
+      stubPolicy,
+      { emailSendLimiter: new EmailSendLimiter() },
+    );
+    const data = {
+      user: { ...USER, emailVerified: true, createdAt: new Date(), updatedAt: new Date() },
+      newEmail: 'new@example.com',
+      url: 'ignored',
+      token: 'tok.en',
+    };
+    const request = new Request(ORIGIN, { headers: { 'X-Request-Id': 'req-1' } });
+
+    for (let i = 0; i <= EMAIL_SEND_MAX; i += 1) {
+      await result.user?.changeEmail?.sendChangeEmailConfirmation?.(data, request);
+    }
+
+    expect(sent).toHaveLength(EMAIL_SEND_MAX);
+    expect(lines).toEqual([
+      expect.objectContaining({
+        msg: 'email_send_limited',
+        route: 'change-email',
+        requestId: 'req-1',
+      }),
+    ]);
+  });
+
+  it('passes the email send limiter to the change-email verify mail callback', async () => {
+    const { logger, lines } = captureLogger();
+    const { mail, sent } = stubMail();
+    const result = createAuthOptions(
+      configFor(),
+      createTestDatabase().db,
+      mail,
+      logger,
+      stubPolicy,
+      { emailSendLimiter: new EmailSendLimiter() },
+    );
+    const data = {
+      user: { ...USER, emailVerified: false, createdAt: new Date(), updatedAt: new Date() },
+      url: 'ignored',
+      token: `h.${Buffer.from('{"requestType":"change-email-verification"}').toString('base64url')}.s`,
+    };
+
+    for (let i = 0; i <= EMAIL_SEND_MAX; i += 1) {
+      await result.emailVerification?.sendVerificationEmail?.(data);
+    }
+
+    expect(sent).toHaveLength(EMAIL_SEND_MAX);
+    expect(sent[0]).toMatchObject({ kind: 'change-email-verify' });
+    expect(lines).toEqual([expect.objectContaining({ msg: 'email_send_limited' })]);
+  });
+
+  it('does not set the delete-account verification mail, so a correct password deletes at once', () => {
+    expect(options().user?.deleteUser?.sendDeleteAccountVerification).toBeUndefined();
   });
 
   it('maps the display name and hashes verification identifiers', () => {
@@ -192,6 +306,8 @@ describe('createAuthOptions', () => {
         '/request-password-reset': { window: 60, max: 3 },
         '/reset-password': { window: 60, max: 5 },
         '/change-email': { window: 60, max: 3 },
+        '/change-password': { window: 60, max: 5 },
+        '/delete-user': { window: 60, max: 5 },
       },
     });
   });
@@ -259,7 +375,7 @@ describe('createAuthOptions', () => {
 });
 
 describe('ALLOWED_AUTH_ROUTES', () => {
-  it('lists exactly the eight routes', () => {
+  it('lists exactly the twelve routes', () => {
     expect(ALLOWED_AUTH_ROUTES.map((route) => `${route.method} ${route.path}`)).toEqual([
       'POST /api/auth/sign-up/email',
       'POST /api/auth/sign-in/email',
@@ -269,6 +385,10 @@ describe('ALLOWED_AUTH_ROUTES', () => {
       'POST /api/auth/request-password-reset',
       'GET /api/auth/reset-password/:token',
       'POST /api/auth/reset-password',
+      'POST /api/auth/change-password',
+      'POST /api/auth/update-user',
+      'POST /api/auth/change-email',
+      'POST /api/auth/delete-user',
     ]);
   });
 });
@@ -317,6 +437,163 @@ describe('buildResetUrl', () => {
 
   it('encodes a token with reserved characters', () => {
     expect(buildResetUrl(ORIGIN, 'a/b?c')).toContain('/reset-password/a%2Fb%3Fc?');
+  });
+});
+
+describe('buildChangeEmailUrl', () => {
+  it('builds the link with the token and the encoded callback', () => {
+    expect(buildChangeEmailUrl(ORIGIN, 'a.b', '/account?email=approved')).toBe(
+      `${ORIGIN}/api/auth/verify-email?token=a.b&callbackURL=%2Faccount%3Femail%3Dapproved`,
+    );
+  });
+});
+
+describe('requestTypeOf', () => {
+  const token = (claims: unknown) =>
+    `h.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.s`;
+
+  it('reads the requestType claim', () => {
+    expect(requestTypeOf(token({ requestType: 'change-email-verification' }))).toBe(
+      'change-email-verification',
+    );
+  });
+
+  it.each([
+    ['a token without the claim', token({ email: 'a@b.io' })],
+    ['a claim that is not a string', token({ requestType: 5 })],
+    ['a null payload', token(null)],
+    ['a token with two parts', 'a.b'],
+    ['a token with an empty payload', 'a..c'],
+    ['a payload that is not JSON', `a.${Buffer.from('nope').toString('base64url')}.c`],
+    ['an empty string', ''],
+  ])('returns nothing for %s', (_, value) => {
+    expect(requestTypeOf(value)).toBeUndefined();
+  });
+});
+
+describe('change-email mail callbacks', () => {
+  const approveToken = `h.${Buffer.from('{"requestType":"change-email-confirmation"}').toString('base64url')}.s`;
+  const verifyToken = `h.${Buffer.from('{"requestType":"change-email-verification"}').toString('base64url')}.s`;
+  const NEW_USER = { ...USER, email: 'new@example.com' };
+
+  it('sendChangeEmailConfirmation sends change-email-approve to the current address with the approve link', async () => {
+    const { logger } = captureLogger();
+    const { mail, sent } = stubMail();
+
+    await createMailCallbacks(configFor(), mail, logger).sendChangeEmailConfirmation({
+      user: USER,
+      token: approveToken,
+    });
+
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ to: 'ada@example.com', kind: 'change-email-approve' });
+    expect(sent[0]?.text).toContain(
+      `${ORIGIN}/api/auth/verify-email?token=${approveToken}&callbackURL=%2Faccount%3Femail%3Dapproved`,
+    );
+  });
+
+  it('sendVerificationEmail sends change-email-verify to the new address for a change-email token', async () => {
+    const { logger } = captureLogger();
+    const { mail, sent } = stubMail();
+
+    await createMailCallbacks(configFor(), mail, logger).sendVerificationEmail({
+      user: NEW_USER,
+      token: verifyToken,
+    });
+
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ to: 'new@example.com', kind: 'change-email-verify' });
+    expect(sent[0]?.text).toContain(
+      `token=${verifyToken}&callbackURL=%2Faccount%3Femail%3Dchanged`,
+    );
+  });
+
+  it('afterDelete sends one account-deleted mail without a link', async () => {
+    const { logger } = captureLogger();
+    const { mail, sent } = stubMail();
+
+    await createMailCallbacks(configFor(), mail, logger).afterDelete(USER);
+
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({
+      to: 'ada@example.com',
+      kind: 'account-deleted',
+      userId: 'user-1',
+    });
+    expect(sent[0]?.text).not.toContain('http');
+  });
+
+  it('afterDelete leaves a failing send as a warning with kind and userId only', async () => {
+    const { logger, lines } = captureLogger();
+    const { mail } = stubMail(() => Promise.reject(new Error('smtp said ada@example.com')));
+
+    await createMailCallbacks(configFor(), mail, logger).afterDelete(USER);
+    await vi.waitFor(() => expect(lines).toHaveLength(1));
+
+    expect(lines[0]).toMatchObject({ msg: 'mail_send_failed', kind: 'account-deleted' });
+    expect(JSON.stringify(lines)).not.toContain('ada@example.com');
+  });
+
+  it.each([
+    [
+      'approve mail',
+      (callbacks: ReturnType<typeof createMailCallbacks>) =>
+        callbacks.sendChangeEmailConfirmation({ user: USER, token: approveToken }),
+    ],
+    [
+      'verify mail',
+      (callbacks: ReturnType<typeof createMailCallbacks>) =>
+        callbacks.sendVerificationEmail({ user: USER, token: verifyToken }),
+    ],
+  ])(
+    'sends no %s after the recipient used three in the hour and logs only the route',
+    async (_, run) => {
+      const { logger, lines } = captureLogger();
+      const { mail, sent } = stubMail();
+      const limiter = new EmailSendLimiter();
+      const callbacks = createMailCallbacks(configFor(), mail, logger, limiter);
+      for (let i = 0; i < EMAIL_SEND_MAX; i += 1) await run(callbacks);
+
+      await run(callbacks);
+
+      expect(sent).toHaveLength(EMAIL_SEND_MAX);
+      expect(lines).toEqual([
+        expect.objectContaining({
+          level: 'info',
+          msg: 'email_send_limited',
+          route: 'change-email',
+        }),
+      ]);
+      expect(JSON.stringify(lines)).not.toContain('ada@example.com');
+    },
+  );
+
+  it.each([
+    ['a missing request', undefined],
+    ['an unsafe request id', new Request(ORIGIN, { headers: { 'X-Request-Id': 'bad id!' } })],
+    ['no request id header', new Request(ORIGIN)],
+  ])('leaves requestId out of the limited line for %s', async (_, request) => {
+    const { logger, lines } = captureLogger();
+    const { mail } = stubMail();
+    const callbacks = createMailCallbacks(configFor(), mail, logger, new EmailSendLimiter());
+    for (let i = 0; i <= EMAIL_SEND_MAX; i += 1) {
+      await callbacks.sendChangeEmailConfirmation({ user: USER, token: approveToken }, request);
+    }
+
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).not.toHaveProperty('requestId');
+  });
+
+  it('does not count a sign-up verification mail against the change-email limit', async () => {
+    const { logger } = captureLogger();
+    const { mail, sent } = stubMail();
+    const limiter = new EmailSendLimiter();
+    const callbacks = createMailCallbacks(configFor(), mail, logger, limiter);
+    for (let i = 0; i < EMAIL_SEND_MAX + 1; i += 1) {
+      await callbacks.sendVerificationEmail({ user: USER, token: 'tok.en' });
+    }
+
+    expect(sent).toHaveLength(EMAIL_SEND_MAX + 1);
   });
 });
 

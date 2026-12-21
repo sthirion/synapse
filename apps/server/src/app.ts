@@ -114,6 +114,7 @@ export function createApp({
         mail,
         logger,
         passwordPolicy ?? createConfiguredPasswordPolicy({ config, logger }),
+        { emailSendLimiter: emailSendLimiter === false ? undefined : emailSendLimiter },
       ),
     );
   registerAuthRoutes(app, {

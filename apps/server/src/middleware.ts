@@ -6,9 +6,11 @@ import type { Logger } from './logger.js';
 import { OriginRejectedError, PayloadTooLargeError } from './errors.js';
 import { RESET_LINK_ROUTE_PATH } from './auth/auth.js';
 import { resetLinkToken } from './auth/auth-routes.js';
+import { isSafeRequestId, REQUEST_ID_HEADER } from './request-id.js';
+
+export { isSafeRequestId, REQUEST_ID_HEADER };
 
 export const MAX_BODY_BYTES = 102_400;
-export const REQUEST_ID_HEADER = 'X-Request-Id';
 
 export interface AuthUser {
   id: string;
@@ -33,12 +35,7 @@ export interface AppEnv {
   };
 }
 
-const SAFE_REQUEST_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const STATE_CHANGING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
-
-export function isSafeRequestId(value: string | null | undefined): value is string {
-  return typeof value === 'string' && SAFE_REQUEST_ID.test(value);
-}
 
 export function resolveRequestId(incoming: string | null | undefined): string {
   return isSafeRequestId(incoming) ? incoming : randomUUID();
