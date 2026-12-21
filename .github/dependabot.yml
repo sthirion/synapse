@@ -12,6 +12,13 @@ updates:
         update-types:
           - minor
           - patch
+    ignore:
+      # typescript-eslint does not accept TypeScript 7 yet (peer range <6.1.0). Remove when it does.
+      - dependency-name: typescript
+        update-types:
+          - version-update:semver-major
+      # Dev-only and transitive (drizzle-kit pins it through @esbuild-kit); accepted until drizzle-kit drops it.
+      - dependency-name: esbuild
 
   - package-ecosystem: github-actions
     directory: /

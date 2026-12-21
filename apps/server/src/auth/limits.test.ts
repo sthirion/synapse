@@ -4,6 +4,8 @@ import {
   EMAIL_SEND_WINDOW_MS,
   EmailSendLimiter,
   LIMITER_MAX_ENTRIES,
+  RATE_LIMIT_CUSTOM_RULES,
+  RESET_PASSWORD_RATE_RULE,
   SIGN_IN_LOCK_MS,
   SIGN_IN_MAX_FAILURES,
   SignInThrottle,
@@ -28,6 +30,16 @@ function clock(start = 1_000_000) {
 function failTimes(throttle: SignInThrottle, times: number, email = EMAIL): void {
   for (let i = 0; i < times; i += 1) throttle.recordFailure(email);
 }
+
+describe('RESET_PASSWORD_RATE_RULE', () => {
+  it('allows 5 reset submissions per 60 seconds', () => {
+    expect(RESET_PASSWORD_RATE_RULE).toEqual({ window: 60, max: 5 });
+  });
+
+  it('is the custom rule of /reset-password', () => {
+    expect(RATE_LIMIT_CUSTOM_RULES['/reset-password']).toBe(RESET_PASSWORD_RATE_RULE);
+  });
+});
 
 describe('normalizeEmailKey', () => {
   it('trims, lowercases and folds full-width forms', () => {
