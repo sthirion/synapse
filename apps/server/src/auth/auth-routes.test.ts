@@ -1,20 +1,22 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError, meResponse, passwordRejectedError } from '@synapse/shared';
 import { z } from 'zod';
-import { createApp } from '../app.js';
+import { createApp, type CreateAppOptions } from '../app.js';
 import { PasswordRejectedError, ValidationError } from '../errors.js';
 import { loadConfig } from '../config.js';
 import { createLogger } from '../logger.js';
 import { createOutboxStore } from '../mail/outbox-transport.js';
-import { createTestDatabase, createTestMail } from '../test-support.js';
+import { createTestDatabase, createTestMail, headersWithoutVolatile } from '../test-support.js';
 import type { AuthGateway, SessionLookup } from './auth.js';
 import {
   findAllowedRoute,
   lengthReasonOf,
   parseAuthBody,
   parseVerifyQuery,
+  retryAfterSeconds,
   rewriteLibraryError,
 } from './auth-routes.js';
+import { EMAIL_SEND_MAX, SIGN_IN_LOCK_MS, SIGN_IN_MAX_FAILURES, SignInThrottle } from './limits.js';
 
 const ORIGIN = 'http://localhost:3300';
 const PASSWORD = 'correct horse battery staple';
@@ -398,7 +400,9 @@ interface Harness {
   lines: Record<string, unknown>[];
 }
 
-function harness(): Harness {
+function harness(
+  limiters: Pick<CreateAppOptions, 'emailSendLimiter' | 'signInThrottle'> = {},
+): Harness {
   const lines: Record<string, unknown>[] = [];
   const logger = createLogger({
     level: 'debug',
@@ -420,6 +424,7 @@ function harness(): Harness {
     mail: createTestMail(config, logger, outbox),
     outbox,
     auth: gateway,
+    ...limiters,
   });
   return { app, handler, getSession, lines };
 }
@@ -579,7 +584,7 @@ describe('the /api/auth mount', () => {
     expect(lines.filter((line) => line['msg'] === 'auth_library_error')).toEqual([]);
   });
 
-  it('rewrites a library error and keeps Set-Cookie and Retry-After only', async () => {
+  it('rewrites a library 429 with only a Retry-After header: keeps it, Set-Cookie and nothing else', async () => {
     const { app, handler, lines } = harness();
     const library = new Response(
       JSON.stringify({ code: 'RATE_LIMITED', message: 'Too many ada@b.io' }),
@@ -601,6 +606,52 @@ describe('the /api/auth mount', () => {
       error: { code: 'rate_limited', message: 'Too many requests.' },
     });
     expect(lines.filter((line) => line['msg'] === 'auth_library_error')).toEqual([]);
+  });
+
+  it('turns the real library 429 (X-Retry-After, body without code) into rate_limited with Retry-After', async () => {
+    const { app, handler, lines } = harness();
+    handler.mockResolvedValueOnce(
+      new Response(JSON.stringify({ message: 'Too many requests. Please try again later.' }), {
+        status: 429,
+        headers: { 'Content-Type': 'application/json', 'X-Retry-After': '42' },
+      }),
+    );
+
+    const response = await post(app, SIGN_IN, JSON.stringify({ email: 'a@b.io', password: 'x' }));
+
+    expect(response.status).toBe(429);
+    expect(response.headers.get('retry-after')).toBe('42');
+    expect(response.headers.get('x-retry-after')).toBeNull();
+    expect(ApiError.parse(await response.json())).toEqual({
+      error: { code: 'rate_limited', message: 'Too many requests.' },
+    });
+    // Start-up lines carry no request id; the request log is the only line of this request.
+    expect(lines.filter((line) => 'requestId' in line).map((line) => line['msg'])).toEqual([
+      'request',
+    ]);
+  });
+
+  it.each([
+    ['missing', undefined, '60'],
+    ['0', '0', '60'],
+    ['-1', '-1', '60'],
+    ['1.5', '1.5', '60'],
+    ['abc', 'abc', '60'],
+    ['3601', '3601', '60'],
+    ['1', '1', '1'],
+    ['3600', '3600', '3600'],
+  ])('answers Retry-After for an X-Retry-After that is %s', async (_, value, expected) => {
+    const { app, handler } = harness();
+    handler.mockResolvedValueOnce(
+      new Response('{}', {
+        status: 429,
+        headers: value === undefined ? {} : { 'X-Retry-After': value },
+      }),
+    );
+
+    const response = await post(app, SIGN_IN, JSON.stringify({ email: 'a@b.io', password: 'x' }));
+
+    expect(response.headers.get('retry-after')).toBe(expected);
   });
 
   it('answers an unmapped library code as internal_error and logs the code without text', async () => {
@@ -652,6 +703,339 @@ describe('the /api/auth mount', () => {
       expect.objectContaining({ status: 500, libraryCode: 'THROWN', errorName: 'TypeError' }),
     ]);
     expect(JSON.stringify(lines)).not.toContain('ada@example.com');
+  });
+});
+
+describe('the email send limiter on the resend route', () => {
+  const resendBody = (email: string) => JSON.stringify({ email, callbackURL: '/verify-email' });
+
+  it('forwards 3 requests and answers the 4th with 200 {} without calling the library', async () => {
+    const { app, handler } = harness();
+    for (let i = 0; i < EMAIL_SEND_MAX; i += 1) await post(app, RESEND, resendBody('a@b.io'));
+    handler.mockClear();
+
+    const response = await post(app, RESEND, resendBody('a@b.io'));
+
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe('{}');
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it('answers the refused request exactly like a forwarded one (status, body, headers)', async () => {
+    const { app, handler } = harness();
+    handler.mockImplementation(() => Promise.resolve(new Response('{}')));
+    const answers: Response[] = [];
+    for (let i = 0; i <= EMAIL_SEND_MAX; i += 1) {
+      answers.push(await post(app, RESEND, resendBody('a@b.io')));
+    }
+
+    const [first, refused] = [answers[0] as Response, answers[EMAIL_SEND_MAX] as Response];
+    expect(refused.status).toBe(first.status);
+    expect(await refused.text()).toBe(await first.text());
+    expect(headersWithoutVolatile(refused)).toEqual(headersWithoutVolatile(first));
+  });
+
+  it('shares the counter between spellings of one address and not with another address', async () => {
+    const { app, handler } = harness();
+    for (const email of ['host@example.com', 'HOST@example.com', 'host@example.com']) {
+      await post(app, RESEND, resendBody(email));
+    }
+    handler.mockClear();
+
+    await post(app, RESEND, resendBody('Host@Example.com'));
+    expect(handler).not.toHaveBeenCalled();
+
+    await post(app, RESEND, resendBody('other@example.com'));
+    expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  it('logs one email_send_limited line with the request id and route only', async () => {
+    const { app, lines } = harness();
+    for (let i = 0; i <= EMAIL_SEND_MAX; i += 1) await post(app, RESEND, resendBody('a@b.io'));
+
+    const logged = lines.filter((line) => line['msg'] === 'email_send_limited');
+
+    expect(logged).toEqual([
+      {
+        time: expect.any(String) as unknown,
+        level: 'info',
+        msg: 'email_send_limited',
+        requestId: expect.any(String) as unknown,
+        route: 'send-verification-email',
+      },
+    ]);
+    expect(JSON.stringify(lines)).not.toContain('a@b.io');
+  });
+
+  it('does not count a request whose body fails validation', async () => {
+    const { app, handler } = harness();
+    for (let i = 0; i < 5; i += 1) await post(app, RESEND, '{"email":"nope"}');
+
+    await post(app, RESEND, resendBody('a@b.io'));
+
+    expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not limit sign-up or sign-in requests with the same email', async () => {
+    const { app, handler } = harness();
+    for (let i = 0; i < EMAIL_SEND_MAX + 2; i += 1) {
+      await post(app, SIGN_IN, JSON.stringify({ email: 'a@b.io', password: 'x' }));
+      await post(app, SIGN_UP, JSON.stringify({ ...validSignUp, email: 'a@b.io' }));
+    }
+
+    expect(handler).toHaveBeenCalledTimes((EMAIL_SEND_MAX + 2) * 2);
+  });
+
+  it('does not use up a slot for a request the origin check rejects', async () => {
+    const { app, handler } = harness();
+    for (let i = 0; i < EMAIL_SEND_MAX + 1; i += 1) {
+      await post(app, RESEND, resendBody('a@b.io'), { Origin: 'http://evil.example' });
+    }
+
+    await post(app, RESEND, resendBody('a@b.io'));
+
+    expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses up a slot for a forwarded request even when the library answers 429', async () => {
+    const { app, handler } = harness();
+    handler.mockImplementation(() => Promise.resolve(new Response('{}', { status: 429 })));
+    for (let i = 0; i < EMAIL_SEND_MAX; i += 1) await post(app, RESEND, resendBody('a@b.io'));
+    handler.mockClear();
+
+    const response = await post(app, RESEND, resendBody('a@b.io'));
+
+    expect(handler).not.toHaveBeenCalled();
+    expect(response.status).toBe(200);
+  });
+
+  it('does not limit when the limiter is turned off', async () => {
+    const { app, handler } = harness({ emailSendLimiter: false });
+    for (let i = 0; i < EMAIL_SEND_MAX + 2; i += 1) await post(app, RESEND, resendBody('a@b.io'));
+
+    expect(handler).toHaveBeenCalledTimes(EMAIL_SEND_MAX + 2);
+  });
+});
+
+describe('the sign-in throttle on the sign-in route', () => {
+  const body = JSON.stringify({ email: 'a@b.io', password: 'x' });
+  const wrongPassword = () =>
+    new Response(JSON.stringify({ code: 'INVALID_EMAIL_OR_PASSWORD' }), { status: 401 });
+
+  function throttled() {
+    let time = 1_000_000;
+    const setup = harness({ signInThrottle: new SignInThrottle({ now: () => time }) });
+    setup.handler.mockImplementation(() => Promise.resolve(wrongPassword()));
+    return { ...setup, advance: (ms: number) => (time += ms) };
+  }
+
+  async function failTimes(setup: ReturnType<typeof throttled>, times: number) {
+    for (let i = 0; i < times; i += 1) await post(setup.app, SIGN_IN, body);
+  }
+
+  it('answers a locked sign-in like a wrong password without calling the library', async () => {
+    const setup = throttled();
+    const wrong = await post(setup.app, SIGN_IN, body);
+    await failTimes(setup, SIGN_IN_MAX_FAILURES - 1);
+    setup.handler.mockClear();
+
+    const locked = await post(setup.app, SIGN_IN, body);
+
+    expect(setup.handler).not.toHaveBeenCalled();
+    expect(locked.status).toBe(401);
+    expect(await locked.text()).toBe(await wrong.text());
+    expect(headersWithoutVolatile(locked)).toEqual(headersWithoutVolatile(wrong));
+  });
+
+  it('logs sign_in_locked once, on the failure that starts the lockout, with the request id only', async () => {
+    const setup = throttled();
+    await failTimes(setup, SIGN_IN_MAX_FAILURES + 3);
+
+    const logged = setup.lines.filter((line) => line['msg'] === 'sign_in_locked');
+
+    expect(logged).toEqual([
+      {
+        time: expect.any(String) as unknown,
+        level: 'info',
+        msg: 'sign_in_locked',
+        requestId: expect.any(String) as unknown,
+      },
+    ]);
+  });
+
+  it('does not lock after 9 failures', async () => {
+    const setup = throttled();
+    await failTimes(setup, SIGN_IN_MAX_FAILURES - 1);
+    setup.handler.mockClear();
+
+    await post(setup.app, SIGN_IN, body);
+
+    expect(setup.handler).toHaveBeenCalledTimes(1);
+  });
+
+  it('allows the sign-in again once the lockout is over', async () => {
+    const setup = throttled();
+    await failTimes(setup, SIGN_IN_MAX_FAILURES);
+    setup.advance(SIGN_IN_LOCK_MS);
+    setup.handler.mockClear();
+
+    await post(setup.app, SIGN_IN, body);
+
+    expect(setup.handler).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['a 200', () => new Response('{}', { status: 200 })],
+    [
+      'a 403 email_not_verified',
+      () => new Response(JSON.stringify({ code: 'EMAIL_NOT_VERIFIED' }), { status: 403 }),
+    ],
+  ])('resets the count on %s', async (_, answer) => {
+    const setup = throttled();
+    await failTimes(setup, SIGN_IN_MAX_FAILURES - 1);
+    setup.handler.mockImplementationOnce(() => Promise.resolve(answer()));
+    await post(setup.app, SIGN_IN, body);
+    setup.handler.mockImplementation(() => Promise.resolve(wrongPassword()));
+    await failTimes(setup, SIGN_IN_MAX_FAILURES - 1);
+    setup.handler.mockClear();
+
+    await post(setup.app, SIGN_IN, body);
+
+    expect(setup.handler).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['a 429', () => new Response('{}', { status: 429 })],
+    ['a 500', () => new Response('{}', { status: 500 })],
+    ['a 400', () => new Response(JSON.stringify({ code: 'VALIDATION_ERROR' }), { status: 400 })],
+    [
+      'a 401 with another code',
+      () => new Response(JSON.stringify({ code: 'SOMETHING_ELSE' }), { status: 401 }),
+    ],
+  ])('does not count %s', async (_, answer) => {
+    const setup = throttled();
+    await failTimes(setup, SIGN_IN_MAX_FAILURES - 2);
+    setup.handler.mockImplementationOnce(() => Promise.resolve(answer()));
+    await post(setup.app, SIGN_IN, body);
+    await post(setup.app, SIGN_IN, body);
+    setup.handler.mockClear();
+
+    await post(setup.app, SIGN_IN, body);
+
+    expect(setup.handler).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['a 429', () => new Response('{}', { status: 429 })],
+    ['a 500', () => new Response('{}', { status: 500 })],
+    ['a 400', () => new Response(JSON.stringify({ code: 'VALIDATION_ERROR' }), { status: 400 })],
+    [
+      'a 403 with another code',
+      () => new Response(JSON.stringify({ code: 'INVALID_ORIGIN' }), { status: 403 }),
+    ],
+  ])('does not reset the count on %s', async (_, answer) => {
+    const setup = throttled();
+    await failTimes(setup, SIGN_IN_MAX_FAILURES - 1);
+    setup.handler.mockImplementationOnce(() => Promise.resolve(answer()));
+    await post(setup.app, SIGN_IN, body);
+    await post(setup.app, SIGN_IN, body);
+    setup.handler.mockClear();
+
+    await post(setup.app, SIGN_IN, body);
+
+    expect(setup.handler).not.toHaveBeenCalled();
+  });
+
+  it('answers a locked email with an invalid body as validation_failed', async () => {
+    const setup = throttled();
+    await failTimes(setup, SIGN_IN_MAX_FAILURES);
+
+    const response = await post(setup.app, SIGN_IN, '{"email":"a@b.io"}');
+
+    expect(response.status).toBe(400);
+  });
+
+  describe('with concurrent sign-ins', () => {
+    function gated() {
+      const setup = throttled();
+      const gates: (() => void)[] = [];
+      setup.handler.mockImplementation(
+        () =>
+          new Promise<Response>((resolve) => {
+            gates.push(() => resolve(wrongPassword()));
+          }),
+      );
+      return { ...setup, gates };
+    }
+
+    it('lets at most 10 of 20 concurrent wrong passwords reach the library and logs one lockout', async () => {
+      const setup = gated();
+      const requests = Array.from({ length: 20 }, () => post(setup.app, SIGN_IN, body));
+      await vi.waitFor(() => expect(setup.gates).toHaveLength(SIGN_IN_MAX_FAILURES));
+
+      setup.gates.forEach((open) => open());
+      const answers = await Promise.all(requests);
+
+      expect(setup.handler).toHaveBeenCalledTimes(SIGN_IN_MAX_FAILURES);
+      expect(answers.every((answer) => answer.status === 401)).toBe(true);
+      expect(setup.lines.filter((line) => line['msg'] === 'sign_in_locked')).toHaveLength(1);
+    });
+
+    it.each([
+      ['a 400', () => new Response(JSON.stringify({ code: 'VALIDATION_ERROR' }), { status: 400 })],
+      ['a 429', () => new Response('{}', { status: 429 })],
+      ['a 500', () => new Response('{}', { status: 500 })],
+      ['a thrown error', () => Promise.reject(new Error('boom'))],
+    ])('gives the reservation back after %s', async (_, answer) => {
+      const setup = throttled();
+      setup.handler.mockImplementation(() => Promise.resolve(answer()));
+      for (let i = 0; i < SIGN_IN_MAX_FAILURES + 2; i += 1) await post(setup.app, SIGN_IN, body);
+
+      expect(setup.handler).toHaveBeenCalledTimes(SIGN_IN_MAX_FAILURES + 2);
+    });
+  });
+
+  it('does not count a body that fails validation', async () => {
+    const setup = throttled();
+    await failTimes(setup, SIGN_IN_MAX_FAILURES - 1);
+    await post(setup.app, SIGN_IN, '{"email":"a@b.io"}');
+    setup.handler.mockClear();
+
+    await post(setup.app, SIGN_IN, body);
+
+    expect(setup.handler).toHaveBeenCalledTimes(1);
+  });
+
+  it('locks only the failing email', async () => {
+    const setup = throttled();
+    await failTimes(setup, SIGN_IN_MAX_FAILURES);
+    setup.handler.mockClear();
+
+    await post(setup.app, SIGN_IN, JSON.stringify({ email: 'other@b.io', password: 'x' }));
+
+    expect(setup.handler).toHaveBeenCalledTimes(1);
+  });
+
+  it('does nothing when the throttle is turned off', async () => {
+    const setup = harness({ signInThrottle: false });
+    setup.handler.mockImplementation(() => Promise.resolve(wrongPassword()));
+    for (let i = 0; i < SIGN_IN_MAX_FAILURES + 2; i += 1) await post(setup.app, SIGN_IN, body);
+
+    expect(setup.handler).toHaveBeenCalledTimes(SIGN_IN_MAX_FAILURES + 2);
+    expect(setup.lines.filter((line) => line['msg'] === 'sign_in_locked')).toEqual([]);
+  });
+
+  it('writes no email into any log line', async () => {
+    const setup = throttled();
+    await failTimes(setup, SIGN_IN_MAX_FAILURES + 1);
+
+    expect(JSON.stringify(setup.lines)).not.toContain('a@b.io');
+  });
+});
+
+describe('retryAfterSeconds', () => {
+  it('prefers X-Retry-After over Retry-After', () => {
+    expect(retryAfterSeconds(new Headers({ 'X-Retry-After': '5', 'Retry-After': '9' }))).toBe('5');
   });
 });
 

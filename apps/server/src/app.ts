@@ -15,6 +15,7 @@ import {
 } from './middleware.js';
 import { createAuth, createAuthGateway, type AuthGateway } from './auth/auth.js';
 import { registerAuthRoutes } from './auth/auth-routes.js';
+import { EmailSendLimiter, SignInThrottle } from './auth/limits.js';
 import { createConfiguredPasswordPolicy, type PasswordPolicy } from './auth/password-policy.js';
 import type { Database } from './db/database.js';
 import type { OutboxStore } from './mail/outbox-transport.js';
@@ -45,6 +46,12 @@ export interface CreateAppOptions {
    * `server.ts` builds it at startup so a missing list stops the server before it listens.
    */
   passwordPolicy?: PasswordPolicy;
+  /**
+   * The per-email resend limit and the sign-in lockout. Default: a new instance each, so limits are
+   * on; `false` is the test seam that turns one off. `server.ts` builds them once at startup.
+   */
+  emailSendLimiter?: EmailSendLimiter | false;
+  signInThrottle?: SignInThrottle | false;
 }
 
 export function createApp({
@@ -56,6 +63,8 @@ export function createApp({
   outbox,
   auth,
   passwordPolicy,
+  emailSendLimiter = new EmailSendLimiter(),
+  signInThrottle = new SignInThrottle(),
 }: CreateAppOptions): App {
   const usesOutbox = config.mail.transport === 'outbox' && config.nodeEnv !== 'production';
   if (usesOutbox && !outbox) {
@@ -111,6 +120,8 @@ export function createApp({
     auth: gateway,
     config,
     logger,
+    emailSendLimiter: emailSendLimiter === false ? undefined : emailSendLimiter,
+    signInThrottle: signInThrottle === false ? undefined : signInThrottle,
   });
 
   registerRoutes?.(app);
