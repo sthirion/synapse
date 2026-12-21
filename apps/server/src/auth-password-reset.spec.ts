@@ -43,6 +43,7 @@ const INVALID_TOKEN_BODY = {
 };
 const ERROR_LOCATION = `${RESET_PAGE_PATH}?error=INVALID_TOKEN`;
 const THIRTY_MINUTES_MS = 1_800_000;
+const CLOCK_DRIFT_TOLERANCE_MS = 1_000;
 const TOKEN_MAX_LENGTH = 256;
 
 // AC-012: no address or password in any log line or body of any test here.
@@ -988,7 +989,9 @@ describe('reset tokens are stored hashed and nothing sensitive is logged (AC-012
         .join('|'),
     ).not.toContain(token);
     expect(row?.identifier).not.toContain('reset-password');
-    expect((row?.expires_at ?? 0) - (row?.created_at ?? 0)).toBe(THIRTY_MINUTES_MS);
+    // The library reads the clock separately for created_at and expires_at, so allow a little drift.
+    const lifetimeMs = (row?.expires_at ?? 0) - (row?.created_at ?? 0);
+    expect(Math.abs(lifetimeMs - THIRTY_MINUTES_MS)).toBeLessThan(CLOCK_DRIFT_TOLERANCE_MS);
   });
 
   it('after a reset the verification row of the token is gone', async () => {
