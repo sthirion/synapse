@@ -15,6 +15,7 @@ import {
   type OutboxStore,
 } from './mail/index.js';
 import type { SmtpSender } from './mail/smtp-transport.js';
+import { createTestDatabase } from './test-support.js';
 import type { TemplateDataByKind } from './mail/templates.js';
 
 const ORIGIN = 'http://localhost:3300';
@@ -22,6 +23,7 @@ const OUTBOX_PATH = '/api/dev/outbox';
 const ADA = 'ada@example.com';
 const BOB = 'bob@example.com';
 const BASE = 'http://localhost:3300/api/auth';
+const AUTH_SECRET_FOR_TESTS = 'dev-outbox-spec-secret-0123456789abcdef';
 
 const smtpEnv: Record<string, string> = {
   MAIL_TRANSPORT: 'smtp',
@@ -57,15 +59,20 @@ interface Harness {
 }
 
 function configFor(env: Record<string, string>): Config {
-  return loadConfig({ PUBLIC_ORIGIN: ORIGIN, STATIC_DIR: 'static-test', ...env });
+  return loadConfig({
+    PUBLIC_ORIGIN: ORIGIN,
+    STATIC_DIR: 'static-test',
+    AUTH_SECRET: AUTH_SECRET_FOR_TESTS,
+    ...env,
+  });
 }
 
 function harness(config: Config = configFor({ NODE_ENV: 'test' }), store?: OutboxStore): Harness {
   const lines: string[] = [];
   const logger = createLogger({ level: 'debug', write: (line) => lines.push(line) });
   const outbox = store ?? createOutboxStore();
-  const app = createApp({ config, logger, outbox });
   const mail = createMailService(createOutboxTransport(outbox, logger), logger);
+  const app = createApp({ config, logger, db: createTestDatabase().db, mail, outbox });
   return { app, mail, store: outbox, lines };
 }
 

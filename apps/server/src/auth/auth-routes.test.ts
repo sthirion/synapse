@@ -1,0 +1,687 @@
+import { describe, expect, it, vi } from 'vitest';
+import { ApiError, meResponse } from '@synapse/shared';
+import { createApp } from '../app.js';
+import { ValidationError } from '../errors.js';
+import { loadConfig } from '../config.js';
+import { createLogger } from '../logger.js';
+import { createOutboxStore } from '../mail/outbox-transport.js';
+import { createTestDatabase, createTestMail } from '../test-support.js';
+import type { AuthGateway, SessionLookup } from './auth.js';
+import {
+  findAllowedRoute,
+  parseAuthBody,
+  parseVerifyQuery,
+  rewriteLibraryError,
+} from './auth-routes.js';
+
+const ORIGIN = 'http://localhost:3300';
+const PASSWORD = 'correct horse battery staple';
+const JSON_TYPE = 'application/json';
+const SIGN_UP = '/api/auth/sign-up/email';
+const SIGN_IN = '/api/auth/sign-in/email';
+const SIGN_OUT = '/api/auth/sign-out';
+const RESEND = '/api/auth/send-verification-email';
+const VERIFY = '/api/auth/verify-email';
+
+const validSignUp = {
+  email: ' Ada@Example.COM ',
+  password: PASSWORD,
+  name: ' Ada ',
+  callbackURL: '/verify-email',
+};
+
+function failureDetails(run: () => unknown): { path: string; message: string }[] {
+  try {
+    run();
+  } catch (error) {
+    if (error instanceof ValidationError) return error.details;
+    throw error;
+  }
+  throw new Error('did not throw');
+}
+
+describe('findAllowedRoute', () => {
+  it.each([
+    ['POST', SIGN_UP],
+    ['POST', SIGN_IN],
+    ['POST', SIGN_OUT],
+    ['POST', RESEND],
+    ['GET', VERIFY],
+  ])('allows %s %s', (method, path) => {
+    expect(findAllowedRoute(method, path)).toEqual({ method, path });
+  });
+
+  it.each([
+    ['GET', '/api/auth/get-session'],
+    ['GET', '/api/auth/ok'],
+    ['GET', '/api/auth/list-sessions'],
+    ['POST', '/api/auth/update-user'],
+    ['POST', '/api/auth/sign-in/social'],
+    ['GET', SIGN_IN],
+    ['POST', `${SIGN_OUT}/`],
+    ['POST', '/api/auth/Sign-Out'],
+    ['POST', '/api/auth/sign-in%2Femail'],
+    ['GET', '/api/auth'],
+    ['HEAD', VERIFY],
+    ['POST', VERIFY],
+    ['GET', `${VERIFY}/`],
+    ['PUT', SIGN_UP],
+  ])('does not allow %s %s', (method, path) => {
+    expect(findAllowedRoute(method, path)).toBeUndefined();
+  });
+});
+
+describe('parseAuthBody', () => {
+  it('returns the parsed values: email trimmed and lowercased, name trimmed, password unchanged', () => {
+    const body = JSON.stringify({ ...validSignUp, password: ` ${PASSWORD} ` });
+    expect(parseAuthBody(SIGN_UP, JSON_TYPE, body)).toEqual({
+      email: 'ada@example.com',
+      password: ` ${PASSWORD} `,
+      name: 'Ada',
+      callbackURL: '/verify-email',
+    });
+  });
+
+  it('accepts a Content-Type with a charset and any case', () => {
+    const body = JSON.stringify({ email: 'a@b.io', password: 'x' });
+    expect(parseAuthBody(SIGN_IN, 'Application/JSON; charset=utf-8', body)).toEqual({
+      email: 'a@b.io',
+      password: 'x',
+    });
+  });
+
+  it('accepts a resend body', () => {
+    const body = JSON.stringify({ email: 'A@b.io', callbackURL: '/verify-email' });
+    expect(parseAuthBody(RESEND, JSON_TYPE, body)).toEqual({
+      email: 'a@b.io',
+      callbackURL: '/verify-email',
+    });
+  });
+
+  it('reports one detail per failing field and one with an empty path for an unknown key', () => {
+    const body = JSON.stringify({ ...validSignUp, password: 'a'.repeat(14), image: 'x' });
+    expect(failureDetails(() => parseAuthBody(SIGN_UP, JSON_TYPE, body))).toEqual([
+      { path: 'password', message: 'Password must be at least 15 characters.' },
+      { path: '', message: 'Unrecognized field.' },
+    ]);
+  });
+
+  it('does not echo the submitted values', () => {
+    const body = JSON.stringify({ email: 'not-an-email-SECRETVALUE', password: 5, junk: 'LEAKED' });
+    const text = JSON.stringify(failureDetails(() => parseAuthBody(SIGN_IN, JSON_TYPE, body)));
+    expect(text).not.toContain('SECRETVALUE');
+    expect(text).not.toContain('LEAKED');
+    expect(text).not.toContain('junk');
+  });
+
+  it.each([
+    [
+      'a foreign callbackURL',
+      { ...validSignUp, callbackURL: 'https://evil.example/' },
+      'callbackURL',
+    ],
+    ['a missing callbackURL', { ...validSignUp, callbackURL: undefined }, 'callbackURL'],
+    ['an empty name', { ...validSignUp, name: '   ' }, 'name'],
+    ['an invalid email', { ...validSignUp, email: 'nope' }, 'email'],
+  ])('rejects %s', (_, body, path) => {
+    const details = failureDetails(() => parseAuthBody(SIGN_UP, JSON_TYPE, JSON.stringify(body)));
+    expect(details.map((detail) => detail.path)).toEqual([path]);
+  });
+
+  it('rejects an empty sign-in password and 129 characters, accepts 1 and 128', () => {
+    const attempt = (password: string) =>
+      parseAuthBody(SIGN_IN, JSON_TYPE, JSON.stringify({ email: 'a@b.io', password }));
+    expect(failureDetails(() => attempt('')).map((d) => d.path)).toEqual(['password']);
+    expect(failureDetails(() => attempt('a'.repeat(129))).map((d) => d.path)).toEqual(['password']);
+    expect(attempt('a')).toMatchObject({ password: 'a' });
+    expect(attempt('a'.repeat(128))).toMatchObject({ password: 'a'.repeat(128) });
+  });
+
+  it('accepts a short sign-in password: it is checked, not rejected', () => {
+    const body = JSON.stringify({ email: 'a@b.io', password: 'abc' });
+    expect(parseAuthBody(SIGN_IN, JSON_TYPE, body)).toEqual({ email: 'a@b.io', password: 'abc' });
+  });
+
+  it('rejects the library-only sign-in keys', () => {
+    const body = JSON.stringify({ email: 'a@b.io', password: 'x', rememberMe: false });
+    expect(failureDetails(() => parseAuthBody(SIGN_IN, JSON_TYPE, body))).toEqual([
+      { path: '', message: 'Unrecognized field.' },
+    ]);
+  });
+
+  it.each([
+    ['invalid JSON', JSON_TYPE, '{"email":'],
+    ['an empty body', JSON_TYPE, ''],
+    ['JSON null', JSON_TYPE, 'null'],
+    ['text/plain', 'text/plain', JSON.stringify(validSignUp)],
+    ['a form body', 'application/x-www-form-urlencoded', 'email=ada%40example.com'],
+    ['no Content-Type', undefined, JSON.stringify(validSignUp)],
+  ])('rejects %s with a whole-body detail', (_, contentType, body) => {
+    const details = failureDetails(() => parseAuthBody(SIGN_UP, contentType, body));
+    expect(details.map((detail) => detail.path)).toEqual(['']);
+  });
+
+  it.each(['', '  ', '{}', ' {} '])('accepts the sign-out body %j', (body) => {
+    expect(parseAuthBody(SIGN_OUT, JSON_TYPE, body)).toEqual({});
+  });
+
+  it('accepts a sign-out body without a Content-Type only when it is empty', () => {
+    expect(parseAuthBody(SIGN_OUT, undefined, '')).toEqual({});
+    expect(
+      failureDetails(() => parseAuthBody(SIGN_OUT, undefined, '{}')).map((d) => d.path),
+    ).toEqual(['']);
+  });
+
+  it.each(['{"callbackURL":"/x"}', '{"disableRedirect":true}', '{"state":"s"}', '[]', '"x"'])(
+    'rejects the sign-out body %s',
+    (body) => {
+      expect(failureDetails(() => parseAuthBody(SIGN_OUT, JSON_TYPE, body)).length).toBeGreaterThan(
+        0,
+      );
+    },
+  );
+
+  it('throws not found for a path without a schema', () => {
+    expect(() => parseAuthBody('/api/auth/update-user', JSON_TYPE, '{}')).toThrow('Not found.');
+  });
+});
+
+describe('parseVerifyQuery', () => {
+  const query = (text: string) => parseVerifyQuery(new URLSearchParams(text));
+
+  it('returns the token for the fixed callback', () => {
+    expect(query('token=abc.def&callbackURL=%2Fverify-email')).toEqual({ token: 'abc.def' });
+  });
+
+  it('ignores unrelated parameters', () => {
+    expect(query('token=t&callbackURL=%2Fverify-email&x=1')).toEqual({ token: 't' });
+  });
+
+  it('accepts a token of 2048 characters and rejects 2049', () => {
+    expect(query(`token=${'a'.repeat(2048)}&callbackURL=%2Fverify-email`)).toBeDefined();
+    expect(query(`token=${'a'.repeat(2049)}&callbackURL=%2Fverify-email`)).toBeUndefined();
+  });
+
+  it.each([
+    ['no token', 'callbackURL=%2Fverify-email'],
+    ['an empty token', 'token=&callbackURL=%2Fverify-email'],
+    ['a repeated token', 'token=a&token=b&callbackURL=%2Fverify-email'],
+    ['no callbackURL', 'token=a'],
+    ['a repeated callbackURL', 'token=a&callbackURL=%2Fverify-email&callbackURL=%2Fverify-email'],
+    ['another callbackURL', 'token=a&callbackURL=%2Faccount'],
+    ['an absolute callbackURL', 'token=a&callbackURL=https%3A%2F%2Fevil.example%2F'],
+    ['a protocol-relative callbackURL', 'token=a&callbackURL=%2F%2Fevil.example'],
+    ['a callbackURL with a query', 'token=a&callbackURL=%2Fverify-email%3Fx%3D1'],
+  ])('rejects %s', (_, text) => {
+    expect(query(text)).toBeUndefined();
+  });
+});
+
+describe('rewriteLibraryError', () => {
+  const message = (status: number, code: string, text: string) => ({
+    status,
+    body: { error: { code, message: text } },
+    mapped: true,
+  });
+
+  it.each([
+    [
+      401,
+      'INVALID_EMAIL_OR_PASSWORD',
+      message(401, 'invalid_credentials', 'Invalid email or password.'),
+    ],
+    [403, 'EMAIL_NOT_VERIFIED', message(403, 'email_not_verified', 'Email address not verified.')],
+    [403, 'INVALID_ORIGIN', message(403, 'origin_rejected', 'Origin not allowed.')],
+    [403, 'INVALID_CALLBACK_URL', message(403, 'origin_rejected', 'Origin not allowed.')],
+    [403, 'MISSING_OR_NULL_ORIGIN', message(403, 'origin_rejected', 'Origin not allowed.')],
+    [429, 'RATE_LIMITED', message(429, 'rate_limited', 'Too many requests.')],
+    [429, undefined, message(429, 'rate_limited', 'Too many requests.')],
+  ])('maps %i %s', (status, code, expected) => {
+    expect(rewriteLibraryError(status, code)).toEqual(expected);
+  });
+
+  it.each([
+    'INVALID_EMAIL',
+    'INVALID_PASSWORD',
+    'PASSWORD_TOO_SHORT',
+    'PASSWORD_TOO_LONG',
+    'VALIDATION_ERROR',
+  ])('maps 400 %s to validation_failed with empty details', (code) => {
+    expect(rewriteLibraryError(400, code)).toEqual({
+      status: 400,
+      body: { error: { code: 'validation_failed', message: 'Request is invalid.', details: [] } },
+      mapped: true,
+    });
+  });
+
+  it.each([
+    [400, 'SOMETHING_NEW'],
+    [400, undefined],
+    [401, 'SESSION_EXPIRED'],
+    [403, 'INVALID_EMAIL'],
+    [500, 'INVALID_EMAIL_OR_PASSWORD'],
+    [422, 'USER_ALREADY_EXISTS'],
+    [404, 'NOT_FOUND'],
+  ])('answers %i %s as an unmapped internal error', (status, code) => {
+    expect(rewriteLibraryError(status, code)).toEqual({
+      status: 500,
+      body: { error: { code: 'internal_error', message: 'An unexpected error occurred.' } },
+      mapped: false,
+    });
+  });
+});
+
+interface Harness {
+  app: ReturnType<typeof createApp>;
+  handler: ReturnType<typeof vi.fn<(request: Request) => Promise<Response>>>;
+  getSession: ReturnType<typeof vi.fn<(headers: Headers) => Promise<SessionLookup | null>>>;
+  lines: Record<string, unknown>[];
+}
+
+function harness(): Harness {
+  const lines: Record<string, unknown>[] = [];
+  const logger = createLogger({
+    level: 'debug',
+    write: (line) => lines.push(JSON.parse(line) as Record<string, unknown>),
+  });
+  const config = loadConfig({ NODE_ENV: 'test', PUBLIC_ORIGIN: ORIGIN, STATIC_DIR: 'static-test' });
+  const handler = vi.fn<(request: Request) => Promise<Response>>(() =>
+    Promise.resolve(new Response('{}')),
+  );
+  const getSession = vi.fn<(headers: Headers) => Promise<SessionLookup | null>>(() =>
+    Promise.resolve(null),
+  );
+  const outbox = createOutboxStore();
+  const gateway: AuthGateway = { handler, getSession };
+  const app = createApp({
+    config,
+    logger,
+    db: createTestDatabase().db,
+    mail: createTestMail(config, logger, outbox),
+    outbox,
+    auth: gateway,
+  });
+  return { app, handler, getSession, lines };
+}
+
+function post(
+  app: Harness['app'],
+  path: string,
+  body: string,
+  headers: Record<string, string> = {},
+) {
+  return app.request(path, {
+    method: 'POST',
+    headers: { Origin: ORIGIN, 'Content-Type': JSON_TYPE, ...headers },
+    body,
+  });
+}
+
+async function readError(response: Response) {
+  return ApiError.parse(await response.json());
+}
+
+describe('the /api/auth mount', () => {
+  it.each([
+    ['GET', '/api/auth/get-session'],
+    ['GET', '/api/auth/ok'],
+    ['GET', '/api/auth/list-sessions'],
+    ['POST', '/api/auth/update-user'],
+    ['POST', '/api/auth/sign-in/social'],
+    ['GET', SIGN_IN],
+    ['POST', `${SIGN_OUT}/`],
+    ['POST', '/api/auth/Sign-Out'],
+    ['POST', '/api/auth/sign-in%2Femail'],
+    ['GET', '/api/auth'],
+    ['HEAD', VERIFY],
+    ['POST', VERIFY],
+  ])('answers %s %s as not_found without calling the library', async (method, path) => {
+    const { app, handler } = harness();
+
+    const response = await app.request(path, {
+      method,
+      headers: { Origin: ORIGIN },
+      body: undefined,
+    });
+
+    expect(response.status).toBe(404);
+    // A HEAD response has no body to read.
+    if (method !== 'HEAD') expect((await readError(response)).error.code).toBe('not_found');
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it.each([SIGN_UP, SIGN_IN, SIGN_OUT, RESEND, VERIFY, '/api/auth/get-session'])(
+    'answers POST %s without the right Origin as origin_rejected before anything else',
+    async (path) => {
+      const { app, handler } = harness();
+
+      const response = await app.request(path, { method: 'POST', body: '{}' });
+
+      expect(response.status).toBe(403);
+      expect((await readError(response)).error.code).toBe('origin_rejected');
+      expect(handler).not.toHaveBeenCalled();
+    },
+  );
+
+  it('forwards a valid sign-up as a new JSON body built from the parsed values only', async () => {
+    const { app, handler } = harness();
+
+    await post(app, SIGN_UP, JSON.stringify(validSignUp), { Cookie: 'a=b' });
+
+    const request = handler.mock.calls[0]?.[0] as Request;
+    expect(request.method).toBe('POST');
+    expect(request.url).toBe(`${ORIGIN}${SIGN_UP}`);
+    expect(request.headers.get('content-type')).toBe(JSON_TYPE);
+    expect(request.headers.get('origin')).toBe(ORIGIN);
+    expect(request.headers.get('cookie')).toBe('a=b');
+    expect(await request.json()).toEqual({
+      email: 'ada@example.com',
+      password: PASSWORD,
+      name: 'Ada',
+      callbackURL: '/verify-email',
+    });
+  });
+
+  it('forwards sign-out with an empty body as {}', async () => {
+    const { app, handler } = harness();
+
+    const response = await app.request(SIGN_OUT, { method: 'POST', headers: { Origin: ORIGIN } });
+
+    expect(response.status).toBe(200);
+    expect(await (handler.mock.calls[0]?.[0] as Request).json()).toEqual({});
+  });
+
+  it('answers a failing body with validation_failed and details, without calling the library', async () => {
+    const { app, handler } = harness();
+
+    const response = await post(app, SIGN_UP, JSON.stringify({ ...validSignUp, email: 'nope' }));
+
+    expect(response.status).toBe(400);
+    const body = await readError(response);
+    expect(body.error).toMatchObject({ code: 'validation_failed' });
+    expect(body.error.details?.map((detail) => detail.path)).toEqual(['email']);
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it('answers a body that is not JSON with validation_failed', async () => {
+    const { app, handler } = harness();
+
+    const response = await post(app, SIGN_UP, '{"email":', {});
+
+    expect(response.status).toBe(400);
+    expect((await readError(response)).error.details).toEqual([
+      { path: '', message: 'Body must be valid JSON.' },
+    ]);
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it('answers a body over 100 KB as payload_too_large', async () => {
+    const { app, handler } = harness();
+
+    const response = await post(app, SIGN_UP, `{"x":"${'a'.repeat(102_500)}"}`);
+
+    expect(response.status).toBe(413);
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it('replaces a POST success body with {} and keeps every header', async () => {
+    const { app, handler } = harness();
+    const library = new Response(JSON.stringify({ token: 'SESSIONTOKEN', user: { id: 'u' } }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json', 'X-Library': 'kept' },
+    });
+    library.headers.append('Set-Cookie', 'synapse.session_token=abc; Path=/');
+    library.headers.append('Set-Cookie', 'other=1; Path=/');
+    handler.mockResolvedValueOnce(library);
+
+    const response = await post(app, SIGN_IN, JSON.stringify({ email: 'a@b.io', password: 'x' }));
+
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe('{}');
+    expect(response.headers.get('x-library')).toBe('kept');
+    expect(response.headers.getSetCookie()).toEqual([
+      'synapse.session_token=abc; Path=/',
+      'other=1; Path=/',
+    ]);
+  });
+
+  it.each([
+    [401, 'INVALID_EMAIL_OR_PASSWORD'],
+    [403, 'EMAIL_NOT_VERIFIED'],
+    [400, 'VALIDATION_ERROR'],
+    [403, 'INVALID_ORIGIN'],
+  ])('writes no auth_library_error line for the mapped error %i %s', async (status, code) => {
+    const { app, handler, lines } = harness();
+    handler.mockResolvedValueOnce(new Response(JSON.stringify({ code }), { status }));
+
+    await post(app, SIGN_IN, JSON.stringify({ email: 'a@b.io', password: 'x' }));
+
+    expect(lines.filter((line) => line['msg'] === 'auth_library_error')).toEqual([]);
+  });
+
+  it('rewrites a library error and keeps Set-Cookie and Retry-After only', async () => {
+    const { app, handler, lines } = harness();
+    const library = new Response(
+      JSON.stringify({ code: 'RATE_LIMITED', message: 'Too many ada@b.io' }),
+      {
+        status: 429,
+        headers: { 'Retry-After': '7', 'X-Library': 'dropped' },
+      },
+    );
+    library.headers.append('Set-Cookie', 'c=1');
+    handler.mockResolvedValueOnce(library);
+
+    const response = await post(app, SIGN_IN, JSON.stringify({ email: 'a@b.io', password: 'x' }));
+
+    expect(response.status).toBe(429);
+    expect(response.headers.get('retry-after')).toBe('7');
+    expect(response.headers.get('x-library')).toBeNull();
+    expect(response.headers.getSetCookie()).toEqual(['c=1']);
+    expect(await readError(response)).toEqual({
+      error: { code: 'rate_limited', message: 'Too many requests.' },
+    });
+    expect(lines.filter((line) => line['msg'] === 'auth_library_error')).toEqual([]);
+  });
+
+  it('answers an unmapped library code as internal_error and logs the code without text', async () => {
+    const { app, handler, lines } = harness();
+    handler.mockResolvedValueOnce(
+      new Response(JSON.stringify({ code: 'SOMETHING_NEW', message: 'secret ada@example.com' }), {
+        status: 400,
+      }),
+    );
+
+    const response = await post(app, SIGN_IN, JSON.stringify({ email: 'a@b.io', password: 'x' }));
+
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({
+      error: { code: 'internal_error', message: 'An unexpected error occurred.' },
+    });
+    const logged = lines.filter((line) => line['msg'] === 'auth_library_error');
+    expect(logged).toEqual([
+      expect.objectContaining({
+        level: 'error',
+        requestId: expect.any(String) as unknown,
+        status: 400,
+        libraryCode: 'SOMETHING_NEW',
+      }),
+    ]);
+    expect(JSON.stringify(lines)).not.toContain('ada@example.com');
+  });
+
+  it('does not log a library code that is not a plain code', async () => {
+    const { app, handler, lines } = harness();
+    handler.mockResolvedValueOnce(
+      new Response(JSON.stringify({ code: 'has spaces ada@example.com' }), { status: 400 }),
+    );
+
+    await post(app, SIGN_IN, JSON.stringify({ email: 'a@b.io', password: 'x' }));
+
+    expect(JSON.stringify(lines)).not.toContain('ada@example.com');
+  });
+
+  it('answers a thrown library exception as internal_error and logs only its name', async () => {
+    const { app, handler, lines } = harness();
+    handler.mockRejectedValueOnce(new TypeError('boom ada@example.com'));
+
+    const response = await post(app, SIGN_IN, JSON.stringify({ email: 'a@b.io', password: 'x' }));
+
+    expect(response.status).toBe(500);
+    expect((await readError(response)).error.code).toBe('internal_error');
+    expect(lines.filter((line) => line['msg'] === 'auth_library_error')).toEqual([
+      expect.objectContaining({ status: 500, libraryCode: 'THROWN', errorName: 'TypeError' }),
+    ]);
+    expect(JSON.stringify(lines)).not.toContain('ada@example.com');
+  });
+});
+
+describe('GET /api/auth/verify-email', () => {
+  const link = `${VERIFY}?token=tok.en&callbackURL=%2Fverify-email`;
+
+  it('forwards only the token and the fixed callback and passes the redirect and cookie through', async () => {
+    const { app, handler } = harness();
+    const library = new Response(null, { status: 302, headers: { Location: '/verify-email' } });
+    library.headers.append('Set-Cookie', 'synapse.session_token=abc; Path=/');
+    handler.mockResolvedValueOnce(library);
+
+    const response = await app.request(`${link}&junk=1`, { headers: { Cookie: 'z=1' } });
+
+    expect(response.status).toBe(302);
+    expect(response.headers.get('location')).toBe('/verify-email');
+    expect(response.headers.getSetCookie()).toEqual(['synapse.session_token=abc; Path=/']);
+    const request = handler.mock.calls[0]?.[0] as Request;
+    expect(request.method).toBe('GET');
+    expect(request.url).toBe(`${ORIGIN}${link}`);
+  });
+
+  it.each(['TOKEN_EXPIRED', 'INVALID_TOKEN', 'USER_NOT_FOUND'])(
+    'passes the %s error redirect through',
+    async (code) => {
+      const { app, handler } = harness();
+      handler.mockResolvedValueOnce(
+        new Response(null, { status: 302, headers: { Location: `/verify-email?error=${code}` } }),
+      );
+
+      const response = await app.request(link);
+
+      expect(response.status).toBe(302);
+      expect(response.headers.get('location')).toBe(`/verify-email?error=${code}`);
+    },
+  );
+
+  it.each([
+    'https://evil.example/',
+    '//evil.example',
+    '/account',
+    '/verify-email?error=OTHER',
+    '/verify-email?error=INVALID_USER',
+  ])('replaces the library redirect to %s with the invalid token redirect', async (location) => {
+    const { app, handler } = harness();
+    handler.mockResolvedValueOnce(
+      new Response(null, { status: 302, headers: { Location: location } }),
+    );
+
+    const response = await app.request(link);
+
+    expect(response.headers.get('location')).toBe('/verify-email?error=INVALID_TOKEN');
+  });
+
+  it('replaces a library redirect without a Location', async () => {
+    const { app, handler } = harness();
+    handler.mockResolvedValueOnce(new Response(null, { status: 302 }));
+
+    const response = await app.request(link);
+
+    expect(response.headers.get('location')).toBe('/verify-email?error=INVALID_TOKEN');
+  });
+
+  it.each([
+    ['no token', `${VERIFY}?callbackURL=%2Fverify-email`],
+    ['an empty token', `${VERIFY}?token=&callbackURL=%2Fverify-email`],
+    ['a repeated token', `${VERIFY}?token=a&token=b&callbackURL=%2Fverify-email`],
+    ['a long token', `${VERIFY}?token=${'a'.repeat(2049)}&callbackURL=%2Fverify-email`],
+    ['no callbackURL', `${VERIFY}?token=a`],
+    ['a foreign callbackURL', `${VERIFY}?token=a&callbackURL=https%3A%2F%2Fevil.example%2F`],
+  ])('redirects %s to the invalid token page without calling the library', async (_, path) => {
+    const { app, handler } = harness();
+
+    const response = await app.request(path);
+
+    expect(response.status).toBe(302);
+    expect(response.headers.get('location')).toBe('/verify-email?error=INVALID_TOKEN');
+    expect(response.headers.getSetCookie()).toEqual([]);
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it('passes a non-redirect 2xx library answer through as it is (current behaviour)', async () => {
+    const { app, handler } = harness();
+    handler.mockResolvedValueOnce(
+      new Response(JSON.stringify({ status: true }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+
+    const response = await app.request(link);
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ status: true });
+  });
+
+  it('rewrites a library failure status like any other error', async () => {
+    const { app, handler } = harness();
+    handler.mockResolvedValueOnce(new Response(JSON.stringify({ code: 'X_Y' }), { status: 500 }));
+
+    const response = await app.request(link);
+
+    expect(response.status).toBe(500);
+    expect((await readError(response)).error.code).toBe('internal_error');
+  });
+});
+
+describe('GET /api/me', () => {
+  const found: SessionLookup = {
+    user: { id: 'u1', email: 'ada@example.com', displayName: 'Ada', emailVerified: true },
+    session: { id: 's1', userId: 'u1', expiresAt: new Date('2027-01-19T10:00:00.000Z') },
+    headers: new Headers(),
+  };
+
+  it('returns the user and the session expiry with no-store', async () => {
+    const { app, getSession } = harness();
+    getSession.mockResolvedValueOnce(found);
+
+    const response = await app.request('/api/me', { headers: { Cookie: 'x=y' } });
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(meResponse.parse(await response.json())).toEqual({
+      user: { id: 'u1', email: 'ada@example.com', displayName: 'Ada', emailVerified: true },
+      sessionExpiresAt: '2027-01-19T10:00:00.000Z',
+    });
+    expect((getSession.mock.calls[0]?.[0] as Headers).get('cookie')).toBe('x=y');
+  });
+
+  it('answers unauthenticated with no-store when there is no session', async () => {
+    const { app } = harness();
+
+    const response = await app.request('/api/me');
+
+    expect(response.status).toBe(401);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(await readError(response)).toEqual({
+      error: { code: 'unauthenticated', message: 'Authentication required.' },
+    });
+  });
+
+  it('appends the refreshed session cookie', async () => {
+    const { app, getSession } = harness();
+    getSession.mockResolvedValueOnce({
+      ...found,
+      headers: new Headers([['Set-Cookie', 'synapse.session_token=new; Path=/']]),
+    });
+
+    const response = await app.request('/api/me');
+
+    expect(response.headers.getSetCookie()).toEqual(['synapse.session_token=new; Path=/']);
+  });
+});

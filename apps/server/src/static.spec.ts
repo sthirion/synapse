@@ -11,7 +11,9 @@ import { ApiError, HealthResponse } from '@synapse/shared';
 import { createApp, type App } from './app.js';
 import { DEFAULT_STATIC_DIR, loadConfig } from './config.js';
 import { createLogger } from './logger.js';
+import { createOutboxStore } from './mail/outbox-transport.js';
 import { startServer } from './server.js';
+import { createTestDatabase, createTestMail } from './test-support.js';
 import { IMMUTABLE_CACHE_CONTROL, NO_CACHE } from './static.js';
 
 const HOST = '127.0.0.1';
@@ -41,7 +43,15 @@ const startedServers: ServerType[] = [];
 
 function buildApp(staticDir: string, write: (line: string) => void = () => undefined): App {
   const config = loadConfig({ STATIC_DIR: staticDir, LOG_LEVEL: 'error', PUBLIC_ORIGIN: ORIGIN });
-  return createApp({ config, logger: createLogger({ level: 'error', write }) });
+  const logger = createLogger({ level: 'error', write });
+  const outbox = createOutboxStore();
+  return createApp({
+    config,
+    logger,
+    db: createTestDatabase().db,
+    mail: createTestMail(config, logger, outbox),
+    outbox,
+  });
 }
 
 beforeAll(() => {

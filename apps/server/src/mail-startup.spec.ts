@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ServerType } from '@hono/node-server';
 import { main } from './main.js';
 import { startServer } from './server.js';
+import { SIGN_UP_PATH, TEST_EMAIL, TEST_NAME, TEST_PASSWORD } from './test-support.js';
 
 const HOST = '127.0.0.1';
 
@@ -18,6 +19,7 @@ const BAD_FROM = 'Ada <not-an-address-Wm55>';
 const BAD_PORT = '70000-Lp08';
 const GOOD_HOST = 'smtp-Hv27.example.com';
 const GOOD_FROM = 'Synapse <noreply-Jd64@example.com>';
+const AUTH_SECRET = 'startup-secret-Vn58-0123456789-abcdefgh';
 
 const MAIL_VARIABLES = [
   'MAIL_TRANSPORT',
@@ -39,7 +41,16 @@ const smtpEnv: Record<string, string> = {
   SMTP_PASSWORD: PASSWORD,
 };
 
-const FORBIDDEN_VALUES = [PASSWORD, USER, GOOD_HOST, GOOD_FROM, BAD_HOST, BAD_FROM, BAD_PORT];
+const FORBIDDEN_VALUES = [
+  AUTH_SECRET,
+  PASSWORD,
+  USER,
+  GOOD_HOST,
+  GOOD_FROM,
+  BAD_HOST,
+  BAD_FROM,
+  BAD_PORT,
+];
 
 interface StartupResult {
   lines: string[];
@@ -110,7 +121,7 @@ describe('mail configuration startup failures through main (AC-013)', () => {
 
   it('main in production without MAIL_TRANSPORT fails naming MAIL_TRANSPORT', async () => {
     // Given
-    const env = { NODE_ENV: 'production' };
+    const env = { NODE_ENV: 'production', AUTH_SECRET };
 
     // When
     const result = await startThroughMain(env);
@@ -121,7 +132,7 @@ describe('mail configuration startup failures through main (AC-013)', () => {
 
   it('main in production with the outbox transport fails naming MAIL_TRANSPORT', async () => {
     // Given
-    const env = { NODE_ENV: 'production', MAIL_TRANSPORT: 'outbox' };
+    const env = { NODE_ENV: 'production', AUTH_SECRET, MAIL_TRANSPORT: 'outbox' };
 
     // When
     const result = await startThroughMain(env);
@@ -134,7 +145,7 @@ describe('mail configuration startup failures through main (AC-013)', () => {
     'main with smtp and %s missing fails naming only that variable',
     async (name) => {
       // Given
-      const env = { NODE_ENV: 'production', ...smtpEnv };
+      const env = { NODE_ENV: 'production', AUTH_SECRET, ...smtpEnv };
       delete (env as Record<string, string | undefined>)[name];
 
       // When
@@ -166,6 +177,7 @@ describe('mail configuration startup failures through main (AC-013)', () => {
     // Given
     const env = {
       NODE_ENV: 'production',
+      AUTH_SECRET,
       ...smtpEnv,
       SMTP_HOST: BAD_HOST,
       SMTP_PORT: BAD_PORT,
@@ -218,6 +230,65 @@ describe('mail configuration startup failures through main (AC-013)', () => {
     expect(lines.join('')).toContain('server_started');
     for (const value of [PASSWORD, USER, GOOD_HOST, GOOD_FROM]) {
       expect(lines.join('')).not.toContain(value);
+    }
+  });
+});
+
+describe('AUTH_SECRET and the shared outbox through the real server (AC-015, AC-018)', () => {
+  it('main in production with valid smtp settings and no AUTH_SECRET fails naming AUTH_SECRET and never listens (AC-015)', async () => {
+    // Given
+    const env = { NODE_ENV: 'production', ...smtpEnv };
+
+    // When
+    const result = await startThroughMain(env);
+
+    // Then
+    expectStartupFailure(result, ['AUTH_SECRET']);
+  });
+
+  it('startServer with the outbox transport serves the verify-email message of an HTTP sign-up on /api/dev/outbox (AC-018)', async () => {
+    // Given
+    const port = await freePort();
+    const origin = `http://${HOST}:${port}`;
+    const env = {
+      NODE_ENV: 'test',
+      PORT: String(port),
+      HOST,
+      PUBLIC_ORIGIN: origin,
+      STATIC_DIR: 'static-test',
+      DB_PATH: ':memory:',
+      AUTH_SECRET,
+      MAIL_TRANSPORT: 'outbox',
+    };
+    const server: ServerType = await startServer({ env, write: () => undefined });
+
+    try {
+      // When
+      const signUp = await fetch(`${origin}${SIGN_UP_PATH}`, {
+        method: 'POST',
+        headers: { Origin: origin, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: TEST_EMAIL,
+          password: TEST_PASSWORD,
+          name: TEST_NAME,
+          callbackURL: '/verify-email',
+        }),
+      });
+
+      // Then
+      expect(signUp.status).toBe(200);
+      await vi.waitFor(async () => {
+        const outbox = await fetch(`${origin}/api/dev/outbox?to=${encodeURIComponent(TEST_EMAIL)}`);
+        expect(outbox.status).toBe(200);
+        const text = await outbox.text();
+        expect(text).toContain('verify-email');
+        expect(text).toContain('/api/auth/verify-email?token=');
+      });
+    } finally {
+      await new Promise<void>((resolve, reject) => {
+        (server as Server).close((error) => (error ? reject(error) : resolve()));
+        (server as Server).closeAllConnections();
+      });
     }
   });
 });

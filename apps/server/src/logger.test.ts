@@ -80,6 +80,17 @@ describe('createLogger', () => {
     });
   });
 
+  it.each(['to', 'currentPassword', 'newPassword', 'secret', 'current_password', 'NEW-PASSWORD'])(
+    'redacts the key %s',
+    (key) => {
+      const { logger, parsed } = setup('info');
+      logger.info('x', { [key]: 'ada@example.com', nested: { [key]: 'ada@example.com' } });
+      const [entry] = parsed();
+      expect(entry).toMatchObject({ [key]: '[redacted]', nested: { [key]: '[redacted]' } });
+      expect(JSON.stringify(entry)).not.toContain('ada@example.com');
+    },
+  );
+
   it('does not throw on circular input and marks the cycle', () => {
     const { logger, parsed } = setup('info');
     const a: Record<string, unknown> = {};

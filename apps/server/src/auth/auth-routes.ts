@@ -1,0 +1,301 @@
+import { z } from 'zod';
+import type { Context } from 'hono';
+import {
+  resendVerificationRequest,
+  signInRequest,
+  signUpRequest,
+  type ApiError,
+  type ApiErrorDetail,
+  type MeResponse,
+} from '@synapse/shared';
+import type { Config } from '../config.js';
+import { NotFoundError, ValidationError } from '../errors.js';
+import type { Logger } from '../logger.js';
+import type { App } from '../app.js';
+import type { AppEnv } from '../middleware.js';
+import {
+  ALLOWED_AUTH_ROUTES,
+  AUTH_BASE_PATH,
+  VERIFY_EMAIL_PATH,
+  type AllowedRoute,
+  type AuthGateway,
+} from './auth.js';
+import { requireUser } from './require-user.js';
+
+export const ME_PATH = '/api/me';
+export const MAX_VERIFICATION_TOKEN_LENGTH = 2048;
+export const VERIFY_ERROR_CODES = ['TOKEN_EXPIRED', 'INVALID_TOKEN', 'USER_NOT_FOUND'] as const;
+
+const SIGN_OUT_PATH = `${AUTH_BASE_PATH}/sign-out`;
+const VERIFY_PATH = `${AUTH_BASE_PATH}/verify-email`;
+const INVALID_TOKEN_REDIRECT = `${VERIFY_EMAIL_PATH}?error=INVALID_TOKEN`;
+const LIBRARY_CODE_PATTERN = /^[A-Z0-9_]{1,64}$/;
+const JSON_CONTENT_TYPE = 'application/json';
+
+/** Sign-out has no shared schema: it takes no input, so only an empty object is allowed. */
+const signOutRequest = z.strictObject({});
+
+const BODY_SCHEMAS: Record<string, z.ZodType> = {
+  [`${AUTH_BASE_PATH}/sign-up/email`]: signUpRequest,
+  [`${AUTH_BASE_PATH}/sign-in/email`]: signInRequest,
+  [`${AUTH_BASE_PATH}/send-verification-email`]: resendVerificationRequest,
+  [SIGN_OUT_PATH]: signOutRequest,
+};
+
+/** Exact, case-sensitive match on the raw URL path: no trailing-slash or percent-decoding rules. */
+export function findAllowedRoute(method: string, pathname: string): AllowedRoute | undefined {
+  return ALLOWED_AUTH_ROUTES.find((route) => route.method === method && route.path === pathname);
+}
+
+function isJsonContentType(contentType: string | null | undefined): boolean {
+  const mediaType = (contentType ?? '').split(';')[0]?.trim().toLowerCase();
+  return mediaType === JSON_CONTENT_TYPE;
+}
+
+function toDetails(error: z.ZodError): ApiErrorDetail[] {
+  return error.issues.map((issue) => ({
+    path: issue.path.map(String).join('.'),
+    // The key name of an unknown field is client input, so it is not echoed.
+    message: issue.code === 'unrecognized_keys' ? 'Unrecognized field.' : issue.message,
+  }));
+}
+
+function wholeBodyFailure(message: string): ValidationError {
+  return new ValidationError([{ path: '', message }]);
+}
+
+/**
+ * Validates the body of an allowlisted POST with its strict shared schema and returns the parsed
+ * values, which are all the library receives. Throws `ValidationError` without echoing any input.
+ */
+export function parseAuthBody(
+  pathname: string,
+  contentType: string | null | undefined,
+  text: string,
+): unknown {
+  const schema = BODY_SCHEMAS[pathname];
+  if (!schema) throw new NotFoundError();
+  if (pathname === SIGN_OUT_PATH && text.trim() === '') return {};
+  if (!isJsonContentType(contentType)) {
+    throw wholeBodyFailure('Content-Type must be application/json.');
+  }
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    throw wholeBodyFailure('Body must be valid JSON.');
+  }
+  const result = schema.safeParse(json);
+  if (!result.success) throw new ValidationError(toDetails(result.error));
+  return result.data;
+}
+
+/** The fixed callback is the only value accepted, so no query value can steer the redirect. */
+export function parseVerifyQuery(search: URLSearchParams): { token: string } | undefined {
+  const tokens = search.getAll('token');
+  const callbacks = search.getAll('callbackURL');
+  const [token] = tokens;
+  if (tokens.length !== 1 || callbacks.length !== 1 || callbacks[0] !== VERIFY_EMAIL_PATH) {
+    return undefined;
+  }
+  if (!token || token.length > MAX_VERIFICATION_TOKEN_LENGTH) return undefined;
+  return { token };
+}
+
+const MESSAGES = {
+  invalid_credentials: 'Invalid email or password.',
+  email_not_verified: 'Email address not verified.',
+  validation_failed: 'Request is invalid.',
+  origin_rejected: 'Origin not allowed.',
+  rate_limited: 'Too many requests.',
+  internal_error: 'An unexpected error occurred.',
+} as const;
+
+export interface RewrittenError {
+  status: 400 | 401 | 403 | 429 | 500;
+  body: ApiError;
+  /** False when the library status and code are not in the mapping (answered as 500). */
+  mapped: boolean;
+}
+
+const VALIDATION_CODES = new Set([
+  'INVALID_EMAIL',
+  'INVALID_PASSWORD',
+  'PASSWORD_TOO_SHORT',
+  'PASSWORD_TOO_LONG',
+  'VALIDATION_ERROR',
+]);
+const ORIGIN_CODES = new Set(['INVALID_ORIGIN', 'INVALID_CALLBACK_URL', 'MISSING_OR_NULL_ORIGIN']);
+
+function rewritten(
+  status: RewrittenError['status'],
+  code: keyof typeof MESSAGES,
+  mapped = true,
+): RewrittenError {
+  const error: ApiError['error'] = { code, message: MESSAGES[code] };
+  if (code === 'validation_failed') error.details = [];
+  return { status, body: { error }, mapped };
+}
+
+/** Maps a library failure to the public error; nothing from the library body reaches the client. */
+export function rewriteLibraryError(
+  status: number,
+  libraryCode: string | undefined,
+): RewrittenError {
+  if (status === 429) return rewritten(429, 'rate_limited');
+  if (status === 401 && libraryCode === 'INVALID_EMAIL_OR_PASSWORD') {
+    return rewritten(401, 'invalid_credentials');
+  }
+  if (status === 403 && libraryCode === 'EMAIL_NOT_VERIFIED') {
+    return rewritten(403, 'email_not_verified');
+  }
+  if (status === 400 && libraryCode !== undefined && VALIDATION_CODES.has(libraryCode)) {
+    return rewritten(400, 'validation_failed');
+  }
+  if (status === 403 && libraryCode !== undefined && ORIGIN_CODES.has(libraryCode)) {
+    return rewritten(403, 'origin_rejected');
+  }
+  return rewritten(500, 'internal_error', false);
+}
+
+function jsonResponse(body: unknown, status: number, headers: Headers): Response {
+  headers.set('Content-Type', 'application/json; charset=UTF-8');
+  return new Response(JSON.stringify(body), { status, headers });
+}
+
+async function readLibraryCode(response: Response): Promise<string | undefined> {
+  try {
+    const body: unknown = await response.json();
+    const code = (body as { code?: unknown } | null)?.code;
+    return typeof code === 'string' && LIBRARY_CODE_PATTERN.test(code) ? code : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function keepCookiesAndRetryAfter(from: Response, to: Headers): void {
+  for (const cookie of from.headers.getSetCookie()) to.append('Set-Cookie', cookie);
+  const retryAfter = from.headers.get('Retry-After');
+  if (retryAfter !== null) to.set('Retry-After', retryAfter);
+}
+
+function isAllowedVerifyLocation(location: string | null): location is string {
+  if (location === VERIFY_EMAIL_PATH) return true;
+  return VERIFY_ERROR_CODES.some((code) => location === `${VERIFY_EMAIL_PATH}?error=${code}`);
+}
+
+export interface AuthRoutesOptions {
+  auth: AuthGateway;
+  config: Config;
+  logger: Logger;
+}
+
+export function registerAuthRoutes(app: App, { auth, config, logger }: AuthRoutesOptions): void {
+  /** Answers for library calls that threw; already logged, so `finish` leaves them alone. */
+  const thrown = new WeakSet<Response>();
+
+  const callLibrary = async (c: Context<AppEnv>, request: Request): Promise<Response> => {
+    try {
+      return await auth.handler(request);
+    } catch (error) {
+      logger.error('auth_library_error', {
+        requestId: c.get('requestId'),
+        status: 500,
+        libraryCode: 'THROWN',
+        errorName: error instanceof Error ? error.name : 'NonError',
+      });
+      const failure = jsonResponse(
+        rewritten(500, 'internal_error', false).body,
+        500,
+        new Headers(),
+      );
+      thrown.add(failure);
+      return failure;
+    }
+  };
+
+  const finish = async (c: Context<AppEnv>, response: Response): Promise<Response> => {
+    if (response.status < 400 || thrown.has(response)) return response;
+    const libraryCode = await readLibraryCode(response);
+    const result = rewriteLibraryError(response.status, libraryCode);
+    if (!result.mapped) {
+      logger.error('auth_library_error', {
+        requestId: c.get('requestId'),
+        status: response.status,
+        libraryCode,
+      });
+    }
+    const headers = new Headers();
+    keepCookiesAndRetryAfter(response, headers);
+    return jsonResponse(result.body, result.status, headers);
+  };
+
+  const libraryUrl = (pathname: string, search = ''): string =>
+    `${config.publicOrigin}${pathname}${search}`;
+
+  const verifyEmail = async (c: Context<AppEnv>, url: URL): Promise<Response> => {
+    const query = parseVerifyQuery(url.searchParams);
+    if (!query) return c.redirect(INVALID_TOKEN_REDIRECT, 302);
+    const search = `?token=${encodeURIComponent(query.token)}&callbackURL=${encodeURIComponent(VERIFY_EMAIL_PATH)}`;
+    const headers = new Headers(c.req.raw.headers);
+    const response = await callLibrary(
+      c,
+      new Request(libraryUrl(VERIFY_PATH, search), { headers }),
+    );
+    if (response.status < 300 || response.status >= 400) return finish(c, response);
+    // Only the fixed target and the three documented error codes can leave this route.
+    const location = response.headers.get('Location');
+    const safe = new Headers(response.headers);
+    safe.set('Location', isAllowedVerifyLocation(location) ? location : INVALID_TOKEN_REDIRECT);
+    return new Response(null, { status: response.status, headers: safe });
+  };
+
+  const postRoute = async (c: Context<AppEnv>, route: AllowedRoute): Promise<Response> => {
+    const text = await c.req.text();
+    const parsed = parseAuthBody(route.path, c.req.header('Content-Type'), text);
+    const headers = new Headers(c.req.raw.headers);
+    headers.delete('Content-Length');
+    headers.delete('Transfer-Encoding');
+    headers.set('Content-Type', JSON_CONTENT_TYPE);
+    const request = new Request(libraryUrl(route.path), {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(parsed),
+    });
+    const response = await callLibrary(c, request);
+    if (response.status >= 400) return finish(c, response);
+    // The library success bodies hold the session token or a synthetic user: the client gets `{}`.
+    const successHeaders = new Headers(response.headers);
+    successHeaders.delete('Content-Length');
+    return jsonResponse({}, response.status, successHeaders);
+  };
+
+  app.all(`${AUTH_BASE_PATH}/*`, (c) => {
+    const url = new URL(c.req.url);
+    const route = findAllowedRoute(c.req.method, url.pathname);
+    if (!route) throw new NotFoundError();
+    return route.method === 'GET' ? verifyEmail(c, url) : postRoute(c, route);
+  });
+
+  app.get(
+    ME_PATH,
+    async (c, next) => {
+      c.header('Cache-Control', 'no-store');
+      await next();
+    },
+    requireUser(auth),
+    (c) => {
+      const user = c.get('user');
+      const body: MeResponse = {
+        user: {
+          id: user.id,
+          email: user.email,
+          displayName: user.displayName,
+          emailVerified: user.emailVerified,
+        },
+        sessionExpiresAt: c.get('session').expiresAt.toISOString(),
+      };
+      return c.json(body);
+    },
+  );
+}

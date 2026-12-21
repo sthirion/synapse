@@ -33,7 +33,13 @@ export interface Config {
   staticDir: string | undefined;
   logLevel: LogLevel;
   mail: MailConfig;
+  /** Signs verification links and session cookies. Never log or return it. */
+  authSecret: string;
 }
+
+/** Public on purpose: used outside production only, and refused in production. */
+export const DEV_AUTH_SECRET = 'synapse-development-only-auth-secret-do-not-use-in-production';
+export const AUTH_SECRET_MIN_LENGTH = 32;
 
 export class ConfigError extends Error {
   readonly variables: string[];
@@ -204,6 +210,26 @@ function loadMailConfig(
   };
 }
 
+/** Problems name the variable only: the value is a secret and never appears in a message. */
+function loadAuthSecret(
+  env: Env,
+  nodeEnv: NodeEnv,
+  fail: (name: string, problem: string) => void,
+): string {
+  const raw = readVariable(env, 'AUTH_SECRET');
+  if (raw === undefined) {
+    if (nodeEnv === 'production') fail('AUTH_SECRET', 'is required in production');
+    return DEV_AUTH_SECRET;
+  }
+  if (isPadded(raw)) fail('AUTH_SECRET', 'must not have leading or trailing whitespace');
+  else if (raw.length < AUTH_SECRET_MIN_LENGTH) {
+    fail('AUTH_SECRET', `must be at least ${AUTH_SECRET_MIN_LENGTH} characters`);
+  } else if (nodeEnv === 'production' && raw === DEV_AUTH_SECRET) {
+    fail('AUTH_SECRET', 'must not be the development default');
+  }
+  return raw;
+}
+
 export function loadConfig(env: Env = process.env): Config {
   const variables: string[] = [];
   const problems: string[] = [];
@@ -268,8 +294,9 @@ export function loadConfig(env: Env = process.env): Config {
   }
 
   const mail = loadMailConfig(env, nodeEnv, fail);
+  const authSecret = loadAuthSecret(env, nodeEnv, fail);
 
   if (variables.length > 0) throw new ConfigError(variables, problems);
 
-  return { nodeEnv, port, host, publicOrigin, dbPath, staticDir, logLevel, mail };
+  return { nodeEnv, port, host, publicOrigin, dbPath, staticDir, logLevel, mail, authSecret };
 }

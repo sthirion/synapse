@@ -27,5 +27,5 @@ export function createMailTransport(
 ): MailTransport {
   const { mail } = config;
   if (mail.transport === 'smtp') return createSmtpTransport(mail.smtp, mail.from);
-  return createOutboxTransport(outbox, logger);
+  return createOutboxTransport(outbox, logger, undefined, config.nodeEnv === 'development');
 }

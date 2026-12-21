@@ -107,6 +107,16 @@ describe('createMailTransport', () => {
     expect(store.listFor('ada@example.com')).toHaveLength(1);
   });
 
+  it.each([
+    ['development', true],
+    ['test', false],
+  ])('logs the captured links in %s: %s', async (nodeEnv, logsLinks) => {
+    const { lines, logger } = captureLogger();
+    const config = loadConfig({ NODE_ENV: nodeEnv });
+    await createMailTransport(config, logger, createOutboxStore()).send(message());
+    expect(lines.join('').includes('secret-token')).toBe(logsLinks);
+  });
+
   it('sends through nodemailer with MAIL_FROM and leaves the outbox store empty with smtp', async () => {
     const store = createOutboxStore();
     const config = loadConfig({

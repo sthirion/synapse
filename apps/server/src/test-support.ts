@@ -1,0 +1,280 @@
+import { createHmac } from 'node:crypto';
+import type SqliteConnection from 'better-sqlite3';
+import { createApp, type App } from './app.js';
+import { createAuth, createAuthGateway, type AuthGateway } from './auth/auth.js';
+import { loadConfig, type Config } from './config.js';
+import { createDatabase, type Database } from './db/database.js';
+import { runMigrations } from './db/migrate.js';
+import { openSqlite } from './db/sqlite.js';
+import { createLogger, type Logger } from './logger.js';
+import { createMailService, createMailTransport } from './mail/mail-service.js';
+import {
+  createOutboxStore,
+  createOutboxTransport,
+  type OutboxMessage,
+  type OutboxStore,
+} from './mail/outbox-transport.js';
+import type { MailKind, MailService } from './mail/types.js';
+
+/** Shared by tests only (excluded from the build): an in-memory database with every migration applied. */
+export function createTestDatabase(): { db: Database; sqlite: SqliteConnection.Database } {
+  const sqlite = openSqlite(':memory:');
+  runMigrations(sqlite);
+  return { db: createDatabase(sqlite), sqlite };
+}
+
+/** The mail service the server builds: the configured transport around the shared outbox. */
+export function createTestMail(config: Config, logger: Logger, outbox: OutboxStore): MailService {
+  return createMailService(createMailTransport(config, logger, outbox), logger);
+}
+
+export const TEST_ORIGIN = 'http://localhost:3300';
+export const TEST_AUTH_SECRET = 'integration-secret-Qx71-0123456789-abcdefgh';
+export const TEST_PASSWORD = 'correct-horse-Zk93-staple';
+export const TEST_EMAIL = 'ada@example.com';
+export const TEST_NAME = 'Ada';
+export const WRONG_PASSWORD = 'wrong-password-Pq12-zzz';
+export const OTHER_PASSWORD = 'another-password-Mn45';
+export const UNKNOWN_EMAIL = 'nobody@example.com';
+
+/** Response headers without the ones that differ on every request, sorted for comparison. */
+export function headersWithoutVolatile(response: Response): [string, string][] {
+  return [...response.headers.entries()]
+    .filter(([name]) => !['x-request-id', 'date'].includes(name.toLowerCase()))
+    .sort(([a], [b]) => a.localeCompare(b));
+}
+
+export const SIGN_UP_PATH = '/api/auth/sign-up/email';
+export const SIGN_IN_PATH = '/api/auth/sign-in/email';
+export const SIGN_OUT_PATH = '/api/auth/sign-out';
+export const RESEND_PATH = '/api/auth/send-verification-email';
+export const VERIFY_PATH = '/api/auth/verify-email';
+export const ME_PATH = '/api/me';
+
+const PRODUCTION_SMTP_ENV = {
+  MAIL_TRANSPORT: 'smtp',
+  MAIL_FROM: 'Synapse <noreply@example.com>',
+  SMTP_HOST: 'smtp.example.com',
+  SMTP_PORT: '587',
+  SMTP_SECURE: 'false',
+  SMTP_USER: 'user-Qx71-distinct',
+  SMTP_PASSWORD: 'pw-Zk93-distinct',
+};
+
+export interface AuthHarnessOptions {
+  nodeEnv?: 'development' | 'test' | 'production';
+  /** Replaces the mail service (for example one whose transport fails). */
+  mail?: (logger: Logger, outbox: OutboxStore) => MailService;
+  /** Mounts extra routes, for example one protected with `requireUser`. */
+  routes?: (app: App, auth: AuthGateway) => void;
+}
+
+export interface PostExtra {
+  /** `null` sends no Origin header. */
+  origin?: string | null;
+  headers?: Record<string, string>;
+  contentType?: string;
+}
+
+export interface ParsedCookie {
+  name: string;
+  value: string;
+  attributes: Map<string, string>;
+}
+
+export interface SessionRow {
+  id: string;
+  user_id: string;
+  token: string;
+  expires_at: number;
+}
+
+export function parseSetCookie(setCookie: string): ParsedCookie {
+  const [pair = '', ...rest] = setCookie.split(';').map((part) => part.trim());
+  const separator = pair.indexOf('=');
+  const attributes = new Map<string, string>();
+  for (const part of rest) {
+    const index = part.indexOf('=');
+    const key = (index === -1 ? part : part.slice(0, index)).toLowerCase();
+    attributes.set(key, index === -1 ? '' : part.slice(index + 1));
+  }
+  return { name: pair.slice(0, separator), value: pair.slice(separator + 1), attributes };
+}
+
+/** The `name=value` pair of the first session cookie in a response, or undefined. */
+export function sessionCookiePair(response: Response): string | undefined {
+  const cookie = response.headers.getSetCookie().find((entry) => /session_token=/.test(entry));
+  return cookie?.split(';')[0];
+}
+
+/** The one cookie a response sets; fails when it sets none or several (no other cookie may appear). */
+export function onlyCookie(response: Response): ParsedCookie {
+  const cookies = response.headers.getSetCookie();
+  if (cookies.length !== 1)
+    throw new Error(`expected exactly one Set-Cookie, got ${cookies.length}`);
+  return parseSetCookie(cookies[0] ?? '');
+}
+
+/** An HS256 token shaped like the library's verification token, signed with any secret and time. */
+export function forgeVerificationToken(options: {
+  secret: string;
+  email: string;
+  issuedAt: number;
+  expiresAt: number;
+  userId?: string;
+}): string {
+  const encode = (value: unknown): string =>
+    Buffer.from(JSON.stringify(value)).toString('base64url');
+  const head = encode({ alg: 'HS256', typ: 'JWT' });
+  const payload = encode({
+    email: options.email,
+    ...(options.userId ? { userId: options.userId } : {}),
+    iat: options.issuedAt,
+    exp: options.expiresAt,
+  });
+  const signature = createHmac('sha256', options.secret)
+    .update(`${head}.${payload}`)
+    .digest('base64url');
+  return `${head}.${payload}.${signature}`;
+}
+
+/** Changes the first character of the signature part of a `a.b.c` token or `value.signature` cookie. */
+export function tamperLastSegment(value: string): string {
+  const index = value.lastIndexOf('.') + 1;
+  const replacement = value[index] === 'A' ? 'B' : 'A';
+  return `${value.slice(0, index)}${replacement}${value.slice(index + 1)}`;
+}
+
+/**
+ * The real app: the real auth library on a migrated in-memory database, with the real outbox
+ * transport. Every log line and response body is recorded so tests can search them.
+ */
+export function createAuthHarness(options: AuthHarnessOptions = {}) {
+  const nodeEnv = options.nodeEnv ?? 'test';
+  const lines: string[] = [];
+  const bodies: string[] = [];
+  const logger = createLogger({ level: 'debug', write: (line) => lines.push(line) });
+  const config = loadConfig({
+    NODE_ENV: nodeEnv,
+    PUBLIC_ORIGIN: TEST_ORIGIN,
+    STATIC_DIR: 'static-test',
+    AUTH_SECRET: TEST_AUTH_SECRET,
+    ...(nodeEnv === 'production' ? PRODUCTION_SMTP_ENV : {}),
+  });
+  const { db, sqlite } = createTestDatabase();
+  const inner = createOutboxStore();
+  const sent: OutboxMessage[] = [];
+  const outbox: OutboxStore = {
+    add: (message) => {
+      sent.push(message);
+      inner.add(message);
+    },
+    listFor: (to) => inner.listFor(to),
+  };
+  const mail =
+    options.mail?.(logger, outbox) ??
+    createMailService(
+      createOutboxTransport(outbox, logger, undefined, nodeEnv === 'development'),
+      logger,
+    );
+  const auth = createAuthGateway(createAuth(config, db, mail, logger));
+  const app: App = createApp({
+    config,
+    logger,
+    db,
+    mail,
+    outbox,
+    auth,
+    ...(options.routes
+      ? { registerRoutes: (instance: App) => options.routes?.(instance, auth) }
+      : {}),
+  });
+
+  async function send(path: string, init?: RequestInit): Promise<Response> {
+    const response = await app.request(path, init);
+    bodies.push(await response.clone().text());
+    return response;
+  }
+
+  function post(path: string, body?: unknown, extra: PostExtra = {}): Promise<Response> {
+    const headers: Record<string, string> = { ...extra.headers };
+    if (extra.origin !== null) headers['Origin'] = extra.origin ?? TEST_ORIGIN;
+    if (body !== undefined) headers['Content-Type'] = extra.contentType ?? 'application/json';
+    const text = body === undefined || typeof body === 'string' ? body : JSON.stringify(body);
+    return send(path, { method: 'POST', headers, ...(text === undefined ? {} : { body: text }) });
+  }
+
+  const signUp = (
+    overrides: Record<string, unknown> = {},
+    extra: PostExtra = {},
+  ): Promise<Response> =>
+    post(
+      SIGN_UP_PATH,
+      {
+        email: TEST_EMAIL,
+        password: TEST_PASSWORD,
+        name: TEST_NAME,
+        callbackURL: '/verify-email',
+        ...overrides,
+      },
+      extra,
+    );
+
+  const signIn = (email: string, password: string, extra: PostExtra = {}): Promise<Response> =>
+    post(SIGN_IN_PATH, { email, password }, extra);
+
+  const mailsOf = (email: string, kind?: MailKind): OutboxMessage[] =>
+    outbox.listFor(email).filter((message) => kind === undefined || message.kind === kind);
+
+  /** The path and query of the newest verification link for an address, as a browser would follow it. */
+  function verifyLink(email: string): { path: string; token: string } {
+    const message = mailsOf(email, 'verify-email').at(-1);
+    const link = message?.links[0];
+    if (!link) throw new Error('no verification mail');
+    const url = new URL(link);
+    return { path: `${url.pathname}${url.search}`, token: url.searchParams.get('token') ?? '' };
+  }
+
+  const get = (path: string, cookie?: string): Promise<Response> =>
+    send(path, cookie ? { headers: { Cookie: cookie } } : undefined);
+
+  /** Signs up, follows the link and returns the response of the link with its session cookie. */
+  async function createVerifiedUser(
+    email = TEST_EMAIL,
+    password = TEST_PASSWORD,
+    name = TEST_NAME,
+  ): Promise<Response> {
+    const response = await signUp({ email, password, name });
+    if (response.status !== 200) throw new Error(`sign-up answered ${response.status}`);
+    return get(verifyLink(email).path);
+  }
+
+  const queryAll = <Row>(sql: string, ...parameters: unknown[]): Row[] =>
+    sqlite.prepare(sql).all(...parameters) as Row[];
+
+  const sessions = (): SessionRow[] => queryAll<SessionRow>('SELECT * FROM auth_sessions');
+
+  return {
+    app,
+    config,
+    db,
+    sqlite,
+    logger,
+    lines,
+    bodies,
+    outbox,
+    sent,
+    post,
+    get,
+    send,
+    signUp,
+    signIn,
+    mailsOf,
+    verifyLink,
+    createVerifiedUser,
+    queryAll,
+    sessions,
+  };
+}
+
+export type AuthHarness = ReturnType<typeof createAuthHarness>;

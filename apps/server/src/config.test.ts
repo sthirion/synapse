@@ -2,7 +2,9 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { ConfigError, loadConfig } from './config.js';
+import { AUTH_SECRET_MIN_LENGTH, ConfigError, DEV_AUTH_SECRET, loadConfig } from './config.js';
+
+const AUTH_SECRET = 'test-secret-0123456789-abcdefghijklmnop';
 
 function catchConfigError(env: Record<string, string>): ConfigError {
   try {
@@ -58,6 +60,7 @@ describe('loadConfig valid values', () => {
   it('parses every variable', () => {
     const config = loadConfig({
       NODE_ENV: 'production',
+      AUTH_SECRET,
       PORT: '8080',
       HOST: '0.0.0.0',
       PUBLIC_ORIGIN: 'https://synapse.example.com',
@@ -80,6 +83,7 @@ describe('loadConfig valid values', () => {
       dbPath: ':memory:',
       staticDir: path.resolve('public'),
       logLevel: 'debug',
+      authSecret: AUTH_SECRET,
       mail: {
         transport: 'smtp',
         from: 'no-reply@example.com',
@@ -196,7 +200,7 @@ describe('mail configuration', () => {
   });
 
   it('reads a complete smtp configuration', () => {
-    expect(loadConfig({ NODE_ENV: 'production', ...smtpEnv }).mail).toEqual({
+    expect(loadConfig({ NODE_ENV: 'production', AUTH_SECRET, ...smtpEnv }).mail).toEqual({
       transport: 'smtp',
       from: 'Synapse <no-reply@example.com>',
       smtp: {
@@ -236,11 +240,17 @@ describe('mail configuration', () => {
   });
 
   it('requires MAIL_TRANSPORT in production', () => {
-    expect(catchConfigError({ NODE_ENV: 'production' }).variables).toEqual(['MAIL_TRANSPORT']);
+    expect(catchConfigError({ NODE_ENV: 'production', AUTH_SECRET }).variables).toEqual([
+      'MAIL_TRANSPORT',
+    ]);
   });
 
   it('refuses the outbox in production', () => {
-    const error = catchConfigError({ NODE_ENV: 'production', MAIL_TRANSPORT: 'outbox' });
+    const error = catchConfigError({
+      NODE_ENV: 'production',
+      AUTH_SECRET,
+      MAIL_TRANSPORT: 'outbox',
+    });
     expect(error.variables).toEqual(['MAIL_TRANSPORT']);
   });
 
@@ -256,6 +266,7 @@ describe('mail configuration', () => {
   it('names every failing variable and never logs a value', () => {
     const error = catchConfigError({
       NODE_ENV: 'production',
+      AUTH_SECRET,
       ...smtpEnv,
       SMTP_HOST: 'bad host!',
       SMTP_PORT: '70000',
@@ -307,5 +318,78 @@ describe('mail configuration', () => {
   it('accepts a 64 character MAIL_FROM name', () => {
     const from = `${'a'.repeat(64)} <no-reply@example.com>`;
     expect(loadConfig({ MAIL_FROM: from }).mail.from).toBe(from);
+  });
+});
+
+const smtpOnly = {
+  MAIL_TRANSPORT: 'smtp',
+  MAIL_FROM: 'Synapse <no-reply@example.com>',
+  SMTP_HOST: 'smtp.example.com',
+  SMTP_PORT: '587',
+  SMTP_SECURE: 'false',
+  SMTP_USER: 'user-7f3a',
+  SMTP_PASSWORD: 'pw-9c1e',
+};
+
+describe('AUTH_SECRET', () => {
+  const FORTY = 'k'.repeat(40);
+
+  it('uses the fixed development value outside production when unset', () => {
+    expect(loadConfig({ NODE_ENV: 'test' }).authSecret).toBe(DEV_AUTH_SECRET);
+    expect(loadConfig({}).authSecret).toBe(DEV_AUTH_SECRET);
+    expect(DEV_AUTH_SECRET.length).toBeGreaterThanOrEqual(AUTH_SECRET_MIN_LENGTH);
+  });
+
+  it('treats an empty value as unset', () => {
+    expect(loadConfig({ AUTH_SECRET: '' }).authSecret).toBe(DEV_AUTH_SECRET);
+  });
+
+  it('is required in production and names the variable only', () => {
+    const error = catchConfigError({ NODE_ENV: 'production', ...smtpOnly });
+    expect(error.variables).toEqual(['AUTH_SECRET']);
+    expect(error.message).toContain('AUTH_SECRET is required in production');
+  });
+
+  it('is required in production when it is set to an empty string', () => {
+    const error = catchConfigError({ NODE_ENV: 'production', AUTH_SECRET: '', ...smtpOnly });
+    expect(error.variables).toEqual(['AUTH_SECRET']);
+    expect(error.message).toContain('AUTH_SECRET is required in production');
+  });
+
+  it('accepts exactly 32 characters and returns the value', () => {
+    const secret = 's'.repeat(AUTH_SECRET_MIN_LENGTH);
+    expect(loadConfig({ AUTH_SECRET: secret }).authSecret).toBe(secret);
+  });
+
+  it('rejects 31 characters without echoing the value', () => {
+    const secret = 's'.repeat(AUTH_SECRET_MIN_LENGTH - 1);
+    const error = catchConfigError({ AUTH_SECRET: secret });
+    expect(error.variables).toEqual(['AUTH_SECRET']);
+    expect(error.message).toContain('must be at least 32 characters');
+    expect(error.message).not.toContain(secret);
+  });
+
+  it.each([` ${FORTY}`, `${FORTY} `, `${FORTY}\n`, ' short '])(
+    'rejects leading or trailing whitespace %j whatever the length',
+    (secret) => {
+      const error = catchConfigError({ AUTH_SECRET: secret });
+      expect(error.variables).toEqual(['AUTH_SECRET']);
+      expect(error.message).toContain('must not have leading or trailing whitespace');
+      expect(error.message).not.toContain(secret.trim());
+    },
+  );
+
+  it('refuses the development value in production only', () => {
+    const error = catchConfigError({
+      NODE_ENV: 'production',
+      AUTH_SECRET: DEV_AUTH_SECRET,
+      ...smtpOnly,
+    });
+    expect(error.variables).toEqual(['AUTH_SECRET']);
+    expect(error.message).toContain('must not be the development default');
+    expect(error.message).not.toContain(DEV_AUTH_SECRET);
+    expect(loadConfig({ NODE_ENV: 'test', AUTH_SECRET: DEV_AUTH_SECRET }).authSecret).toBe(
+      DEV_AUTH_SECRET,
+    );
   });
 });
