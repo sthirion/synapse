@@ -3,12 +3,19 @@ import type { BetterAuthOptions } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { hashPassword, verifyPassword } from 'better-auth/crypto';
 import type { Config } from '../config.js';
-import { authIdentities, authSessions, authVerifications, users } from '../db/schema.js';
+import {
+  authIdentities,
+  authRateLimits,
+  authSessions,
+  authVerifications,
+  users,
+} from '../db/schema.js';
 import type { Database } from '../db/database.js';
 import type { Logger } from '../logger.js';
 import { renderMail } from '../mail/templates.js';
 import type { MailKind, MailMessage, MailService } from '../mail/types.js';
 import type { AuthSession, AuthUser } from '../middleware.js';
+import { DEFAULT_RATE_RULE, RATE_LIMIT_CUSTOM_RULES } from './limits.js';
 import { createPasswordHook } from './password-hook.js';
 import type { PasswordPolicy } from './password-policy.js';
 
@@ -124,12 +131,18 @@ export function createMailCallbacks(config: Config, mail: MailService, logger: L
   };
 }
 
+export interface AuthLimitOptions {
+  /** The per-IP library limiter; defaults to on. Only the test harness passes false. */
+  rateLimitEnabled?: boolean;
+}
+
 export function createAuthOptions(
   config: Config,
   db: Database,
   mail: MailService,
   logger: Logger,
   passwordPolicy: PasswordPolicy,
+  limits: AuthLimitOptions = {},
 ): BetterAuthOptions {
   const callbacks = createMailCallbacks(config, mail, logger);
   return {
@@ -144,8 +157,17 @@ export function createAuthOptions(
         session: authSessions,
         account: authIdentities,
         verification: authVerifications,
+        rateLimit: authRateLimits,
       },
     }),
+    rateLimit: {
+      // On in every environment; only the test seam in `limits` can turn it off.
+      enabled: limits.rateLimitEnabled ?? true,
+      storage: 'database',
+      window: DEFAULT_RATE_RULE.window,
+      max: DEFAULT_RATE_RULE.max,
+      customRules: RATE_LIMIT_CUSTOM_RULES,
+    },
     user: { fields: { name: 'displayName' } },
     emailAndPassword: {
       enabled: true,
@@ -188,8 +210,9 @@ export function createAuth(
   mail: MailService,
   logger: Logger,
   passwordPolicy: PasswordPolicy,
+  limits: AuthLimitOptions = {},
 ) {
-  return betterAuth(createAuthOptions(config, db, mail, logger, passwordPolicy));
+  return betterAuth(createAuthOptions(config, db, mail, logger, passwordPolicy, limits));
 }
 
 export type Auth = ReturnType<typeof createAuth>;

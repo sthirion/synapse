@@ -155,6 +155,40 @@ describe('createAuthOptions', () => {
     expect(error).toMatchObject({ statusCode: 400, body: { code: 'PASSWORD_REJECTED_COMMON' } });
   });
 
+  it('turns the library limiter on with database storage and the story rules by default', () => {
+    expect(options().rateLimit).toEqual({
+      enabled: true,
+      storage: 'database',
+      window: 10,
+      max: 100,
+      customRules: {
+        '/sign-in/email': { window: 60, max: 5 },
+        '/sign-up/email': { window: 60, max: 3 },
+        '/send-verification-email': { window: 60, max: 3 },
+        '/request-password-reset': { window: 60, max: 3 },
+        '/change-email': { window: 60, max: 3 },
+      },
+    });
+  });
+
+  it.each(['production', 'development'] as const)('keeps the limiter on in %s', (nodeEnv) => {
+    expect(options(nodeEnv).rateLimit?.enabled).toBe(true);
+  });
+
+  it('turns the library limiter off only when the test seam asks', () => {
+    const { logger } = captureLogger();
+    const result = createAuthOptions(
+      configFor(),
+      createTestDatabase().db,
+      stubMail().mail,
+      logger,
+      stubPolicy,
+      { rateLimitEnabled: false },
+    );
+
+    expect(result.rateLimit?.enabled).toBe(false);
+  });
+
   it('turns telemetry off', () => {
     expect(options().telemetry).toEqual({ enabled: false });
   });

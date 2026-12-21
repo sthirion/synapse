@@ -25,6 +25,7 @@ import {
   type AllowedRoute,
   type AuthGateway,
 } from './auth.js';
+import type { EmailSendLimiter, SignInThrottle } from './limits.js';
 import { PASSWORD_REJECTED_CODES, PASSWORD_ROUTES, type PasswordField } from './password-hook.js';
 import { requireUser } from './require-user.js';
 
@@ -34,6 +35,8 @@ export const VERIFY_ERROR_CODES = ['TOKEN_EXPIRED', 'INVALID_TOKEN', 'USER_NOT_F
 
 const SIGN_OUT_PATH = `${AUTH_BASE_PATH}/sign-out`;
 const SIGN_UP_PATH = `${AUTH_BASE_PATH}/sign-up/email`;
+const SIGN_IN_PATH = `${AUTH_BASE_PATH}/sign-in/email`;
+const RESEND_PATH = `${AUTH_BASE_PATH}/send-verification-email`;
 const VERIFY_PATH = `${AUTH_BASE_PATH}/verify-email`;
 const INVALID_TOKEN_REDIRECT = `${VERIFY_EMAIL_PATH}?error=INVALID_TOKEN`;
 const LIBRARY_CODE_PATTERN = /^[A-Z0-9_]{1,64}$/;
@@ -44,8 +47,8 @@ const signOutRequest = z.strictObject({});
 
 const BODY_SCHEMAS: Record<string, z.ZodType> = {
   [SIGN_UP_PATH]: signUpRequest,
-  [`${AUTH_BASE_PATH}/sign-in/email`]: signInRequest,
-  [`${AUTH_BASE_PATH}/send-verification-email`]: resendVerificationRequest,
+  [SIGN_IN_PATH]: signInRequest,
+  [RESEND_PATH]: resendVerificationRequest,
   [SIGN_OUT_PATH]: signOutRequest,
 };
 
@@ -218,8 +221,30 @@ async function readLibraryCode(response: Response): Promise<string | undefined> 
   }
 }
 
+export const RETRY_AFTER_DEFAULT_SECONDS = 60;
+export const RETRY_AFTER_MAX_SECONDS = 3600;
+
+/**
+ * The library sends `X-Retry-After`; a plain `Retry-After` is honoured when that one is missing.
+ * Only a whole number from 1 to 3600 is kept, anything else becomes the default.
+ */
+export function retryAfterSeconds(headers: Headers): string {
+  const candidate = headers.get('X-Retry-After') ?? headers.get('Retry-After');
+  if (candidate === null || !/^\d{1,5}$/.test(candidate)) {
+    return String(RETRY_AFTER_DEFAULT_SECONDS);
+  }
+  const seconds = Number(candidate);
+  return seconds >= 1 && seconds <= RETRY_AFTER_MAX_SECONDS
+    ? String(seconds)
+    : String(RETRY_AFTER_DEFAULT_SECONDS);
+}
+
 function keepCookiesAndRetryAfter(from: Response, to: Headers): void {
   for (const cookie of from.headers.getSetCookie()) to.append('Set-Cookie', cookie);
+  if (from.status === 429) {
+    to.set('Retry-After', retryAfterSeconds(from.headers));
+    return;
+  }
   const retryAfter = from.headers.get('Retry-After');
   if (retryAfter !== null) to.set('Retry-After', retryAfter);
 }
@@ -233,9 +258,21 @@ export interface AuthRoutesOptions {
   auth: AuthGateway;
   config: Config;
   logger: Logger;
+  /** Per target email limit of the resend route; absent means no limit (test seam). */
+  emailSendLimiter?: EmailSendLimiter | undefined;
+  /** Per account sign-in lockout; absent means no lockout (test seam). */
+  signInThrottle?: SignInThrottle | undefined;
 }
 
-export function registerAuthRoutes(app: App, { auth, config, logger }: AuthRoutesOptions): void {
+function emailOf(parsed: unknown): string | undefined {
+  const email = (parsed as { email?: unknown } | null)?.email;
+  return typeof email === 'string' ? email : undefined;
+}
+
+export function registerAuthRoutes(
+  app: App,
+  { auth, config, logger, emailSendLimiter, signInThrottle }: AuthRoutesOptions,
+): void {
   /** Answers for library calls that threw; already logged, so `finish` leaves them alone. */
   const thrown = new WeakSet<Response>();
 
@@ -299,19 +336,85 @@ export function registerAuthRoutes(app: App, { auth, config, logger }: AuthRoute
     return new Response(null, { status: response.status, headers: safe });
   };
 
+  /** Answers before the library when a limiter refuses; the answer never reveals the limiter. */
+  const checkLimiters = (c: Context<AppEnv>, path: string, email: string): Response | undefined => {
+    if (path === RESEND_PATH && emailSendLimiter && !emailSendLimiter.tryConsume(email)) {
+      logger.info('email_send_limited', {
+        requestId: c.get('requestId'),
+        route: 'send-verification-email',
+      });
+      return jsonResponse({}, 200, new Headers());
+    }
+    // A refused reservation (locked, or failures plus attempts in flight at the maximum) gets
+    // exactly the answer of a wrong password. A taken one is settled by `trackSignIn`.
+    if (path === SIGN_IN_PATH && signInThrottle && !signInThrottle.reserve(email)) {
+      return jsonResponse(rewritten(401, 'invalid_credentials').body, 401, new Headers());
+    }
+    return undefined;
+  };
+
+  /**
+   * Settles the reservation exactly once: a wrong password counts, a correct one, verified or not,
+   * resets, and every other answer (or a failure here) just gives the reservation back.
+   */
+  const trackSignIn = async (
+    c: Context<AppEnv>,
+    email: string,
+    response: Response,
+  ): Promise<void> => {
+    if (!signInThrottle) return;
+    let settle = (): void => signInThrottle.release(email);
+    try {
+      if (response.status === 200) {
+        settle = () => signInThrottle.recordSuccess(email);
+      } else if (response.status === 401 || response.status === 403) {
+        const code = await readLibraryCode(response.clone());
+        if (response.status === 403 && code === 'EMAIL_NOT_VERIFIED') {
+          settle = () => signInThrottle.recordSuccess(email);
+        } else if (response.status === 401 && code === 'INVALID_EMAIL_OR_PASSWORD') {
+          settle = () => {
+            if (signInThrottle.recordFailure(email) === 'locked') {
+              logger.info('sign_in_locked', { requestId: c.get('requestId') });
+            }
+          };
+        }
+      }
+    } finally {
+      settle();
+    }
+  };
+
   const postRoute = async (c: Context<AppEnv>, route: AllowedRoute): Promise<Response> => {
     const text = await c.req.text();
     const parsed = parseAuthBody(route.path, c.req.header('Content-Type'), text);
-    const headers = new Headers(c.req.raw.headers);
-    headers.delete('Content-Length');
-    headers.delete('Transfer-Encoding');
-    headers.set('Content-Type', JSON_CONTENT_TYPE);
-    const request = new Request(libraryUrl(route.path), {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(parsed),
-    });
-    const response = await callLibrary(c, request);
+    const email = emailOf(parsed);
+    if (email !== undefined) {
+      const early = checkLimiters(c, route.path, email);
+      if (early) return early;
+    }
+    // From here a sign-in holds a reservation; `trackSignIn` settles it, or the `finally` does when
+    // building or calling the library request throws first.
+    const reserved = email !== undefined && route.path === SIGN_IN_PATH ? email : undefined;
+    let tracked = false;
+    let response: Response;
+    try {
+      const headers = new Headers(c.req.raw.headers);
+      headers.delete('Content-Length');
+      headers.delete('Transfer-Encoding');
+      headers.set('Content-Type', JSON_CONTENT_TYPE);
+      const request = new Request(libraryUrl(route.path), {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(parsed),
+      });
+      response = await callLibrary(c, request);
+      if (reserved !== undefined) {
+        tracked = true;
+        await trackSignIn(c, reserved, response);
+      }
+    } finally {
+      if (reserved !== undefined && !tracked) signInThrottle?.release(reserved);
+    }
     if (response.status >= 400) {
       return finish(c, response, PASSWORD_ROUTES.get(route.path.slice(AUTH_BASE_PATH.length)));
     }

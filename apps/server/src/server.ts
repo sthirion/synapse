@@ -6,6 +6,7 @@ import { createApp } from './app.js';
 import { loadConfig } from './config.js';
 import { runMigrations } from './db/migrate.js';
 import { openSqlite } from './db/sqlite.js';
+import { EmailSendLimiter, SignInThrottle } from './auth/limits.js';
 import { createConfiguredPasswordPolicy } from './auth/password-policy.js';
 import { createLogger } from './logger.js';
 import { createDatabase } from './db/database.js';
@@ -63,6 +64,9 @@ export function startServer({
         mail,
         outbox,
         passwordPolicy,
+        // In memory, one of each for the process; a restart starts their counts from zero.
+        emailSendLimiter: new EmailSendLimiter(),
+        signInThrottle: new SignInThrottle(),
       });
       server = serve({ fetch: app.fetch, hostname: config.host, port: config.port }, () => {
         server.off('error', onListenError);

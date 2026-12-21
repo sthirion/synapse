@@ -3,8 +3,10 @@ import type { Server } from 'node:http';
 import { createServer as createNetServer } from 'node:net';
 import type { AddressInfo } from 'node:net';
 import type SqliteConnection from 'better-sqlite3';
+import { afterEach, expect } from 'vitest';
 import { createApp, type App } from './app.js';
 import { createAuth, createAuthGateway, type AuthGateway } from './auth/auth.js';
+import { EmailSendLimiter, SignInThrottle } from './auth/limits.js';
 import { createConfiguredPasswordPolicy } from './auth/password-policy.js';
 import { loadConfig, type Config } from './config.js';
 import { createDatabase, type Database } from './db/database.js';
@@ -27,6 +29,72 @@ export function createTestDatabase(): { db: Database; sqlite: SqliteConnection.D
   return { db: createDatabase(sqlite), sqlite };
 }
 
+/** A migrated database on a file (a restart reopens the same file); close `sqlite` to stop it. */
+export function createFileTestDatabase(dbPath: string): {
+  db: Database;
+  sqlite: SqliteConnection.Database;
+} {
+  const sqlite = openSqlite(dbPath);
+  runMigrations(sqlite);
+  return { db: createDatabase(sqlite), sqlite };
+}
+
+/** `PostExtra` headers for a client IP as the library reads it (one single-value `X-Forwarded-For`). */
+export function forwardedFor(ip: string): { headers: Record<string, string> } {
+  return { headers: { 'X-Forwarded-For': ip } };
+}
+
+/** A new documentation-range IP per call (198.51.100.x and 198.51.101.x), so no per-IP rule applies. */
+export function createIpSource(): () => string {
+  let counter = 0;
+  return () => {
+    counter += 1;
+    return `198.51.${100 + Math.floor(counter / 250)}.${(counter % 250) + 1}`;
+  };
+}
+
+/**
+ * The needles that appear in the recorded log lines or response bodies (AC-012): any given value in
+ * any case, plus any 64-character hex string (the shape of a limiter key).
+ */
+export function findLeaks(
+  harness: { lines: string[]; bodies: string[] },
+  values: string[],
+): string[] {
+  const text = [...harness.lines, ...harness.bodies].join('\n').toLowerCase();
+  const leaks = values.filter((value) => text.includes(value.toLowerCase()));
+  if (/[0-9a-f]{64}/.test(text)) leaks.push('64-character hex key');
+  // Every IP the tests hand out (`createIpSource` and the 203.0.113.x documentation range).
+  const ips = text.match(/\b(?:198\.51\.\d+|203\.0\.113)\.\d+\b/g);
+  if (ips) leaks.push(...new Set(ips));
+  return leaks;
+}
+
+/**
+ * Registers an `afterEach` that fails when a tracked harness recorded any of `values` (or any test
+ * IP or limiter key, see `findLeaks`); returns the function that tracks a harness.
+ */
+export function trackHarnesses(
+  values: string[],
+): <Tracked extends AuthHarness>(h: Tracked) => Tracked {
+  const tracked: AuthHarness[] = [];
+  afterEach(() => {
+    const leaks = tracked.flatMap((h) => findLeaks(h, values));
+    tracked.length = 0;
+    expect(leaks).toEqual([]);
+  });
+  return (h) => {
+    tracked.push(h);
+    return h;
+  };
+}
+
+/** The body of a verification-mail resend for an address. */
+export const resendBody = (email: string): { email: string; callbackURL: string } => ({
+  email,
+  callbackURL: '/verify-email',
+});
+
 /** The mail service the server builds: the configured transport around the shared outbox. */
 export function createTestMail(config: Config, logger: Logger, outbox: OutboxStore): MailService {
   return createMailService(createMailTransport(config, logger, outbox), logger);
@@ -40,6 +108,14 @@ export const TEST_NAME = 'Ada';
 export const WRONG_PASSWORD = 'wrong-password-Pq12-zzz';
 export const OTHER_PASSWORD = 'another-password-Mn45';
 export const UNKNOWN_EMAIL = 'nobody@example.com';
+export const OTHER_EMAIL = 'grace@example.com';
+/** Full-width "ada": the shared email schema rejects it (non-ASCII), its NFKC form is `ada@example.com`. */
+export const FULL_WIDTH_EMAIL = '\uFF41\uFF44\uFF41@example.com';
+/** A documentation-range client IP shared by the rate-limit specs. */
+export const TEST_IP = '203.0.113.7';
+/** The start of the injectable clock of the limiter specs. */
+export const TEST_START = 1_700_000_000_000;
+export const MINUTE_MS = 60_000;
 
 /** Response headers without the ones that differ on every request, sorted for comparison. */
 export function headersWithoutVolatile(response: Response): [string, string][] {
@@ -91,6 +167,17 @@ export interface AuthHarnessOptions {
   nodeEnv?: 'development' | 'test' | 'production';
   /** Replaces the mail service (for example one whose transport fails). */
   mail?: (logger: Logger, outbox: OutboxStore) => MailService;
+  /**
+   * `'off'` (default) disables the library limiter, the email limiter and the throttle, so older
+   * suites keep their assertions; `'on'` runs all three as in production.
+   */
+  limits?: 'on' | 'off';
+  /** The clock of the email limiter and the throttle (the library limiter uses `Date.now`). */
+  now?: () => number;
+  /** A database from `createFileTestDatabase`; defaults to a fresh in-memory one. */
+  database?: { db: Database; sqlite: SqliteConnection.Database };
+  /** Awaited before every call into the library, so a test can hold requests inside it. */
+  beforeLibrary?: (request: Request) => Promise<void> | void;
   /** Mounts extra routes, for example one protected with `requireUser`. */
   routes?: (app: App, auth: AuthGateway) => void;
   /** HIBP settings; the harness never reaches the network: its default fetch answers a miss. */
@@ -223,7 +310,7 @@ export function createAuthHarness(options: AuthHarnessOptions = {}) {
     fetch: hibpFetch,
     ...(options.hibp?.timeoutMs === undefined ? {} : { timeoutMs: options.hibp.timeoutMs }),
   });
-  const { db, sqlite } = createTestDatabase();
+  const { db, sqlite } = options.database ?? createTestDatabase();
   const inner = createOutboxStore();
   const sent: OutboxMessage[] = [];
   const outbox: OutboxStore = {
@@ -239,8 +326,25 @@ export function createAuthHarness(options: AuthHarnessOptions = {}) {
       createOutboxTransport(outbox, logger, undefined, nodeEnv === 'development'),
       logger,
     );
-  const auth = createAuthGateway(createAuth(config, db, mail, logger, passwordPolicy));
+  const limitsOn = options.limits === 'on';
+  const emailSendLimiter = new EmailSendLimiter(options.now ? { now: options.now } : {});
+  const signInThrottle = new SignInThrottle(options.now ? { now: options.now } : {});
+  const realGateway = createAuthGateway(
+    createAuth(config, db, mail, logger, passwordPolicy, { rateLimitEnabled: limitsOn }),
+  );
+  let libraryCallCount = 0;
+  // Counts every call into the library, so a test can show that a refused request never reached it.
+  const auth: AuthGateway = {
+    handler: async (request) => {
+      libraryCallCount += 1;
+      await options.beforeLibrary?.(request);
+      return realGateway.handler(request);
+    },
+    getSession: (headers) => realGateway.getSession(headers),
+  };
   const app: App = createApp({
+    emailSendLimiter: limitsOn ? emailSendLimiter : false,
+    signInThrottle: limitsOn ? signInThrottle : false,
     config,
     logger,
     db,
@@ -339,6 +443,12 @@ export function createAuthHarness(options: AuthHarnessOptions = {}) {
     createVerifiedUser,
     queryAll,
     sessions,
+    emailSendLimiter,
+    signInThrottle,
+    /** The number of calls that reached `AuthGateway.handler`. */
+    get libraryCalls(): number {
+      return libraryCallCount;
+    },
   };
 }
 
