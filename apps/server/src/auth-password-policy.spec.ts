@@ -758,21 +758,21 @@ describe('the hook on the library handler (story 11 AC-010)', () => {
     expect(h.hibpCalls).toHaveLength(0);
   });
 
-  it.each([RESET_PASSWORD_PATH, CHANGE_PASSWORD_PATH])(
-    'POST %s through the public app still answers 404 not_found (AC-010)',
-    async (path) => {
-      // Given
-      const h = createAuthHarness(enabled());
+  it('POST /change-password through the public app still answers 404 not_found (AC-010)', async () => {
+    // Given
+    const h = createAuthHarness(enabled());
 
-      // When
-      const response = await h.post(path, { newPassword: COMMON_ENTRY, token: 'x' });
+    // When
+    const response = await h.post(CHANGE_PASSWORD_PATH, {
+      newPassword: COMMON_ENTRY,
+      token: 'x',
+    });
 
-      // Then
-      expect(response.status).toBe(404);
-      expect(ApiError.parse(await response.json()).error.code).toBe('not_found');
-      expect(h.hibpCalls).toHaveLength(0);
-    },
-  );
+    // Then
+    expect(response.status).toBe(404);
+    expect(ApiError.parse(await response.json()).error.code).toBe('not_found');
+    expect(h.hibpCalls).toHaveLength(0);
+  });
 
   it('POST /api/auth/sign-up/email runs the password policy once, so the sign-in spy can see a real call (AC-010)', async () => {
     // Given

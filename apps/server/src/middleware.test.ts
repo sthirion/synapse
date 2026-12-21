@@ -1,6 +1,15 @@
 import { Hono } from 'hono';
 import { describe, expect, it } from 'vitest';
-import { isApiPath, isSafeRequestId, originCheck, resolveRequestId } from './middleware.js';
+import type { Logger } from './logger.js';
+import {
+  isApiPath,
+  isSafeRequestId,
+  originCheck,
+  requestId,
+  requestLog,
+  resolveRequestId,
+  type AppEnv,
+} from './middleware.js';
 
 describe('isSafeRequestId', () => {
   it.each(['abc-123_X', 'a', 'a'.repeat(64)])('accepts %s', (id) => {
@@ -33,6 +42,36 @@ describe('isApiPath', () => {
   it.each(['/apiary', '/not-api', '/', '/x/api'])('does not treat %s as an API path', (path) => {
     expect(isApiPath(path)).toBe(false);
   });
+});
+
+describe('requestLog', () => {
+  const loggedPath = async (requestPath: string): Promise<unknown> => {
+    const entries: Array<Record<string, unknown>> = [];
+    const logger: Logger = {
+      debug: () => undefined,
+      info: (_msg, fields) => void entries.push(fields ?? {}),
+      warn: () => undefined,
+      error: () => undefined,
+    };
+    const app = new Hono<AppEnv>();
+    app.use(requestId());
+    app.use(requestLog(logger));
+    app.all('*', (c) => c.text('ok'));
+    await app.request(requestPath);
+    return entries[0]?.path;
+  };
+
+  it('logs the reset link route pattern, never the token', async () => {
+    const path = await loggedPath('/api/auth/reset-password/secret-token-value');
+    expect(path).toBe('/api/auth/reset-password/:token');
+  });
+
+  it.each(['/api/health', '/api/auth/reset-password', '/api/auth/reset-password/a/b'])(
+    'logs %s unchanged',
+    async (requestPath) => {
+      expect(await loggedPath(requestPath)).toBe(requestPath);
+    },
+  );
 });
 
 describe('originCheck', () => {

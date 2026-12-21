@@ -4,6 +4,8 @@ import { secureHeaders } from 'hono/secure-headers';
 import type { MiddlewareHandler } from 'hono';
 import type { Logger } from './logger.js';
 import { OriginRejectedError, PayloadTooLargeError } from './errors.js';
+import { RESET_LINK_ROUTE_PATH } from './auth/auth.js';
+import { resetLinkToken } from './auth/auth-routes.js';
 
 export const MAX_BODY_BYTES = 102_400;
 export const REQUEST_ID_HEADER = 'X-Request-Id';
@@ -56,6 +58,11 @@ export function requestId(): MiddlewareHandler<AppEnv> {
   };
 }
 
+/** The reset link carries a secret token in its path, so it is logged as its route pattern. */
+export function loggablePath(path: string): string {
+  return resetLinkToken(path) === undefined ? path : RESET_LINK_ROUTE_PATH;
+}
+
 export function requestLog(logger: Logger): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
     const start = performance.now();
@@ -63,7 +70,7 @@ export function requestLog(logger: Logger): MiddlewareHandler<AppEnv> {
     logger.info('request', {
       requestId: c.get('requestId'),
       method: c.req.method,
-      path: c.req.path,
+      path: loggablePath(c.req.path),
       status: c.res.status,
       durationMs: Math.max(0, Math.round(performance.now() - start)),
     });
