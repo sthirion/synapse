@@ -1057,8 +1057,8 @@ describe('only the three reset routes are mounted (AC-013)', () => {
     ['GET', '/api/auth/reset-password/a/b'],
     ['POST', '/api/auth/forget-password'],
     ['POST', '/api/auth/forget-password/reset'],
-    ['POST', '/api/auth/change-email'],
-    ['POST', '/api/auth/change-password'],
+    ['POST', '/api/auth/set-password'],
+    ['POST', '/api/auth/Change-Password'],
     ['GET', '/api/auth/Reset-Password/sometoken'],
   ])('%s %s returns 404 not_found without calling the library', async (method, path) => {
     // Given

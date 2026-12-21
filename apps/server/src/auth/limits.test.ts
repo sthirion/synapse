@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CURRENT_PASSWORD_RATE_RULE,
   EMAIL_SEND_MAX,
   EMAIL_SEND_WINDOW_MS,
   EmailSendLimiter,
@@ -38,6 +39,16 @@ describe('RESET_PASSWORD_RATE_RULE', () => {
 
   it('is the custom rule of /reset-password', () => {
     expect(RATE_LIMIT_CUSTOM_RULES['/reset-password']).toBe(RESET_PASSWORD_RATE_RULE);
+  });
+});
+
+describe('CURRENT_PASSWORD_RATE_RULE', () => {
+  it('allows 5 attempts per 60 seconds', () => {
+    expect(CURRENT_PASSWORD_RATE_RULE).toEqual({ window: 60, max: 5 });
+  });
+
+  it.each(['/change-password', '/delete-user'])('is the custom rule of %s', (path) => {
+    expect(RATE_LIMIT_CUSTOM_RULES[path]).toBe(CURRENT_PASSWORD_RATE_RULE);
   });
 });
 

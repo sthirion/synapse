@@ -315,7 +315,7 @@ describe('sign-up and resend are limited to 3 per minute per IP (AC-002)', () =>
     expect(response.status).toBe(VERIFY_WITHOUT_TOKEN_STATUS);
   });
 
-  it('POST /api/auth/change-email still returns 404 not_found through the public app before any limiter runs (AC-002)', async () => {
+  it('POST /api/auth/set-password still returns 404 not_found through the public app before any limiter runs (AC-002)', async () => {
     // Given
     const h = harness();
 
@@ -323,7 +323,7 @@ describe('sign-up and resend are limited to 3 per minute per IP (AC-002)', () =>
     const responses: Response[] = [];
     for (let index = 0; index < SIGN_IN_RATE_RULE.max; index += 1) {
       responses.push(
-        await h.post('/api/auth/change-email', { email: TEST_EMAIL }, forwardedFor(IP_A)),
+        await h.post('/api/auth/set-password', { email: TEST_EMAIL }, forwardedFor(IP_A)),
       );
     }
 

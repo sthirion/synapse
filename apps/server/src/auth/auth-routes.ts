@@ -1,11 +1,15 @@
 import { z } from 'zod';
 import type { Context } from 'hono';
 import {
+  changeEmailRequest,
+  changePasswordRequest,
+  deleteAccountRequest,
   requestPasswordResetRequest,
   resendVerificationRequest,
   resetPasswordRequest,
   signInRequest,
   signUpRequest,
+  updateDisplayNameRequest,
   type ApiError,
   type ApiErrorDetail,
   type MeResponse,
@@ -15,17 +19,25 @@ import {
   NotFoundError,
   PASSWORD_REJECTED_MESSAGE,
   PasswordRejectedError,
+  UnauthenticatedError,
   ValidationError,
 } from '../errors.js';
 import type { Logger } from '../logger.js';
 import type { App } from '../app.js';
 import type { AppEnv } from '../middleware.js';
+import { REQUEST_ID_HEADER } from '../request-id.js';
 import {
+  ACCOUNT_PATH,
   ALLOWED_AUTH_ROUTES,
+  APPROVE_REQUEST_TYPE,
   AUTH_BASE_PATH,
+  CHANGE_EMAIL_APPROVED_PATH,
+  CHANGE_EMAIL_CHANGED_PATH,
   RESET_LINK_ROUTE_PATH,
   RESET_PASSWORD_PATH,
   VERIFY_EMAIL_PATH,
+  VERIFY_REQUEST_TYPE,
+  requestTypeOf,
   type AllowedRoute,
   type AuthGateway,
 } from './auth.js';
@@ -45,7 +57,30 @@ const VERIFY_PATH = `${AUTH_BASE_PATH}/verify-email`;
 const REQUEST_RESET_PATH = `${AUTH_BASE_PATH}/request-password-reset`;
 const RESET_PATH = `${AUTH_BASE_PATH}${RESET_PASSWORD_PATH}`;
 const RESET_LINK_PREFIX = `${RESET_PATH}/`;
+const CHANGE_PASSWORD_PATH = `${AUTH_BASE_PATH}/change-password`;
+const UPDATE_USER_PATH = `${AUTH_BASE_PATH}/update-user`;
+const CHANGE_EMAIL_PATH = `${AUTH_BASE_PATH}/change-email`;
+const DELETE_USER_PATH = `${AUTH_BASE_PATH}/delete-user`;
+/** Routes that answer `401 unauthenticated` before the body is looked at. */
+const SESSION_REQUIRED_PATHS: ReadonlySet<string> = new Set([
+  CHANGE_PASSWORD_PATH,
+  UPDATE_USER_PATH,
+  CHANGE_EMAIL_PATH,
+  DELETE_USER_PATH,
+]);
+/** Routes whose library `INVALID_PASSWORD` means the current password is wrong. */
+const CURRENT_PASSWORD_PATHS: ReadonlySet<string> = new Set([
+  CHANGE_PASSWORD_PATH,
+  DELETE_USER_PATH,
+]);
 const INVALID_TOKEN_REDIRECT = `${VERIFY_EMAIL_PATH}?error=INVALID_TOKEN`;
+const CHANGE_EMAIL_INVALID_TOKEN_REDIRECT = `${ACCOUNT_PATH}?error=INVALID_TOKEN`;
+export const CHANGE_EMAIL_ERROR_CODES = [
+  'TOKEN_EXPIRED',
+  'INVALID_TOKEN',
+  'USER_NOT_FOUND',
+  'INVALID_USER',
+] as const;
 const RESET_INVALID_TOKEN_REDIRECT = `${RESET_PASSWORD_PATH}?error=INVALID_TOKEN`;
 export const MAX_RESET_TOKEN_LENGTH = 256;
 const RESET_TOKEN_PATTERN = /^[A-Za-z0-9_-]+$/;
@@ -67,6 +102,10 @@ const BODY_SCHEMAS: Record<string, z.ZodType> = {
   [SIGN_OUT_PATH]: signOutRequest,
   [REQUEST_RESET_PATH]: requestPasswordResetRequest,
   [RESET_PATH]: resetPasswordRequest,
+  [CHANGE_PASSWORD_PATH]: changePasswordRequest,
+  [UPDATE_USER_PATH]: updateDisplayNameRequest,
+  [CHANGE_EMAIL_PATH]: changeEmailRequest,
+  [DELETE_USER_PATH]: deleteAccountRequest,
 };
 
 /** The one path segment after the reset link prefix, or undefined for any other path. */
@@ -92,6 +131,7 @@ export function findAllowedRoute(method: string, pathname: string): AllowedRoute
 const LENGTH_MAPPED_FIELDS: ReadonlyMap<string, PasswordField> = new Map([
   [SIGN_UP_PATH, 'password'],
   [RESET_PATH, 'newPassword'],
+  [CHANGE_PASSWORD_PATH, 'newPassword'],
 ]);
 
 function isJsonContentType(contentType: string | null | undefined): boolean {
@@ -157,16 +197,104 @@ export function lengthReasonOf(
   return reason === 'too_short' || reason === 'too_long' ? reason : undefined;
 }
 
-/** The fixed callback is the only value accepted, so no query value can steer the redirect. */
-export function parseVerifyQuery(search: URLSearchParams): { token: string } | undefined {
-  const tokens = search.getAll('token');
+/** The `requestType` claim each callback of `GET /verify-email` accepts; undefined means none. */
+const REQUEST_TYPE_BY_CALLBACK: ReadonlyMap<string, string | undefined> = new Map([
+  [VERIFY_EMAIL_PATH, undefined],
+  [CHANGE_EMAIL_APPROVED_PATH, APPROVE_REQUEST_TYPE],
+  [CHANGE_EMAIL_CHANGED_PATH, VERIFY_REQUEST_TYPE],
+]);
+
+/** The one callback of a followed verify link when it is one of the three fixed ones. */
+export function verifyCallbackOf(search: URLSearchParams): string | undefined {
   const callbacks = search.getAll('callbackURL');
+  const [callback] = callbacks;
+  return callbacks.length === 1 && callback !== undefined && REQUEST_TYPE_BY_CALLBACK.has(callback)
+    ? callback
+    : undefined;
+}
+
+/**
+ * The error callback of a link that names no single callback: a token whose claim says it is a
+ * change-email token goes to the account page, anything else to the sign-up page. The claim is
+ * unsigned and only picks this location; the library is not called.
+ */
+export function unnamedCallbackOf(search: URLSearchParams): string {
+  if (search.getAll('callbackURL').length === 1) return VERIFY_EMAIL_PATH;
+  const requestType = requestTypeOf(search.get('token') ?? '');
+  return requestType === APPROVE_REQUEST_TYPE || requestType === VERIFY_REQUEST_TYPE
+    ? CHANGE_EMAIL_APPROVED_PATH
+    : VERIFY_EMAIL_PATH;
+}
+
+/** True when a token with this `requestType` claim may be used with this callback. */
+export function callbackMatchesRequestType(
+  callback: string,
+  requestType: string | undefined,
+): boolean {
+  return (
+    REQUEST_TYPE_BY_CALLBACK.has(callback) && REQUEST_TYPE_BY_CALLBACK.get(callback) === requestType
+  );
+}
+
+/** The error location of a callback; the sign-up callback keeps its own page. */
+export function verifyErrorLocation(callback: string, code: string): string {
+  return callback === VERIFY_EMAIL_PATH
+    ? `${VERIFY_EMAIL_PATH}?error=${code}`
+    : `${ACCOUNT_PATH}?error=${code}`;
+}
+
+/** The fixed callbacks are the only values accepted, so no query value can steer the redirect. */
+export function parseVerifyQuery(
+  search: URLSearchParams,
+): { token: string; callback: string } | undefined {
+  const tokens = search.getAll('token');
+  const callback = verifyCallbackOf(search);
   const [token] = tokens;
-  if (tokens.length !== 1 || callbacks.length !== 1 || callbacks[0] !== VERIFY_EMAIL_PATH) {
-    return undefined;
-  }
+  if (tokens.length !== 1 || callback === undefined) return undefined;
   if (!token || token.length > MAX_VERIFICATION_TOKEN_LENGTH) return undefined;
-  return { token };
+  return { token, callback };
+}
+
+/**
+ * Throws a validation failure on `newEmail` when it is the session's own address. The library has
+ * no error code for this case, so the check is made here and never on its message text.
+ */
+export function assertNewEmailDiffers(parsed: unknown, currentEmail: string): void {
+  const newEmail = (parsed as { newEmail?: unknown } | null)?.newEmail;
+  if (typeof newEmail !== 'string') return;
+  if (newEmail.trim().toLowerCase() === currentEmail.trim().toLowerCase()) {
+    throw new ValidationError([
+      { path: 'newEmail', message: 'Must differ from the current email.' },
+    ]);
+  }
+}
+
+/**
+ * The relative redirect for the library's answer to a change-email link: the callback itself on
+ * success, `/account?error=<CODE>` for one of the known codes, the invalid-token error otherwise.
+ */
+export function changeEmailRedirectFor(
+  location: string | null,
+  callback: string,
+  publicOrigin: string,
+): string {
+  if (location === null) return CHANGE_EMAIL_INVALID_TOKEN_REDIRECT;
+  let target: URL;
+  try {
+    target = new URL(location, publicOrigin);
+  } catch {
+    return CHANGE_EMAIL_INVALID_TOKEN_REDIRECT;
+  }
+  if (target.origin !== publicOrigin || target.pathname !== ACCOUNT_PATH) {
+    return CHANGE_EMAIL_INVALID_TOKEN_REDIRECT;
+  }
+  const relative = `${target.pathname}${target.search}`;
+  if (relative === callback) return callback;
+  const code = target.searchParams.get('error');
+  const known = CHANGE_EMAIL_ERROR_CODES.find((candidate) => candidate === code);
+  return known === undefined
+    ? CHANGE_EMAIL_INVALID_TOKEN_REDIRECT
+    : `${ACCOUNT_PATH}?error=${known}`;
 }
 
 /**
@@ -213,6 +341,8 @@ export function resetRedirectFor(
 const MESSAGES = {
   invalid_token: 'The reset link is invalid or has expired.',
   invalid_credentials: 'Invalid email or password.',
+  invalid_current_password: 'Current password is incorrect.',
+  unauthenticated: 'Authentication required.',
   email_not_verified: 'Email address not verified.',
   validation_failed: 'Request is invalid.',
   origin_rejected: 'Origin not allowed.',
@@ -282,6 +412,18 @@ export function rewriteLibraryError(
     (libraryCode === 'INVALID_TOKEN' || libraryCode === 'USER_NOT_FOUND')
   ) {
     return rewritten(400, 'invalid_token');
+  }
+  // The same library code means a wrong password elsewhere, so only these two routes answer it.
+  if (
+    status === 400 &&
+    libraryCode === 'INVALID_PASSWORD' &&
+    path !== undefined &&
+    CURRENT_PASSWORD_PATHS.has(path)
+  ) {
+    return rewritten(400, 'invalid_current_password');
+  }
+  if (status === 401 && libraryCode === 'UNAUTHORIZED') {
+    return rewritten(401, 'unauthenticated');
   }
   if (status === 401 && libraryCode === 'INVALID_EMAIL_OR_PASSWORD') {
     return rewritten(401, 'invalid_credentials');
@@ -414,13 +556,45 @@ export function registerAuthRoutes(
 
   const verifyEmail = async (c: Context<AppEnv>, url: URL): Promise<Response> => {
     const query = parseVerifyQuery(url.searchParams);
-    if (!query) return c.redirect(INVALID_TOKEN_REDIRECT, 302);
-    const search = `?token=${encodeURIComponent(query.token)}&callbackURL=${encodeURIComponent(VERIFY_EMAIL_PATH)}`;
+    if (!query) {
+      const named = verifyCallbackOf(url.searchParams) ?? unnamedCallbackOf(url.searchParams);
+      return c.redirect(verifyErrorLocation(named, 'INVALID_TOKEN'), 302);
+    }
+    // Each callback takes only its own token type; the library binds neither to the other.
+    if (!callbackMatchesRequestType(query.callback, requestTypeOf(query.token))) {
+      return c.redirect(verifyErrorLocation(query.callback, 'INVALID_TOKEN'), 302);
+    }
+    const search = `?token=${encodeURIComponent(query.token)}&callbackURL=${encodeURIComponent(query.callback)}`;
     const headers = new Headers(c.req.raw.headers);
+    headers.set(REQUEST_ID_HEADER, c.get('requestId'));
     const response = await callLibrary(
       c,
       new Request(libraryUrl(VERIFY_PATH, search), { headers }),
     );
+    if (query.callback !== VERIFY_EMAIL_PATH) {
+      // A change-email link only ever answers with a redirect, also when the library failed.
+      const redirected = response.status >= 300 && response.status < 400;
+      if (!redirected && !thrown.has(response)) {
+        logger.error('auth_library_error', {
+          requestId: c.get('requestId'),
+          status: response.status,
+          libraryCode: await readLibraryCode(response),
+        });
+      }
+      const changeHeaders = new Headers();
+      if (redirected) keepCookiesAndRetryAfter(response, changeHeaders);
+      changeHeaders.set(
+        'Location',
+        redirected
+          ? changeEmailRedirectFor(
+              response.headers.get('Location'),
+              query.callback,
+              config.publicOrigin,
+            )
+          : CHANGE_EMAIL_INVALID_TOKEN_REDIRECT,
+      );
+      return new Response(null, { status: 302, headers: changeHeaders });
+    }
     if (response.status < 300 || response.status >= 400) return finish(c, response);
     // Only the fixed target and the three documented error codes can leave this route.
     const location = response.headers.get('Location');
@@ -495,8 +669,18 @@ export function registerAuthRoutes(
   };
 
   const postRoute = async (c: Context<AppEnv>, route: AllowedRoute): Promise<Response> => {
+    // The session comes first, so a request without one never reaches validation or the library.
+    let sessionEmail: string | undefined;
+    if (SESSION_REQUIRED_PATHS.has(route.path)) {
+      const found = await auth.getSession(c.req.raw.headers);
+      if (!found) throw new UnauthenticatedError();
+      sessionEmail = found.user.email;
+    }
     const text = await c.req.text();
     const parsed = parseAuthBody(route.path, c.req.header('Content-Type'), text);
+    if (route.path === CHANGE_EMAIL_PATH && sessionEmail !== undefined) {
+      assertNewEmailDiffers(parsed, sessionEmail);
+    }
     const email = emailOf(parsed);
     if (email !== undefined) {
       const early = checkLimiters(c, route.path, email);
@@ -512,6 +696,7 @@ export function registerAuthRoutes(
       headers.delete('Content-Length');
       headers.delete('Transfer-Encoding');
       headers.set('Content-Type', JSON_CONTENT_TYPE);
+      headers.set(REQUEST_ID_HEADER, c.get('requestId'));
       const request = new Request(libraryUrl(route.path), {
         method: 'POST',
         headers,

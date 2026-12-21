@@ -15,7 +15,8 @@ import type { Logger } from '../logger.js';
 import { renderMail } from '../mail/templates.js';
 import type { MailKind, MailMessage, MailService } from '../mail/types.js';
 import type { AuthSession, AuthUser } from '../middleware.js';
-import { DEFAULT_RATE_RULE, RATE_LIMIT_CUSTOM_RULES } from './limits.js';
+import { isSafeRequestId, REQUEST_ID_HEADER } from '../request-id.js';
+import { DEFAULT_RATE_RULE, RATE_LIMIT_CUSTOM_RULES, type EmailSendLimiter } from './limits.js';
 import { createPasswordHook } from './password-hook.js';
 import type { PasswordPolicy } from './password-policy.js';
 
@@ -32,6 +33,14 @@ export const RESET_PASSWORD_PATH = '/reset-password';
 export const RESET_PASSWORD_LIFETIME_SECONDS = 1800;
 /** The route with a path parameter: one non-empty segment after the prefix matches. */
 export const RESET_LINK_ROUTE_PATH = `${AUTH_BASE_PATH}${RESET_PASSWORD_PATH}/:token`;
+export const ACCOUNT_PATH = '/account';
+/** Where the approve link and the verify link of an email change send the browser. */
+export const CHANGE_EMAIL_APPROVED_PATH = `${ACCOUNT_PATH}?email=approved`;
+export const CHANGE_EMAIL_CHANGED_PATH = `${ACCOUNT_PATH}?email=changed`;
+/** The `requestType` claim the library puts in the two change-email tokens. */
+export const APPROVE_REQUEST_TYPE = 'change-email-confirmation';
+export const VERIFY_REQUEST_TYPE = 'change-email-verification';
+const CHANGE_EMAIL_LIMIT_ROUTE = 'change-email';
 
 export interface AllowedRoute {
   method: 'GET' | 'POST';
@@ -48,6 +57,10 @@ export const ALLOWED_AUTH_ROUTES: readonly AllowedRoute[] = [
   { method: 'POST', path: `${AUTH_BASE_PATH}/request-password-reset` },
   { method: 'GET', path: RESET_LINK_ROUTE_PATH },
   { method: 'POST', path: `${AUTH_BASE_PATH}${RESET_PASSWORD_PATH}` },
+  { method: 'POST', path: `${AUTH_BASE_PATH}/change-password` },
+  { method: 'POST', path: `${AUTH_BASE_PATH}/update-user` },
+  { method: 'POST', path: `${AUTH_BASE_PATH}/change-email` },
+  { method: 'POST', path: `${AUTH_BASE_PATH}/delete-user` },
 ];
 
 /** Hashes the NFKC form, so visually equal passwords always match. */
@@ -68,6 +81,30 @@ export function buildVerificationUrl(publicOrigin: string, token: string): strin
 export function buildResetUrl(publicOrigin: string, token: string): string {
   const callback = encodeURIComponent(RESET_PASSWORD_PATH);
   return `${publicOrigin}${AUTH_BASE_PATH}${RESET_PASSWORD_PATH}/${encodeURIComponent(token)}?callbackURL=${callback}`;
+}
+
+/** The link in a change-email mail; the library's own `url` is not used. */
+export function buildChangeEmailUrl(publicOrigin: string, token: string, callback: string): string {
+  return `${publicOrigin}${AUTH_BASE_PATH}/verify-email?token=${encodeURIComponent(token)}&callbackURL=${encodeURIComponent(callback)}`;
+}
+
+/**
+ * The `requestType` claim of a token, read without verifying it: the library verifies the signature
+ * on every link that is accepted. Anything that is not a JWT with a string claim gives undefined.
+ * The claim is unsigned input: it may only pick an error location or whether the library is
+ * called, and must never gate anything else.
+ */
+export function requestTypeOf(token: string): string | undefined {
+  const parts = token.split('.');
+  const payload = parts[1];
+  if (parts.length !== 3 || !payload) return undefined;
+  try {
+    const claims: unknown = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+    const requestType = (claims as { requestType?: unknown } | null)?.requestType;
+    return typeof requestType === 'string' ? requestType : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Library output goes to the app logger without its text, which can hold an email address. */
@@ -118,15 +155,49 @@ function toMessage(
   };
 }
 
-export function createMailCallbacks(config: Config, mail: MailService, logger: Logger) {
+export function createMailCallbacks(
+  config: Config,
+  mail: MailService,
+  logger: Logger,
+  emailSendLimiter?: EmailSendLimiter,
+) {
+  /** False, after logging, when the recipient has used up the change-email mails of the hour. */
+  const mayMailChangeEmail = (recipient: string, request?: Request): boolean => {
+    if (!emailSendLimiter || emailSendLimiter.tryConsume(recipient)) return true;
+    const requestId = request?.headers.get(REQUEST_ID_HEADER);
+    logger.info('email_send_limited', {
+      ...(isSafeRequestId(requestId) ? { requestId } : {}),
+      route: CHANGE_EMAIL_LIMIT_ROUTE,
+    });
+    return false;
+  };
   return {
-    sendVerificationEmail: ({
-      user,
-      token,
-    }: {
-      user: LibraryUser;
-      token: string;
-    }): Promise<void> => {
+    sendVerificationEmail: (
+      {
+        user,
+        token,
+      }: {
+        user: LibraryUser;
+        token: string;
+      },
+      request?: Request,
+    ): Promise<void> => {
+      // The library sends the second mail of an email change through this callback, to the new address.
+      if (requestTypeOf(token) === VERIFY_REQUEST_TYPE) {
+        if (mayMailChangeEmail(user.email, request)) {
+          const changeUrl = buildChangeEmailUrl(
+            config.publicOrigin,
+            token,
+            CHANGE_EMAIL_CHANGED_PATH,
+          );
+          const changeMail = renderMail('en', 'change-email-verify', {
+            displayName: user.name,
+            url: changeUrl,
+          });
+          sendWithoutWaiting(mail, logger, toMessage('change-email-verify', user, changeMail));
+        }
+        return Promise.resolve();
+      }
       const url = buildVerificationUrl(config.publicOrigin, token);
       const rendered = renderMail('en', 'verify-email', { displayName: user.name, url });
       sendWithoutWaiting(mail, logger, toMessage('verify-email', user, rendered));
@@ -136,6 +207,27 @@ export function createMailCallbacks(config: Config, mail: MailService, logger: L
       const url = buildResetUrl(config.publicOrigin, token);
       const rendered = renderMail('en', 'reset-password', { displayName: user.name, url });
       sendWithoutWaiting(mail, logger, toMessage('reset-password', user, rendered));
+      return Promise.resolve();
+    },
+    sendChangeEmailConfirmation: (
+      {
+        user,
+        token,
+      }: {
+        user: LibraryUser;
+        token: string;
+      },
+      request?: Request,
+    ): Promise<void> => {
+      if (!mayMailChangeEmail(user.email, request)) return Promise.resolve();
+      const url = buildChangeEmailUrl(config.publicOrigin, token, CHANGE_EMAIL_APPROVED_PATH);
+      const rendered = renderMail('en', 'change-email-approve', { displayName: user.name, url });
+      sendWithoutWaiting(mail, logger, toMessage('change-email-approve', user, rendered));
+      return Promise.resolve();
+    },
+    afterDelete: (user: LibraryUser): Promise<void> => {
+      const rendered = renderMail('en', 'account-deleted', { displayName: user.name });
+      sendWithoutWaiting(mail, logger, toMessage('account-deleted', user, rendered));
       return Promise.resolve();
     },
     onExistingUserSignUp: ({ user }: { user: LibraryUser }): Promise<void> => {
@@ -153,6 +245,8 @@ export function createMailCallbacks(config: Config, mail: MailService, logger: L
 export interface AuthLimitOptions {
   /** The per-IP library limiter; defaults to on. Only the test harness passes false. */
   rateLimitEnabled?: boolean;
+  /** The per-recipient limit of change-email mails; absent means no limit (test seam). */
+  emailSendLimiter?: EmailSendLimiter | undefined;
 }
 
 export function createAuthOptions(
@@ -163,7 +257,7 @@ export function createAuthOptions(
   passwordPolicy: PasswordPolicy,
   limits: AuthLimitOptions = {},
 ): BetterAuthOptions {
-  const callbacks = createMailCallbacks(config, mail, logger);
+  const callbacks = createMailCallbacks(config, mail, logger, limits.emailSendLimiter);
   return {
     baseURL: config.publicOrigin,
     basePath: AUTH_BASE_PATH,
@@ -187,7 +281,16 @@ export function createAuthOptions(
       max: DEFAULT_RATE_RULE.max,
       customRules: RATE_LIMIT_CUSTOM_RULES,
     },
-    user: { fields: { name: 'displayName' } },
+    user: {
+      fields: { name: 'displayName' },
+      // The approve mail goes to the current address; without this callback the library would skip it.
+      changeEmail: {
+        enabled: true,
+        sendChangeEmailConfirmation: callbacks.sendChangeEmailConfirmation,
+      },
+      // No `sendDeleteAccountVerification`: the library then deletes at once when the password is right.
+      deleteUser: { enabled: true, afterDelete: callbacks.afterDelete },
+    },
     emailAndPassword: {
       enabled: true,
       requireEmailVerification: true,

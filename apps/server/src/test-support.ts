@@ -409,7 +409,10 @@ export function createAuthHarness(options: AuthHarnessOptions = {}) {
   const emailSendLimiter = new EmailSendLimiter(options.now ? { now: options.now } : {});
   const signInThrottle = new SignInThrottle(options.now ? { now: options.now } : {});
   const realGateway = createAuthGateway(
-    createAuth(config, db, mail, logger, passwordPolicy, { rateLimitEnabled: limitsOn }),
+    createAuth(config, db, mail, logger, passwordPolicy, {
+      rateLimitEnabled: limitsOn,
+      emailSendLimiter: limitsOn ? emailSendLimiter : undefined,
+    }),
   );
   let libraryCallCount = 0;
   // Counts every call into the library, so a test can show that a refused request never reached it.
@@ -532,3 +535,168 @@ export function createAuthHarness(options: AuthHarnessOptions = {}) {
 }
 
 export type AuthHarness = ReturnType<typeof createAuthHarness>;
+
+// Account management (story 14).
+export const CHANGE_PASSWORD_PATH = '/api/auth/change-password';
+export const UPDATE_USER_PATH = '/api/auth/update-user';
+export const CHANGE_EMAIL_PATH = '/api/auth/change-email';
+export const DELETE_USER_PATH = '/api/auth/delete-user';
+export const ACCOUNT_ROUTES = [
+  CHANGE_PASSWORD_PATH,
+  UPDATE_USER_PATH,
+  CHANGE_EMAIL_PATH,
+  DELETE_USER_PATH,
+] as const;
+export const NEW_EMAIL = 'ada.new@example.com';
+export const CHANGE_EMAIL_CALLBACK = '/account?email=changed';
+export const APPROVED_CALLBACK = '/account?email=approved';
+export const ACCOUNT_INVALID_TOKEN = '/account?error=INVALID_TOKEN';
+export const SIGN_UP_INVALID_TOKEN = '/verify-email?error=INVALID_TOKEN';
+export const DAY_MS = 86_400_000;
+export const UNAUTHENTICATED_BODY = {
+  error: { code: 'unauthenticated', message: 'Authentication required.' },
+};
+
+/** A request that carries a session cookie (and any other `PostExtra` fields). */
+export const withCookie = (cookie: string, extra: PostExtra = {}): PostExtra => ({
+  ...extra,
+  headers: { ...extra.headers, Cookie: cookie },
+});
+
+export const changePasswordBody = (
+  currentPassword: string = TEST_PASSWORD,
+  newPassword: string = NEW_PASSWORD,
+): { currentPassword: string; newPassword: string; revokeOtherSessions: true } => ({
+  currentPassword,
+  newPassword,
+  revokeOtherSessions: true,
+});
+
+export const changeEmailBody = (
+  newEmail: string = NEW_EMAIL,
+): { newEmail: string; callbackURL: string } => ({ newEmail, callbackURL: CHANGE_EMAIL_CALLBACK });
+
+/** A valid body for each of the four account routes. */
+export const validAccountBody = (path: string): unknown => {
+  if (path === CHANGE_PASSWORD_PATH) return changePasswordBody();
+  if (path === UPDATE_USER_PATH) return { name: 'Grace' };
+  if (path === CHANGE_EMAIL_PATH) return changeEmailBody();
+  return { password: TEST_PASSWORD };
+};
+
+/** The stored password hash of an address, or undefined. */
+export const passwordHashOf = (
+  h: Pick<AuthHarness, 'queryAll'>,
+  email: string = TEST_EMAIL,
+): string | undefined =>
+  h.queryAll<{ password: string }>(
+    'SELECT i.password AS password FROM auth_identities i JOIN users u ON u.id = i.user_id WHERE u.email = ?',
+    email,
+  )[0]?.password;
+
+/** Row counts of one account in the three tables a deletion must empty. */
+export function rowCountsOf(
+  h: Pick<AuthHarness, 'queryAll'>,
+  email: string = TEST_EMAIL,
+): { users: number; sessions: number; identities: number } {
+  const count = (sql: string): number => h.queryAll<{ n: number }>(sql, email)[0]?.n ?? Number.NaN;
+  return {
+    users: count('SELECT COUNT(*) AS n FROM users WHERE email = ?'),
+    sessions: count(
+      'SELECT COUNT(*) AS n FROM auth_sessions s JOIN users u ON u.id = s.user_id WHERE u.email = ?',
+    ),
+    identities: count(
+      'SELECT COUNT(*) AS n FROM auth_identities i JOIN users u ON u.id = i.user_id WHERE u.email = ?',
+    ),
+  };
+}
+
+/** Signs in again and returns the cookie of the new (second) session. */
+export async function secondSessionOf(
+  h: AuthHarness,
+  email: string = TEST_EMAIL,
+  password: string = TEST_PASSWORD,
+): Promise<string> {
+  const response = await h.signIn(email, password);
+  if (response.status !== 200) throw new Error(`sign-in answered ${response.status}`);
+  return sessionCookiePair(response) ?? '';
+}
+
+/** A verified Ada, her session cookie and a second session of hers. */
+export async function adaWithTwoSessions(
+  h: AuthHarness,
+): Promise<{ cookie: string; cookieB: string }> {
+  const cookie = sessionCookiePair(await h.createVerifiedUser()) ?? '';
+  return { cookie, cookieB: await secondSessionOf(h) };
+}
+
+/** The newest change-email link of an address: the path and query a browser follows, and its token. */
+export function changeEmailLinkOf(
+  h: Pick<AuthHarness, 'mailsOf'>,
+  email: string,
+  kind: 'change-email-approve' | 'change-email-verify',
+): { url: string; path: string; token: string } {
+  const url = h.mailsOf(email, kind).at(-1)?.links[0];
+  if (!url) throw new Error(`no ${kind} mail`);
+  const parsed = new URL(url);
+  return {
+    url,
+    path: `${parsed.pathname}${parsed.search}`,
+    token: parsed.searchParams.get('token') ?? '',
+  };
+}
+
+/** A verified Ada (and her session cookie) in a harness that the given tracker watches for leaks. */
+export async function adaWithSession(
+  track: ReturnType<typeof trackHarnesses>,
+  options: AuthHarnessOptions = {},
+): Promise<{ h: AuthHarness; cookie: string }> {
+  const h = track(createAuthHarness(options));
+  const cookie = sessionCookiePair(await h.createVerifiedUser()) ?? '';
+  return { h, cookie };
+}
+
+/** Like `adaWithSession`, with a second session of Ada's. */
+export async function adaWithSessions(
+  track: ReturnType<typeof trackHarnesses>,
+  options: AuthHarnessOptions = {},
+): Promise<{ h: AuthHarness; cookie: string; cookieB: string }> {
+  const h = track(createAuthHarness(options));
+  const { cookie, cookieB } = await adaWithTwoSessions(h);
+  return { h, cookie, cookieB };
+}
+
+/** The `user` object of `GET /api/me` for a session cookie. */
+export async function meUserOf(h: { app: App }, cookie: string): Promise<Record<string, unknown>> {
+  const response = await meOf(h, cookie);
+  return ((await response.json()) as { user: Record<string, unknown> }).user;
+}
+
+/** Asks for an email change and returns the approve link and a reader of the later verify link. */
+export async function requestChangeEmail(
+  h: AuthHarness,
+  cookie: string,
+  newEmail: string = NEW_EMAIL,
+  fromEmail: string = TEST_EMAIL,
+): Promise<{ approve: ReturnType<typeof changeEmailLinkOf>; verifyPath: () => string }> {
+  const before = h.mailsOf(fromEmail, 'change-email-approve').length;
+  const response = await h.post(CHANGE_EMAIL_PATH, changeEmailBody(newEmail), withCookie(cookie));
+  expect(response.status).toBe(200);
+  await waitForMails(h, fromEmail, 'change-email-approve', before + 1);
+  const approve = changeEmailLinkOf(h, fromEmail, 'change-email-approve');
+  return {
+    approve,
+    verifyPath: () => changeEmailLinkOf(h, newEmail, 'change-email-verify').path,
+  };
+}
+
+/** Lets the pending mail sends settle so a test can assert that none was sent. */
+export async function settleMails(): Promise<void> {
+  for (let attempt = 0; attempt < 5; attempt += 1) await flush();
+}
+
+/** The parsed JSON log lines with a message. */
+export const logEntries = (h: Pick<AuthHarness, 'lines'>, msg: string): Record<string, unknown>[] =>
+  h.lines
+    .map((line) => JSON.parse(line) as Record<string, unknown>)
+    .filter((entry) => entry['msg'] === msg);

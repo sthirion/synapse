@@ -9,6 +9,9 @@ import { createOutboxStore } from '../mail/outbox-transport.js';
 import { createTestDatabase, createTestMail, headersWithoutVolatile } from '../test-support.js';
 import type { AuthGateway, SessionLookup } from './auth.js';
 import {
+  assertNewEmailDiffers,
+  callbackMatchesRequestType,
+  changeEmailRedirectFor,
   findAllowedRoute,
   lengthReasonOf,
   parseAuthBody,
@@ -18,6 +21,7 @@ import {
   resetRedirectFor,
   retryAfterSeconds,
   rewriteLibraryError,
+  verifyErrorLocation,
 } from './auth-routes.js';
 import { EMAIL_SEND_MAX, SIGN_IN_LOCK_MS, SIGN_IN_MAX_FAILURES, SignInThrottle } from './limits.js';
 
@@ -32,6 +36,10 @@ const VERIFY = '/api/auth/verify-email';
 const REQUEST_RESET = '/api/auth/request-password-reset';
 const RESET = '/api/auth/reset-password';
 const RESET_LINK = `${RESET}/tok3n?callbackURL=%2Freset-password`;
+const CHANGE_PASSWORD = '/api/auth/change-password';
+const UPDATE_USER = '/api/auth/update-user';
+const CHANGE_EMAIL = '/api/auth/change-email';
+const DELETE_USER = '/api/auth/delete-user';
 
 const validSignUp = {
   email: ' Ada@Example.COM ',
@@ -59,6 +67,10 @@ describe('findAllowedRoute', () => {
     ['GET', VERIFY],
     ['POST', REQUEST_RESET],
     ['POST', RESET],
+    ['POST', CHANGE_PASSWORD],
+    ['POST', UPDATE_USER],
+    ['POST', CHANGE_EMAIL],
+    ['POST', DELETE_USER],
   ])('allows %s %s', (method, path) => {
     expect(findAllowedRoute(method, path)).toEqual({ method, path });
   });
@@ -79,7 +91,8 @@ describe('findAllowedRoute', () => {
     ['POST', '/api/auth/forget-password'],
     ['GET', '/api/auth/Reset-Password/tok3n'],
     ['GET', `${RESET}x/tok3n`],
-    ['POST', '/api/auth/change-password'],
+    ['GET', CHANGE_PASSWORD],
+    ['POST', '/api/auth/Change-Password'],
   ])('does not allow %s %s', (method, path) => {
     expect(findAllowedRoute(method, path)).toBeUndefined();
   });
@@ -88,7 +101,10 @@ describe('findAllowedRoute', () => {
     ['GET', '/api/auth/get-session'],
     ['GET', '/api/auth/ok'],
     ['GET', '/api/auth/list-sessions'],
-    ['POST', '/api/auth/update-user'],
+    ['POST', `${UPDATE_USER}/`],
+    ['GET', `${DELETE_USER}/callback`],
+    ['POST', '/api/auth/set-password'],
+    ['POST', '/api/auth/revoke-sessions'],
     ['POST', '/api/auth/sign-in/social'],
     ['GET', SIGN_IN],
     ['POST', `${SIGN_OUT}/`],
@@ -433,7 +449,122 @@ describe('parseAuthBody', () => {
   );
 
   it('throws not found for a path without a schema', () => {
-    expect(() => parseAuthBody('/api/auth/update-user', JSON_TYPE, '{}')).toThrow('Not found.');
+    expect(() => parseAuthBody('/api/auth/set-password', JSON_TYPE, '{}')).toThrow('Not found.');
+  });
+});
+
+describe('parseAuthBody for the account routes', () => {
+  it.each([
+    ['too short', 'short', 'too_short'],
+    ['too long (129 code points)', 'a'.repeat(129), 'too_long'],
+  ])(
+    'maps a %s newPassword on change-password to password_rejected on newPassword',
+    (_, newPassword, reason) => {
+      const body = { currentPassword: 'x', newPassword, revokeOtherSessions: true };
+      let thrown: unknown;
+      try {
+        parseAuthBody(CHANGE_PASSWORD, JSON_TYPE, JSON.stringify(body));
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(PasswordRejectedError);
+      expect((thrown as PasswordRejectedError).details).toEqual([
+        { path: 'newPassword', message: reason },
+      ]);
+    },
+  );
+
+  it('trims the display name of update-user', () => {
+    expect(parseAuthBody(UPDATE_USER, JSON_TYPE, '{"name":"  Grace  "}')).toEqual({
+      name: 'Grace',
+    });
+  });
+
+  it('does not echo the name of an unknown field', () => {
+    const details = failureDetails(() =>
+      parseAuthBody(UPDATE_USER, JSON_TYPE, '{"name":"G","secretKey":1}'),
+    );
+    expect(JSON.stringify(details)).not.toContain('secretKey');
+  });
+
+  it('normalizes newEmail on change-email', () => {
+    expect(
+      parseAuthBody(CHANGE_EMAIL, JSON_TYPE, `{"newEmail":" A@B.io ","callbackURL":"${CHANGED}"}`),
+    ).toEqual({ newEmail: 'a@b.io', callbackURL: CHANGED });
+  });
+
+  it('rejects an empty password on delete-user', () => {
+    expect(() => parseAuthBody(DELETE_USER, JSON_TYPE, '{"password":""}')).toThrow(ValidationError);
+  });
+});
+
+describe('callbackMatchesRequestType', () => {
+  it.each([
+    ['/verify-email', undefined, true],
+    ['/verify-email', 'change-email-confirmation', false],
+    ['/verify-email', 'change-email-verification', false],
+    [APPROVED, 'change-email-confirmation', true],
+    [APPROVED, undefined, false],
+    [APPROVED, 'change-email-verification', false],
+    [CHANGED, 'change-email-verification', true],
+    [CHANGED, 'change-email-confirmation', false],
+    [CHANGED, undefined, false],
+    ['/account', undefined, false],
+  ])('pairs %s with %s as %s', (callback, requestType, expected) => {
+    expect(callbackMatchesRequestType(callback, requestType)).toBe(expected);
+  });
+});
+
+describe('verifyErrorLocation', () => {
+  it('uses the sign-up page for the sign-up callback', () => {
+    expect(verifyErrorLocation('/verify-email', 'INVALID_TOKEN')).toBe(
+      '/verify-email?error=INVALID_TOKEN',
+    );
+  });
+
+  it('uses the account page for a change-email callback', () => {
+    expect(verifyErrorLocation(APPROVED, 'INVALID_TOKEN')).toBe('/account?error=INVALID_TOKEN');
+  });
+});
+
+describe('assertNewEmailDiffers', () => {
+  it('throws a validation failure on newEmail for the same address in another case', () => {
+    expect(
+      failureDetails(() => assertNewEmailDiffers({ newEmail: ' ADA@x.io ' }, 'ada@X.io')),
+    ).toEqual([{ path: 'newEmail', message: 'Must differ from the current email.' }]);
+  });
+
+  it('accepts another address', () => {
+    expect(() => assertNewEmailDiffers({ newEmail: 'b@x.io' }, 'a@x.io')).not.toThrow();
+  });
+
+  it('ignores a body without a string newEmail', () => {
+    expect(() => assertNewEmailDiffers({}, 'a@x.io')).not.toThrow();
+  });
+});
+
+describe('changeEmailRedirectFor', () => {
+  const redirect = (location: string | null) => changeEmailRedirectFor(location, APPROVED, ORIGIN);
+
+  it.each([
+    [APPROVED, APPROVED],
+    [`${ORIGIN}${APPROVED}`, APPROVED],
+    [`${APPROVED}&error=TOKEN_EXPIRED`, '/account?error=TOKEN_EXPIRED'],
+    ['/account?error=INVALID_USER', '/account?error=INVALID_USER'],
+    ['/account?error=OTHER', '/account?error=INVALID_TOKEN'],
+    ['/account', '/account?error=INVALID_TOKEN'],
+    ['/account?email=changed', '/account?error=INVALID_TOKEN'],
+    ['/other?error=TOKEN_EXPIRED', '/account?error=INVALID_TOKEN'],
+    ['https://evil.example/account?email=approved', '/account?error=INVALID_TOKEN'],
+    [null, '/account?error=INVALID_TOKEN'],
+  ])('turns the library location %s into %s', (location, expected) => {
+    expect(redirect(location)).toBe(expected);
+  });
+
+  it('refuses a location that is not a URL', () => {
+    expect(changeEmailRedirectFor('http://', APPROVED, ORIGIN)).toBe(
+      '/account?error=INVALID_TOKEN',
+    );
   });
 });
 
@@ -441,11 +572,27 @@ describe('parseVerifyQuery', () => {
   const query = (text: string) => parseVerifyQuery(new URLSearchParams(text));
 
   it('returns the token for the fixed callback', () => {
-    expect(query('token=abc.def&callbackURL=%2Fverify-email')).toEqual({ token: 'abc.def' });
+    expect(query('token=abc.def&callbackURL=%2Fverify-email')).toEqual({
+      token: 'abc.def',
+      callback: '/verify-email',
+    });
   });
 
+  it.each(['/account?email=approved', '/account?email=changed'])(
+    'returns the change-email callback %s',
+    (callback) => {
+      expect(query(`token=t&callbackURL=${encodeURIComponent(callback)}`)).toEqual({
+        token: 't',
+        callback,
+      });
+    },
+  );
+
   it('ignores unrelated parameters', () => {
-    expect(query('token=t&callbackURL=%2Fverify-email&x=1')).toEqual({ token: 't' });
+    expect(query('token=t&callbackURL=%2Fverify-email&x=1')).toEqual({
+      token: 't',
+      callback: '/verify-email',
+    });
   });
 
   it('accepts a token of 2048 characters and rejects 2049', () => {
@@ -473,6 +620,45 @@ describe('rewriteLibraryError', () => {
     status,
     body: { error: { code, message: text } },
     mapped: true,
+  });
+
+  it.each([CHANGE_PASSWORD, DELETE_USER])(
+    'maps 400 INVALID_PASSWORD on %s to invalid_current_password',
+    (path) => {
+      expect(rewriteLibraryError(400, 'INVALID_PASSWORD', 'password', path)).toEqual(
+        message(400, 'invalid_current_password', 'Current password is incorrect.'),
+      );
+    },
+  );
+
+  it.each([SIGN_UP, SIGN_IN, RESET, undefined])(
+    'keeps 400 INVALID_PASSWORD on %s as validation_failed',
+    (path) => {
+      expect(rewriteLibraryError(400, 'INVALID_PASSWORD', 'password', path)).toMatchObject({
+        status: 400,
+        body: { error: { code: 'validation_failed' } },
+      });
+    },
+  );
+
+  it('does not map a 401 INVALID_PASSWORD to the current password answer', () => {
+    expect(rewriteLibraryError(401, 'INVALID_PASSWORD', 'password', DELETE_USER)).toMatchObject({
+      status: 500,
+      mapped: false,
+    });
+  });
+
+  it('maps 401 UNAUTHORIZED to unauthenticated', () => {
+    expect(rewriteLibraryError(401, 'UNAUTHORIZED', 'password', CHANGE_EMAIL)).toEqual(
+      message(401, 'unauthenticated', 'Authentication required.'),
+    );
+  });
+
+  it('does not match a 401 on its message, only on the code', () => {
+    expect(rewriteLibraryError(401, undefined, 'password', CHANGE_EMAIL)).toMatchObject({
+      status: 500,
+      mapped: false,
+    });
   });
 
   it.each([
@@ -646,7 +832,9 @@ describe('the /api/auth mount', () => {
     ['GET', '/api/auth/get-session'],
     ['GET', '/api/auth/ok'],
     ['GET', '/api/auth/list-sessions'],
-    ['POST', '/api/auth/update-user'],
+    ['POST', `${UPDATE_USER}/`],
+    ['GET', `${DELETE_USER}/callback`],
+    ['POST', '/api/auth/set-password'],
     ['POST', '/api/auth/sign-in/social'],
     ['GET', SIGN_IN],
     ['POST', `${SIGN_OUT}/`],
@@ -1534,6 +1722,372 @@ describe('GET /api/auth/verify-email', () => {
     expect(response.status).toBe(500);
     expect((await readError(response)).error.code).toBe('internal_error');
   });
+});
+
+function tokenWith(claims: Record<string, unknown>): string {
+  return `h.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.s`;
+}
+const APPROVE_TOKEN = tokenWith({ requestType: 'change-email-confirmation' });
+const VERIFY_TOKEN = tokenWith({ requestType: 'change-email-verification' });
+const SIGN_UP_TOKEN = tokenWith({ email: 'a@b.io' });
+const APPROVED = '/account?email=approved';
+const CHANGED = '/account?email=changed';
+
+function changeLink(token: string, callback: string): string {
+  return `${VERIFY}?token=${token}&callbackURL=${encodeURIComponent(callback)}`;
+}
+
+describe('GET /api/auth/verify-email with change-email links', () => {
+  it.each([
+    [APPROVE_TOKEN, APPROVED],
+    [VERIFY_TOKEN, CHANGED],
+  ])(
+    'forwards a token with its own callback and sends the browser to the callback',
+    async (token, callback) => {
+      const { app, handler } = harness();
+      const library = new Response(null, { status: 302, headers: { Location: callback } });
+      library.headers.append('Set-Cookie', 'synapse.session_token=abc; Path=/');
+      handler.mockResolvedValueOnce(library);
+
+      const response = await app.request(changeLink(token, callback));
+
+      expect(response.status).toBe(302);
+      expect(response.headers.get('location')).toBe(callback);
+      expect(response.headers.getSetCookie()).toEqual(['synapse.session_token=abc; Path=/']);
+      expect((handler.mock.calls[0]?.[0] as Request).url).toBe(
+        `${ORIGIN}${changeLink(token, callback)}`,
+      );
+    },
+  );
+
+  it.each([
+    [
+      'an approve token with the verify callback',
+      APPROVE_TOKEN,
+      CHANGED,
+      '/account?error=INVALID_TOKEN',
+    ],
+    [
+      'a verify token with the approve callback',
+      VERIFY_TOKEN,
+      APPROVED,
+      '/account?error=INVALID_TOKEN',
+    ],
+    [
+      'a sign-up token with the approve callback',
+      SIGN_UP_TOKEN,
+      APPROVED,
+      '/account?error=INVALID_TOKEN',
+    ],
+    [
+      'a sign-up token with the verify callback',
+      SIGN_UP_TOKEN,
+      CHANGED,
+      '/account?error=INVALID_TOKEN',
+    ],
+    [
+      'an unreadable token with the verify callback',
+      'abc',
+      CHANGED,
+      '/account?error=INVALID_TOKEN',
+    ],
+    [
+      'an approve token with the sign-up callback',
+      APPROVE_TOKEN,
+      '/verify-email',
+      '/verify-email?error=INVALID_TOKEN',
+    ],
+    [
+      'a verify token with the sign-up callback',
+      VERIFY_TOKEN,
+      '/verify-email',
+      '/verify-email?error=INVALID_TOKEN',
+    ],
+  ])('refuses %s without calling the library', async (_, token, callback, location) => {
+    const { app, handler } = harness();
+
+    const response = await app.request(changeLink(token, callback));
+
+    expect(response.status).toBe(302);
+    expect(response.headers.get('location')).toBe(location);
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it.each(['TOKEN_EXPIRED', 'INVALID_TOKEN', 'USER_NOT_FOUND', 'INVALID_USER'])(
+    'turns the library error %s into /account?error=%s',
+    async (code) => {
+      const { app, handler } = harness();
+      handler.mockResolvedValueOnce(
+        new Response(null, { status: 302, headers: { Location: `${APPROVED}&error=${code}` } }),
+      );
+
+      const response = await app.request(changeLink(APPROVE_TOKEN, APPROVED));
+
+      expect(response.headers.get('location')).toBe(`/account?error=${code}`);
+    },
+  );
+
+  it('redirects to the account error page when the library throws, without a JSON error', async () => {
+    const { app, handler } = harness();
+    handler.mockRejectedValueOnce(new Error('UNIQUE constraint failed: users.email'));
+
+    const response = await app.request(changeLink(VERIFY_TOKEN, CHANGED));
+
+    expect(response.status).toBe(302);
+    expect(response.headers.get('location')).toBe('/account?error=INVALID_TOKEN');
+    expect(response.headers.getSetCookie()).toEqual([]);
+  });
+
+  it('logs one auth_library_error and redirects when the library answers with a 500', async () => {
+    const { app, handler, lines } = harness();
+    handler.mockResolvedValueOnce(
+      new Response(JSON.stringify({ code: 'FAILED_TO_UPDATE_USER' }), { status: 500 }),
+    );
+
+    const response = await app.request(changeLink(VERIFY_TOKEN, CHANGED));
+
+    expect(response.status).toBe(302);
+    expect(response.headers.get('location')).toBe('/account?error=INVALID_TOKEN');
+    expect(lines.filter((line) => line['msg'] === 'auth_library_error')).toEqual([
+      {
+        time: expect.any(String) as unknown,
+        level: 'error',
+        msg: 'auth_library_error',
+        requestId: expect.any(String) as unknown,
+        status: 500,
+        libraryCode: 'FAILED_TO_UPDATE_USER',
+      },
+    ]);
+  });
+
+  it('does not log a second time when the library threw', async () => {
+    const { app, handler, lines } = harness();
+    handler.mockRejectedValueOnce(new Error('boom'));
+
+    await app.request(changeLink(VERIFY_TOKEN, CHANGED));
+
+    expect(lines.filter((line) => line['msg'] === 'auth_library_error')).toHaveLength(1);
+  });
+
+  it('does not log when the library redirects', async () => {
+    const { app, handler, lines } = harness();
+    handler.mockResolvedValueOnce(
+      new Response(null, { status: 302, headers: { Location: CHANGED } }),
+    );
+
+    await app.request(changeLink(VERIFY_TOKEN, CHANGED));
+
+    expect(lines.filter((line) => line['msg'] === 'auth_library_error')).toEqual([]);
+  });
+
+  it('forwards the request id to the library on a link', async () => {
+    const { app, handler } = harness();
+    handler.mockResolvedValueOnce(
+      new Response(null, { status: 302, headers: { Location: CHANGED } }),
+    );
+
+    const response = await app.request(changeLink(VERIFY_TOKEN, CHANGED), {
+      headers: { 'X-Request-Id': 'req-123' },
+    });
+
+    expect((handler.mock.calls[0]?.[0] as Request).headers.get('X-Request-Id')).toBe('req-123');
+    expect(response.headers.get('X-Request-Id')).toBe('req-123');
+  });
+
+  it.each([
+    ['a repeated callbackURL', 'callbackURL=%2Fverify-email&callbackURL=%2Fverify-email'],
+    ['no callbackURL', ''],
+  ])(
+    'sends a change-email token with %s to /account?error=INVALID_TOKEN without calling the library',
+    async (_, callbacks) => {
+      for (const token of [APPROVE_TOKEN, VERIFY_TOKEN]) {
+        const { app, handler } = harness();
+
+        const response = await app.request(`${VERIFY}?token=${token}&${callbacks}`);
+
+        expect(response.status).toBe(302);
+        expect(response.headers.get('location')).toBe('/account?error=INVALID_TOKEN');
+        expect(handler).not.toHaveBeenCalled();
+      }
+    },
+  );
+
+  it.each([
+    ['a repeated callbackURL', 'callbackURL=%2Fverify-email&callbackURL=%2Fverify-email'],
+    ['no callbackURL', ''],
+  ])(
+    'keeps sending a sign-up, unreadable or claimless token with %s to /verify-email?error=INVALID_TOKEN',
+    async (_, callbacks) => {
+      for (const token of [SIGN_UP_TOKEN, 'abc']) {
+        const { app, handler } = harness();
+
+        const response = await app.request(`${VERIFY}?token=${token}&${callbacks}`);
+
+        expect(response.headers.get('location')).toBe('/verify-email?error=INVALID_TOKEN');
+        expect(handler).not.toHaveBeenCalled();
+      }
+    },
+  );
+
+  it.each([
+    ['no token', `${VERIFY}?callbackURL=${encodeURIComponent(APPROVED)}`],
+    ['a repeated token', `${VERIFY}?token=a&token=b&callbackURL=${encodeURIComponent(APPROVED)}`],
+    [
+      'a long token',
+      `${VERIFY}?token=${'a'.repeat(2049)}&callbackURL=${encodeURIComponent(CHANGED)}`,
+    ],
+  ])('sends %s to the account error page without calling the library', async (_, path) => {
+    const { app, handler } = harness();
+
+    const response = await app.request(path);
+
+    expect(response.headers.get('location')).toBe('/account?error=INVALID_TOKEN');
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it('keeps no Location of the library when it is a foreign one', async () => {
+    const { app, handler } = harness();
+    handler.mockResolvedValueOnce(
+      new Response(null, { status: 302, headers: { Location: 'https://evil.example/account' } }),
+    );
+
+    const response = await app.request(changeLink(APPROVE_TOKEN, APPROVED));
+
+    expect(response.headers.get('location')).toBe('/account?error=INVALID_TOKEN');
+  });
+});
+
+describe('the account routes', () => {
+  const signedIn: SessionLookup = {
+    user: { id: 'u1', email: 'ada@example.com', displayName: 'Ada', emailVerified: true },
+    session: { id: 's1', userId: 'u1', expiresAt: new Date('2027-01-19T10:00:00.000Z') },
+    headers: new Headers(),
+  };
+  const validBodies: [string, unknown][] = [
+    [
+      CHANGE_PASSWORD,
+      { currentPassword: 'old one', newPassword: PASSWORD, revokeOtherSessions: true },
+    ],
+    [UPDATE_USER, { name: 'Grace' }],
+    [CHANGE_EMAIL, { newEmail: 'new@example.com', callbackURL: CHANGED }],
+    [DELETE_USER, { password: 'old one' }],
+  ];
+
+  it.each(validBodies)(
+    'answers %s with unauthenticated and no library call without a session',
+    async (path, body) => {
+      const { app, handler } = harness();
+
+      const response = await post(app, path, JSON.stringify(body));
+
+      expect(response.status).toBe(401);
+      expect(await readError(response)).toEqual({
+        error: { code: 'unauthenticated', message: 'Authentication required.' },
+      });
+      expect(handler).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(validBodies)(
+    'answers %s without a session before it validates the body',
+    async (path) => {
+      const { app } = harness();
+
+      const response = await post(app, path, 'not json');
+
+      expect(response.status).toBe(401);
+    },
+  );
+
+  it.each(validBodies)('forwards %s with a session and answers {}', async (path, body) => {
+    const { app, handler, getSession } = harness();
+    getSession.mockResolvedValue(signedIn);
+
+    const response = await post(app, path, JSON.stringify(body));
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({});
+    expect(await (handler.mock.calls[0]?.[0] as Request).json()).toEqual(body);
+  });
+
+  it.each([['ada@example.com'], [' ADA@Example.com ']])(
+    'refuses change-email to the current address %s on newEmail without calling the library',
+    async (newEmail) => {
+      const { app, handler, getSession } = harness();
+      getSession.mockResolvedValue(signedIn);
+
+      const response = await post(
+        app,
+        CHANGE_EMAIL,
+        JSON.stringify({ newEmail, callbackURL: CHANGED }),
+      );
+
+      expect(response.status).toBe(400);
+      const error = await readError(response);
+      expect(error.error.code).toBe('validation_failed');
+      expect(error.error.details?.[0]?.path).toBe('newEmail');
+      expect(handler).not.toHaveBeenCalled();
+    },
+  );
+
+  it('answers a short newPassword on change-password as password_rejected too_short', async () => {
+    const { app, handler, getSession } = harness();
+    getSession.mockResolvedValue(signedIn);
+
+    const response = await post(
+      app,
+      CHANGE_PASSWORD,
+      JSON.stringify({ currentPassword: 'old', newPassword: 'short', revokeOtherSessions: true }),
+    );
+
+    expect(response.status).toBe(400);
+    expect(passwordRejectedError.parse(await response.json()).error.details).toEqual([
+      { path: 'newPassword', message: 'too_short' },
+    ]);
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [UPDATE_USER, { name: 'Grace', email: 'x@example.com' }],
+    [UPDATE_USER, {}],
+    [DELETE_USER, { password: 'x', userId: 'u2' }],
+    [CHANGE_PASSWORD, { currentPassword: 'x', newPassword: PASSWORD, revokeOtherSessions: false }],
+    [CHANGE_EMAIL, { newEmail: 'new@example.com', callbackURL: '/other' }],
+  ])('refuses the body of %s that the strict schema does not allow', async (path, body) => {
+    const { app, handler, getSession } = harness();
+    getSession.mockResolvedValue(signedIn);
+
+    const response = await post(app, path, JSON.stringify(body));
+
+    const json: unknown = await response.json();
+    expect(response.status).toBe(400);
+    expect(ApiError.parse(json).error.code).toBe('validation_failed');
+    expect(JSON.stringify(json)).not.toContain('userId');
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it.each([CHANGE_PASSWORD, DELETE_USER])(
+    'answers a library INVALID_PASSWORD on %s as invalid_current_password',
+    async (path) => {
+      const { app, handler, getSession, lines } = harness();
+      getSession.mockResolvedValue(signedIn);
+      handler.mockResolvedValueOnce(
+        new Response(JSON.stringify({ code: 'INVALID_PASSWORD' }), { status: 400 }),
+      );
+      const body =
+        path === DELETE_USER
+          ? { password: 'x' }
+          : { currentPassword: 'x', newPassword: PASSWORD, revokeOtherSessions: true };
+
+      const response = await post(app, path, JSON.stringify(body));
+
+      expect(response.status).toBe(400);
+      expect(await readError(response)).toEqual({
+        error: { code: 'invalid_current_password', message: 'Current password is incorrect.' },
+      });
+      expect(lines.filter((line) => line['msg'] === 'auth_library_error')).toEqual([]);
+    },
+  );
 });
 
 describe('GET /api/me', () => {
