@@ -52,7 +52,42 @@ export const SIGN_IN: ShellPage = {
   name: 'sign-in',
   path: '/signin',
   // No header "Sign in" link here: the form is the only sign-in control.
-  tabStops: [...COMMON_STOPS, 'Email', 'Password', 'Show password', 'Sign in', 'Create an account'],
+  tabStops: [
+    ...COMMON_STOPS,
+    'Email',
+    'Password',
+    'Show password',
+    'Forgot password?',
+    'Sign in',
+    'Create an account',
+  ],
+};
+export const FORGOT_PASSWORD: ShellPage = {
+  name: 'forgot-password',
+  path: '/forgot-password',
+  tabStops: [...SIGNED_OUT_HEADER_STOPS, 'Email', 'Send reset link', 'Back to sign in'],
+};
+/** A made-up token of letters only; no spec submits it. */
+export const FAKE_RESET_TOKEN = 'abcdefghijklmnopqrstuvwxyzabcdefghijklmnop';
+const RESET_INVALID_STOPS = [
+  ...SIGNED_OUT_HEADER_STOPS,
+  'Request a new link',
+  'Go to sign in',
+] as const;
+export const RESET_PASSWORD: ShellPage = {
+  name: 'reset-password form',
+  path: `/reset-password?token=${FAKE_RESET_TOKEN}`,
+  tabStops: [...SIGNED_OUT_HEADER_STOPS, 'New password', 'Show password', 'Set new password'],
+};
+export const RESET_INVALID: ShellPage = {
+  name: 'reset link invalid',
+  path: '/reset-password?error=INVALID_TOKEN',
+  tabStops: RESET_INVALID_STOPS,
+};
+export const RESET_NO_TOKEN: ShellPage = {
+  name: 'reset link missing',
+  path: '/reset-password',
+  tabStops: RESET_INVALID_STOPS,
 };
 export const SIGN_UP: ShellPage = {
   name: 'sign-up',
@@ -98,6 +133,10 @@ export const SHELL_PAGES: readonly ShellPage[] = [
   CHECK_EMAIL,
   VERIFY_EXPIRED,
   VERIFY_INVALID,
+  FORGOT_PASSWORD,
+  RESET_PASSWORD,
+  RESET_INVALID,
+  RESET_NO_TOKEN,
   NOT_FOUND,
 ];
 

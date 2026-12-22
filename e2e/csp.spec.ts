@@ -5,9 +5,13 @@ import { expect, test, type Page } from '@playwright/test';
 import { isExpectedSessionProbe } from './support/console';
 import {
   CHECK_EMAIL,
+  FORGOT_PASSWORD,
   JOIN,
   LANDING,
   NOT_FOUND,
+  RESET_INVALID,
+  RESET_NO_TOKEN,
+  RESET_PASSWORD,
   SIGN_IN,
   SIGN_UP,
   triggerJoinError,
@@ -81,6 +85,10 @@ test.describe('Built app under the server Content Security Policy @TEST', () => 
       name: 'invalid verification page',
       run: async (page: Page) => page.goto(VERIFY_INVALID.path),
     },
+    { name: 'forgot-password page', run: async (page: Page) => page.goto(FORGOT_PASSWORD.path) },
+    { name: 'reset-password form', run: async (page: Page) => page.goto(RESET_PASSWORD.path) },
+    { name: 'invalid reset link page', run: async (page: Page) => page.goto(RESET_INVALID.path) },
+    { name: 'missing reset token page', run: async (page: Page) => page.goto(RESET_NO_TOKEN.path) },
     { name: 'not-found page', run: async (page: Page) => page.goto(NOT_FOUND.path) },
   ];
 

@@ -5,6 +5,7 @@ import {
   emailSchema,
   existingPasswordSchema,
   passwordSchema,
+  resetPasswordRequest,
 } from '@synapse/shared';
 import type { ParseKeys } from 'i18next';
 
@@ -17,6 +18,11 @@ export type MessageKey = ParseKeys;
 export type FieldResult =
   | { readonly ok: true; readonly value: string }
   | { readonly ok: false; readonly message: MessageKey };
+
+/** A reset token from the link: 1 to 256 characters. Anything else cannot be a token the server issued. */
+export function isUsableResetToken(value: string | null): value is string {
+  return resetPasswordRequest.shape.token.safeParse(value).success;
+}
 
 /** Code points after NFKC normalization, the unit the server counts password length in. */
 export function passwordLength(value: string): number {

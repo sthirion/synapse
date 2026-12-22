@@ -1,11 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import {
+  isUsableResetToken,
   passwordLength,
   validateDisplayName,
   validateEmail,
   validateExistingPassword,
   validateNewPassword,
 } from './validation';
+
+describe('isUsableResetToken', () => {
+  it.each([
+    ['one character', 'a', true],
+    ['256 characters', 'a'.repeat(256), true],
+    ['257 characters', 'a'.repeat(257), false],
+    ['an empty string', '', false],
+    ['no value', null, false],
+  ])('for %s returns %s', (_label, value, expected) => {
+    expect(isUsableResetToken(value)).toBe(expected);
+  });
+});
 
 describe('passwordLength', () => {
   it.each([

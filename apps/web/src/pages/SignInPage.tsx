@@ -1,8 +1,8 @@
 import type { SignInRequest } from '@synapse/shared';
 import { useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useState, type SubmitEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useNavigate, useSearchParams } from 'react-router';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { FormAlert } from '../components/FormAlert';
 import { PasswordField } from '../components/PasswordField';
 import { RedirectIfSignedIn } from '../components/RedirectIfSignedIn';
@@ -21,7 +21,7 @@ type SignInField = 'email' | 'password';
 
 const FIELD_ORDER: readonly SignInField[] = ['email', 'password'];
 
-function SignInForm() {
+function SignInForm({ onSubmitStart }: { readonly onSubmitStart: () => void }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -79,8 +79,14 @@ function SignInForm() {
   });
   const { fields } = form.errors;
 
+  // The reset message goes on every submit, including one that fails validation.
+  function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
+    onSubmitStart();
+    form.handleSubmit(event);
+  }
+
   return (
-    <form noValidate onSubmit={form.handleSubmit} className="form">
+    <form noValidate onSubmit={handleSubmit} className="form">
       <TextField
         label={t('signIn.emailLabel')}
         name="email"
@@ -102,6 +108,7 @@ function SignInForm() {
         errorKey={form.failedSubmits}
         inputRef={form.fieldRef('password')}
       />
+      <Link to="/forgot-password">{t('signIn.forgotPassword')}</Link>
       <FormAlert
         message={form.errors.form ? t(form.errors.form) : undefined}
         alertKey={form.failedSubmits}
@@ -119,13 +126,27 @@ function SignInForm() {
   );
 }
 
+/** True only for the state the reset page passes; any other state value shows no message. */
+function isPasswordReset(state: unknown): boolean {
+  return typeof state === 'object' && state !== null && 'passwordReset' in state
+    ? state.passwordReset === true
+    : false;
+}
+
 export function SignInPage() {
   const { t } = useTranslation();
+  const { state } = useLocation();
+  const [passwordReset, setPasswordReset] = useState(() => isPasswordReset(state));
   useDocumentTitle(t('signIn.title'));
   return (
     <RedirectIfSignedIn>
       <h1>{t('signIn.heading')}</h1>
-      <SignInForm />
+      {passwordReset ? (
+        <p role="status" className="form__status">
+          {t('signIn.passwordReset')}
+        </p>
+      ) : null}
+      <SignInForm onSubmitStart={() => setPasswordReset(false)} />
     </RedirectIfSignedIn>
   );
 }

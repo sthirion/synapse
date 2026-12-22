@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { JOIN_CODE_ERROR, LANDING } from './support/pages';
+import { JOIN_CODE_ERROR, LANDING, openShellPage, RESET_PASSWORD } from './support/pages';
 
 test.describe('Web app shell journeys @TEST', () => {
   test('visitor reaches the join page and the sign-in page from the landing page', async ({
@@ -138,6 +138,22 @@ test.describe('Web app shell journeys @TEST', () => {
     // Then
     await expect(page).toHaveURL(/\/$/);
     await expect(page.getByRole('link', { name: 'Join a session' })).toBeVisible();
+  });
+
+  test('reset link token is removed from the address bar once the form has loaded', async ({
+    page,
+  }) => {
+    // Given
+    const shellPage = RESET_PASSWORD;
+
+    // When
+    await openShellPage(page, shellPage);
+
+    // Then
+    await expect(page.getByLabel('New password', { exact: true })).toBeVisible();
+    await expect(page).toHaveURL(
+      (url) => url.pathname + url.search + url.hash === '/reset-password',
+    );
   });
 
   test('skip link is hidden until focused and moves focus to the main landmark', async ({

@@ -1,6 +1,7 @@
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, type Mock } from 'vitest';
+import { QUERY_KEYS } from '../constants/queryKeys';
 import {
   apiErrorResponse,
   bodiesSentTo,
@@ -37,7 +38,7 @@ function installSignIn(signInHandler: Handler, extra: Record<string, Handler> = 
   });
 }
 
-async function openSignIn(path = '/signin') {
+async function openSignIn(path: string | { pathname: string; state?: unknown } = '/signin') {
   const user = userEvent.setup();
   const rendered = renderApp(path);
   await screen.findByLabelText('Email');
@@ -142,6 +143,100 @@ describe('SignInPage form', () => {
     await fillAndSubmit(user, VALID_EMAIL, 'a');
 
     await waitFor(() => expect(requestsTo(fetchMock, SIGN_IN)).toBe(1));
+  });
+});
+
+describe('SignInPage forgot password link', () => {
+  it('links to /forgot-password between the password toggle and the sign-in button', async () => {
+    await openSignIn();
+
+    const link = screen.getByRole('link', { name: 'Forgot password?' });
+    const toggle = screen.getByRole('button', { name: 'Show password' });
+    const submit = screen.getByRole('button', { name: 'Sign in' });
+    expect(link).toHaveAttribute('href', '/forgot-password');
+    expect(toggle.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(link.compareDocumentPosition(submit) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('opens /forgot-password without carrying the typed email', async () => {
+    const { user, router } = await openSignIn();
+    await user.type(screen.getByLabelText('Email'), 'ada@example.com');
+
+    await user.click(screen.getByRole('link', { name: 'Forgot password?' }));
+
+    expect(router.state.location.pathname).toBe('/forgot-password');
+    expect(router.state.location.search).toBe('');
+    expect(router.state.location.state).toBeNull();
+    expect(await screen.findByLabelText('Email')).toHaveValue('');
+  });
+
+  it('is not shown to a signed-in presenter, who is redirected', async () => {
+    installFetch({ 'GET /api/me': () => jsonResponse(200, meResponseBody()) });
+    const { router } = renderApp('/signin');
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/'));
+    expect(screen.queryByRole('link', { name: 'Forgot password?' })).not.toBeInTheDocument();
+  });
+});
+
+describe('SignInPage password reset message', () => {
+  const MESSAGE = 'Your password has been changed. Sign in with your new password.';
+
+  it('shows the message after the heading and before the form for the reset state', async () => {
+    await openSignIn({ pathname: '/signin', state: { passwordReset: true } });
+
+    const status = screen.getByRole('status');
+    expect(status).toHaveTextContent(MESSAGE);
+    const heading = screen.getByRole('heading', { level: 1 });
+    const form = screen.getByLabelText('Email').closest('form');
+    expect(heading.compareDocumentPosition(status) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(
+      status.compareDocumentPosition(form as Node) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it.each([
+    ['no state', undefined],
+    ['another value', { passwordReset: 'yes' }],
+    ['another key', { other: true }],
+    ['false', { passwordReset: false }],
+  ])('shows no message for %s', async (_label, state) => {
+    await openSignIn({ pathname: '/signin', state });
+
+    expect(screen.queryByText(MESSAGE)).not.toBeInTheDocument();
+  });
+
+  it('removes the message when the form is submitted', async () => {
+    installSignIn(() => apiErrorResponse(401, 'invalid_credentials'));
+    const { user } = await openSignIn({ pathname: '/signin', state: { passwordReset: true } });
+
+    await fillAndSubmit(user, VALID_EMAIL, VALID_PASSWORD);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Email or password is incorrect.');
+    expect(screen.queryByText(MESSAGE)).not.toBeInTheDocument();
+  });
+
+  it('removes the message on a submit that fails validation, shows the field errors and sends nothing', async () => {
+    const { user } = await openSignIn({ pathname: '/signin', state: { passwordReset: true } });
+
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+
+    expect(screen.queryByText(MESSAGE)).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Email')).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByLabelText('Password')).toHaveAttribute('aria-invalid', 'true');
+    expect(requestsTo(fetchMock, SIGN_IN)).toBe(0);
+  });
+
+  it('shows the form, not a redirect, when the cached session was set to signed out', async () => {
+    installFetch({ 'GET /api/me': () => new Promise<Response>(() => undefined) });
+    const { queryClient, router } = renderApp({
+      pathname: '/signin',
+      state: { passwordReset: true },
+    });
+    queryClient.setQueryData(QUERY_KEYS.me, null);
+
+    expect(await screen.findByLabelText('Password')).toBeVisible();
+    expect(router.state.location.pathname).toBe('/signin');
   });
 });
 
