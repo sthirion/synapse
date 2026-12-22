@@ -22,8 +22,17 @@ import type { OutboxStore } from './mail/outbox-transport.js';
 import type { MailService } from './mail/types.js';
 import { registerDevOutbox } from './routes/dev-outbox.js';
 import { CreateWorkspaceLimiter } from './workspaces/limits.js';
-import { createWorkspaceRepository } from './workspaces/workspace-repository.js';
+import {
+  createWorkspaceRepository,
+  type WorkspaceRepository,
+} from './workspaces/workspace-repository.js';
 import { registerWorkspaceRoutes } from './workspaces/workspace-routes.js';
+import {
+  WORKSPACE_PATH,
+  createWorkspaceRouter,
+  registerWorkspaceSubRoutes,
+  type WorkspaceRouter,
+} from './workspaces/workspace-sub-routes.js';
 import { WorkspaceService } from './workspaces/workspace-service.js';
 import { checkStaticDir, createStaticHandler } from './static.js';
 
@@ -60,6 +69,13 @@ export interface CreateAppOptions {
   createWorkspaceLimiter?: CreateWorkspaceLimiter | false;
   /** Replaces the sign-up hook step that creates the personal workspace (test seam). */
   onUserCreated?: (userId: string) => void;
+  /**
+   * Adds routes to the `/api/workspaces/:workspaceId` sub-router (declare each with
+   * `requireWorkspace(action)`); the hook for later features and tests.
+   */
+  registerWorkspaceRoutes?: (router: WorkspaceRouter) => void;
+  /** Replaces the workspace repository (test seam, for example one that fails mid-transfer). */
+  workspaceRepository?: WorkspaceRepository;
 }
 
 export function createApp({
@@ -75,6 +91,8 @@ export function createApp({
   signInThrottle = new SignInThrottle(),
   createWorkspaceLimiter = new CreateWorkspaceLimiter(),
   onUserCreated,
+  registerWorkspaceRoutes: registerWorkspaceRouterRoutes,
+  workspaceRepository: workspaceRepositoryOverride,
 }: CreateAppOptions): App {
   const usesOutbox = config.mail.transport === 'outbox' && config.nodeEnv !== 'production';
   if (usesOutbox && !outbox) {
@@ -118,7 +136,8 @@ export function createApp({
 
   if (usesOutbox && outbox) registerDevOutbox(app, outbox);
 
-  const workspaceService = new WorkspaceService(createWorkspaceRepository(db));
+  const workspaceRepository = workspaceRepositoryOverride ?? createWorkspaceRepository(db);
+  const workspaceService = new WorkspaceService(workspaceRepository);
   const gateway =
     auth ??
     createAuthGateway(
@@ -149,6 +168,13 @@ export function createApp({
     logger,
     createLimiter: createWorkspaceLimiter === false ? undefined : createWorkspaceLimiter,
   });
+
+  // Later features add their `:workspaceId` routes through the hook; Hono copies a sub-router's
+  // routes when it is mounted, so the hook must run first.
+  const workspaceRouter = createWorkspaceRouter({ auth: gateway, repository: workspaceRepository });
+  registerWorkspaceSubRoutes(workspaceRouter, { service: workspaceService, logger });
+  registerWorkspaceRouterRoutes?.(workspaceRouter);
+  app.route(WORKSPACE_PATH, workspaceRouter);
 
   registerRoutes?.(app);
 

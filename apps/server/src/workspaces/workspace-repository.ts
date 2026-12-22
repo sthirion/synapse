@@ -24,6 +24,23 @@ export interface WorkspaceListRow {
   createdAt: Date;
 }
 
+/** The workspace and the caller's role in it: all the guard reads. */
+export interface MembershipRow {
+  id: string;
+  name: string;
+  kind: WorkspaceKind;
+  ownerUserId: string;
+  role: WorkspaceRole;
+}
+
+export interface MemberRow {
+  userId: string;
+  displayName: string;
+  email: string;
+  role: WorkspaceRole;
+  joinedAt: Date;
+}
+
 export interface NewWorkspace {
   id: string;
   name: string;
@@ -41,9 +58,35 @@ export interface WorkspaceRepository {
   findForMember(userId: string, workspaceId: string): WorkspaceListRow | undefined;
   /** Ids of the users that have no personal workspace. */
   findUserIdsWithoutPersonalWorkspace(): string[];
+  /** The workspace and the user's role in one primary-key lookup; the id is used as given. */
+  findMembership(workspaceId: string, userId: string): MembershipRow | undefined;
+  findMember(workspaceId: string, userId: string): MemberRow | undefined;
+  /** Unordered; the service sorts. */
+  listMembers(workspaceId: string): MemberRow[];
+  rename(workspaceId: string, name: string, at: Date): void;
+  /** Memberships and invitations go with it (foreign key cascade). */
+  deleteWorkspace(workspaceId: string): void;
+  deleteMembership(workspaceId: string, userId: string): void;
+  setMemberRole(workspaceId: string, userId: string, role: WorkspaceRole, at: Date): void;
+  setOwnerUserId(workspaceId: string, userId: string, at: Date): void;
+  /** Runs `work` on a repository bound to one synchronous transaction: all of it or none. */
+  transaction<Result>(work: (tx: WorkspaceRepository) => Result): Result;
 }
 
-export function createWorkspaceRepository(db: Database): WorkspaceRepository {
+function build(db: Database): WorkspaceRepository {
+  const memberQuery = (condition: SQL | undefined) =>
+    db
+      .select({
+        userId: users.id,
+        displayName: users.displayName,
+        email: users.email,
+        role: memberships.role,
+        joinedAt: memberships.createdAt,
+      })
+      .from(memberships)
+      .innerJoin(users, eq(users.id, memberships.userId))
+      .where(condition);
+
   const listQuery = (condition: SQL | undefined) =>
     db
       .select({
@@ -118,5 +161,68 @@ export function createWorkspaceRepository(db: Database): WorkspaceRepository {
         .all()
         .map((row) => row.id);
     },
+
+    findMembership(workspaceId, userId) {
+      return db
+        .select({
+          id: workspaces.id,
+          name: workspaces.name,
+          kind: workspaces.kind,
+          ownerUserId: workspaces.ownerUserId,
+          role: memberships.role,
+        })
+        .from(memberships)
+        .innerJoin(workspaces, eq(workspaces.id, memberships.workspaceId))
+        .where(and(eq(memberships.workspaceId, workspaceId), eq(memberships.userId, userId)))
+        .get();
+    },
+
+    findMember(workspaceId, userId) {
+      return memberQuery(and(eq(memberships.workspaceId, workspaceId), eq(users.id, userId))).get();
+    },
+
+    listMembers(workspaceId) {
+      return memberQuery(eq(memberships.workspaceId, workspaceId)).all();
+    },
+
+    rename(workspaceId, name, at) {
+      db.update(workspaces)
+        .set({ name, updatedAt: at })
+        .where(eq(workspaces.id, workspaceId))
+        .run();
+    },
+
+    deleteWorkspace(workspaceId) {
+      db.delete(workspaces).where(eq(workspaces.id, workspaceId)).run();
+    },
+
+    deleteMembership(workspaceId, userId) {
+      db.delete(memberships)
+        .where(and(eq(memberships.workspaceId, workspaceId), eq(memberships.userId, userId)))
+        .run();
+    },
+
+    setMemberRole(workspaceId, userId, role, at) {
+      db.update(memberships)
+        .set({ role, updatedAt: at })
+        .where(and(eq(memberships.workspaceId, workspaceId), eq(memberships.userId, userId)))
+        .run();
+    },
+
+    setOwnerUserId(workspaceId, userId, at) {
+      db.update(workspaces)
+        .set({ ownerUserId: userId, updatedAt: at })
+        .where(eq(workspaces.id, workspaceId))
+        .run();
+    },
+
+    transaction(work) {
+      // better-sqlite3 transactions are synchronous: no await inside.
+      return db.transaction((tx) => work(build(tx)));
+    },
   };
+}
+
+export function createWorkspaceRepository(db: Database): WorkspaceRepository {
+  return build(db);
 }

@@ -2,7 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { bodyLimit } from 'hono/body-limit';
 import { secureHeaders } from 'hono/secure-headers';
 import type { MiddlewareHandler } from 'hono';
+import type { WorkspaceKind, WorkspaceRole } from '@synapse/shared';
 import type { Logger } from './logger.js';
+import type { WorkspaceRepository } from './workspaces/workspace-repository.js';
 import { OriginRejectedError, PayloadTooLargeError } from './errors.js';
 import { RESET_LINK_ROUTE_PATH } from './auth/auth.js';
 import { resetLinkToken } from './auth/auth-routes.js';
@@ -32,7 +34,20 @@ export interface AppEnv {
     user: AuthUser;
     /** Set by `requireUser` only. */
     session: AuthSession;
+    /** Set by the workspace sub-router only: what `requireWorkspace` reads the membership with. */
+    workspaceLookup: Pick<WorkspaceRepository, 'findMembership'>;
+    /** Set by `requireWorkspace` only. */
+    workspace: WorkspaceContext;
+    /** The caller's role in `workspace`; set by `requireWorkspace` only. */
+    role: WorkspaceRole;
   };
+}
+
+export interface WorkspaceContext {
+  id: string;
+  name: string;
+  kind: WorkspaceKind;
+  ownerUserId: string;
 }
 
 const STATE_CHANGING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);

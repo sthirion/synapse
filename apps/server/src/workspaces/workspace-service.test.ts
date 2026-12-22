@@ -1,14 +1,25 @@
 import type SqliteConnection from 'better-sqlite3';
 import { beforeEach, describe, expect, it } from 'vitest';
+import {
+  CannotModifyOwnerError,
+  CannotModifySelfError,
+  ConfirmationMismatchError,
+  ForbiddenError,
+  MemberNotFoundError,
+  OwnerCannotLeaveError,
+  WorkspaceNotFoundError,
+} from '../errors.js';
 import { createTestDatabase } from '../test-support.js';
 import {
   createWorkspaceRepository,
+  type MemberRow,
   type WorkspaceRepository,
   type WorkspaceListRow,
 } from './workspace-repository.js';
 import {
   PERSONAL_WORKSPACE_NAME,
   WorkspaceService,
+  compareMembers,
   compareWorkspaces,
   isUniqueConstraintError,
 } from './workspace-service.js';
@@ -271,6 +282,385 @@ describe('listForUser', () => {
     sqlite.prepare('DELETE FROM memberships WHERE user_id = ?').run(me);
 
     expect(service.listForUser(me).map((item) => item.name)).toEqual(['Personal']);
+  });
+});
+
+const UUID = (n: number): string => `10000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+
+function addMember(workspaceId: string, userId: string, role: string, at = AT): void {
+  sqlite
+    .prepare('INSERT INTO memberships VALUES (?, ?, ?, ?, ?)')
+    .run(workspaceId, userId, role, at, at);
+}
+
+const roleOf = (workspaceId: string, userId: string): string | undefined =>
+  (
+    sqlite
+      .prepare('SELECT role FROM memberships WHERE workspace_id = ? AND user_id = ?')
+      .get(workspaceId, userId) as { role: string } | undefined
+  )?.role;
+
+const contextOf = (summary: {
+  id: string;
+  name: string;
+  kind: 'personal' | 'organization';
+  owner: { id: string };
+}) => ({
+  id: summary.id,
+  name: summary.name,
+  kind: summary.kind,
+  ownerUserId: summary.owner.id,
+});
+
+/** An organization workspace with owner O and an admin, an editor and a viewer. */
+function organization() {
+  const owner = addUser(UUID(1), 'Zoe');
+  const admin = addUser(UUID(2), 'Alice');
+  const editor = addUser(UUID(3), 'bob');
+  const viewer = addUser(UUID(4), 'Carl');
+  const summary = service.create(owner, 'Training team');
+  addMember(summary.id, admin, 'admin');
+  addMember(summary.id, editor, 'editor');
+  addMember(summary.id, viewer, 'viewer');
+  return { owner, admin, editor, viewer, summary, context: contextOf(summary) };
+}
+
+describe('get', () => {
+  it('returns the workspace with the caller role', () => {
+    const { admin, summary } = organization();
+
+    expect(service.get(admin, summary.id)).toMatchObject({
+      id: summary.id,
+      role: 'admin',
+      memberCount: 4,
+    });
+  });
+
+  it('throws WorkspaceNotFoundError for a user that is not a member', () => {
+    const { summary } = organization();
+    const outsider = addUser(UUID(9));
+
+    expect(() => service.get(outsider, summary.id)).toThrow(WorkspaceNotFoundError);
+  });
+});
+
+describe('rename', () => {
+  it('stores the name and a new updated_at and returns the new name', () => {
+    const { owner, summary } = organization();
+    const stored = () =>
+      sqlite.prepare('SELECT name, updated_at FROM workspaces WHERE id = ?').get(summary.id) as {
+        name: string;
+        updated_at: number;
+      };
+    const before = stored();
+
+    const renamed = service.rename(owner, summary.id, 'New name');
+
+    expect(renamed.name).toBe('New name');
+    expect(stored().name).toBe('New name');
+    expect(stored().updated_at).toBeGreaterThan(before.updated_at);
+  });
+});
+
+describe('remove', () => {
+  it('deletes the workspace, its memberships and its invitations for the exact name', () => {
+    const { summary, context } = organization();
+    sqlite
+      .prepare(
+        "INSERT INTO invitations (id, workspace_id, email, role, token_hash, expires_at, created_at) VALUES ('i1', ?, 'x@example.com', 'viewer', 'h1', ?, ?)",
+      )
+      .run(summary.id, AT, AT);
+
+    service.remove(context, 'Training team');
+
+    expect(count('workspaces', 'id = ?', summary.id)).toBe(0);
+    expect(count('memberships', 'workspace_id = ?', summary.id)).toBe(0);
+    expect(count('invitations')).toBe(0);
+  });
+
+  it.each(['training team', 'Training team ', 'Training', ''])(
+    'throws ConfirmationMismatchError for %j and deletes nothing',
+    (confirm) => {
+      const { summary, context } = organization();
+
+      expect(() => service.remove(context, confirm)).toThrow(ConfirmationMismatchError);
+      expect(count('workspaces', 'id = ?', summary.id)).toBe(1);
+    },
+  );
+});
+
+describe('leave', () => {
+  it.each(['admin', 'editor', 'viewer'] as const)('removes the membership of an %s', (role) => {
+    const org = organization();
+    const userId = org[role];
+
+    service.leave(org.context, userId, role);
+
+    expect(roleOf(org.summary.id, userId)).toBeUndefined();
+    expect(count('memberships', 'workspace_id = ?', org.summary.id)).toBe(3);
+  });
+
+  it('throws OwnerCannotLeaveError for the owner and keeps the membership', () => {
+    const org = organization();
+
+    expect(() => service.leave(org.context, org.owner, 'owner')).toThrow(OwnerCannotLeaveError);
+    expect(roleOf(org.summary.id, org.owner)).toBe('owner');
+  });
+
+  it('throws ForbiddenError for a personal workspace', () => {
+    const userId = addUser(UUID(1));
+    const personal = service.ensurePersonalWorkspace(userId);
+
+    expect(() =>
+      service.leave(
+        { id: personal.id, name: personal.name, kind: 'personal', ownerUserId: userId },
+        userId,
+        'owner',
+      ),
+    ).toThrow(ForbiddenError);
+    expect(roleOf(personal.id, userId)).toBe('owner');
+  });
+});
+
+describe('transfer', () => {
+  it.each(['admin', 'editor', 'viewer'] as const)(
+    'makes the %s the owner and the old owner an admin',
+    (role) => {
+      const org = organization();
+
+      const result = service.transfer(org.context, org.owner, org[role]);
+
+      expect(result).toMatchObject({ role: 'admin', owner: { id: org[role] } });
+      expect(roleOf(org.summary.id, org[role])).toBe('owner');
+      expect(roleOf(org.summary.id, org.owner)).toBe('admin');
+      expect(count('memberships', "workspace_id = ? AND role = 'owner'", org.summary.id)).toBe(1);
+      expect(
+        (
+          sqlite
+            .prepare('SELECT owner_user_id AS id FROM workspaces WHERE id = ?')
+            .get(org.summary.id) as { id: string }
+        ).id,
+      ).toBe(org[role]);
+    },
+  );
+
+  it('throws MemberNotFoundError for a user that is no member, an existing one or unknown', () => {
+    const org = organization();
+    const outsider = addUser(UUID(9));
+
+    expect(() => service.transfer(org.context, org.owner, outsider)).toThrow(MemberNotFoundError);
+    expect(() => service.transfer(org.context, org.owner, UUID(99))).toThrow(MemberNotFoundError);
+    expect(roleOf(org.summary.id, org.owner)).toBe('owner');
+  });
+
+  it('throws CannotModifySelfError when the target is the caller', () => {
+    const org = organization();
+
+    expect(() => service.transfer(org.context, org.owner, org.owner)).toThrow(
+      CannotModifySelfError,
+    );
+    expect(roleOf(org.summary.id, org.owner)).toBe('owner');
+  });
+
+  it('changes nothing when the promotion fails after the demotion', () => {
+    const org = organization();
+    const failing: WorkspaceRepository = {
+      ...repository,
+      transaction: (work) =>
+        repository.transaction((tx) =>
+          work({
+            ...tx,
+            setMemberRole: (workspaceId, userId, role, at) => {
+              if (role === 'owner') throw new Error('disk full');
+              tx.setMemberRole(workspaceId, userId, role, at);
+            },
+          }),
+        ),
+    };
+
+    expect(() =>
+      new WorkspaceService(failing).transfer(org.context, org.owner, org.viewer),
+    ).toThrow('disk full');
+    expect(roleOf(org.summary.id, org.owner)).toBe('owner');
+    expect(roleOf(org.summary.id, org.viewer)).toBe('viewer');
+  });
+});
+
+describe('changeRole', () => {
+  it('stores the new role and returns the member', () => {
+    const org = organization();
+
+    const member = service.changeRole(org.context, org.owner, org.viewer, 'editor');
+
+    expect(member).toMatchObject({ userId: org.viewer, role: 'editor', displayName: 'Carl' });
+    expect(roleOf(org.summary.id, org.viewer)).toBe('editor');
+  });
+
+  it('lets an admin change another admin', () => {
+    const org = organization();
+    const second = addUser(UUID(5));
+    addMember(org.summary.id, second, 'admin');
+
+    service.changeRole(org.context, org.admin, second, 'viewer');
+
+    expect(roleOf(org.summary.id, second)).toBe('viewer');
+  });
+
+  it('writes nothing when the role is unchanged', () => {
+    const org = organization();
+    const before = sqlite.prepare('SELECT * FROM memberships WHERE user_id = ?').get(org.editor);
+
+    const member = service.changeRole(org.context, org.owner, org.editor, 'editor');
+
+    expect(member.role).toBe('editor');
+    expect(sqlite.prepare('SELECT * FROM memberships WHERE user_id = ?').get(org.editor)).toEqual(
+      before,
+    );
+  });
+
+  it('throws CannotModifyOwnerError for the owner, also when the owner is the caller', () => {
+    const org = organization();
+
+    expect(() => service.changeRole(org.context, org.admin, org.owner, 'viewer')).toThrow(
+      CannotModifyOwnerError,
+    );
+    expect(() => service.changeRole(org.context, org.owner, org.owner, 'viewer')).toThrow(
+      CannotModifyOwnerError,
+    );
+  });
+
+  it('throws CannotModifySelfError for the caller', () => {
+    const org = organization();
+
+    expect(() => service.changeRole(org.context, org.admin, org.admin, 'viewer')).toThrow(
+      CannotModifySelfError,
+    );
+    expect(roleOf(org.summary.id, org.admin)).toBe('admin');
+  });
+
+  it.each([
+    ['an unknown uuid', UUID(99)],
+    ['not a uuid', 'abc'],
+  ])('throws MemberNotFoundError for %s', (_name, target) => {
+    const org = organization();
+
+    expect(() => service.changeRole(org.context, org.owner, target, 'viewer')).toThrow(
+      MemberNotFoundError,
+    );
+  });
+
+  it('does not match the uppercase form of a member id', () => {
+    const org = organization();
+    const lettered = addUser('abcdefab-0000-4000-8000-000000000001');
+    addMember(org.summary.id, lettered, 'viewer');
+
+    expect(() =>
+      service.changeRole(org.context, org.owner, lettered.toUpperCase(), 'editor'),
+    ).toThrow(MemberNotFoundError);
+    expect(roleOf(org.summary.id, lettered)).toBe('viewer');
+  });
+
+  it('throws MemberNotFoundError for a user of another workspace', () => {
+    const org = organization();
+    const outsider = addUser(UUID(9));
+    service.ensurePersonalWorkspace(outsider);
+
+    expect(() => service.changeRole(org.context, org.owner, outsider, 'viewer')).toThrow(
+      MemberNotFoundError,
+    );
+  });
+});
+
+describe('removeMember', () => {
+  it('deletes only that membership and returns the removed user id', () => {
+    const org = organization();
+
+    const removed = service.removeMember(org.context, org.admin, org.editor);
+
+    expect(removed).toBe(org.editor);
+    expect(roleOf(org.summary.id, org.editor)).toBeUndefined();
+    expect(count('memberships', 'workspace_id = ?', org.summary.id)).toBe(3);
+  });
+
+  it('lets an admin remove another admin', () => {
+    const org = organization();
+    const second = addUser(UUID(5));
+    addMember(org.summary.id, second, 'admin');
+
+    const removed = service.removeMember(org.context, org.admin, second);
+
+    expect(removed).toBe(second);
+    expect(roleOf(org.summary.id, second)).toBeUndefined();
+    expect(roleOf(org.summary.id, org.admin)).toBe('admin');
+  });
+
+  it('applies the not found, owner and self rules in that order', () => {
+    const org = organization();
+
+    expect(() => service.removeMember(org.context, org.admin, 'abc')).toThrow(MemberNotFoundError);
+    expect(() => service.removeMember(org.context, org.owner, org.owner)).toThrow(
+      CannotModifyOwnerError,
+    );
+    expect(() => service.removeMember(org.context, org.admin, org.admin)).toThrow(
+      CannotModifySelfError,
+    );
+    expect(count('memberships', 'workspace_id = ?', org.summary.id)).toBe(4);
+  });
+});
+
+describe('listMembers', () => {
+  it('lists the owner first, then by display name ignoring case, with ISO joinedAt', () => {
+    const org = organization();
+
+    const members = service.listMembers(org.summary.id);
+
+    expect(members.map((member) => member.displayName)).toEqual(['Zoe', 'Alice', 'bob', 'Carl']);
+    expect(members[0]).toMatchObject({
+      userId: org.owner,
+      role: 'owner',
+      email: `${org.owner}@example.com`,
+    });
+    expect(members[1]?.joinedAt).toBe(new Date(AT).toISOString());
+  });
+
+  it('does not list members of other workspaces', () => {
+    const org = organization();
+    const other = addUser(UUID(9));
+    service.create(other, 'Other');
+
+    expect(service.listMembers(org.summary.id)).toHaveLength(4);
+  });
+});
+
+describe('compareMembers', () => {
+  const member = (overrides: Partial<MemberRow>): MemberRow => ({
+    userId: 'a',
+    displayName: 'Sam',
+    email: 'sam@example.com',
+    role: 'viewer',
+    joinedAt: new Date(AT),
+    ...overrides,
+  });
+
+  it('puts the owner first whatever the name', () => {
+    const owner = member({ displayName: 'Zed', role: 'owner' });
+    const other = member({ displayName: 'Aaa' });
+
+    expect([other, owner].sort(compareMembers)).toEqual([owner, other]);
+  });
+
+  it('breaks a name tie by join time, then user id', () => {
+    const early = member({ userId: 'z', joinedAt: new Date(AT) });
+    const late = member({ userId: 'a', joinedAt: new Date(AT + 1) });
+    const lowId = member({ userId: 'a' });
+    const highId = member({ userId: 'b' });
+
+    expect([late, early].sort(compareMembers)).toEqual([early, late]);
+    expect([highId, lowId].sort(compareMembers)).toEqual([lowId, highId]);
+  });
+
+  it('returns 0 for the same member', () => {
+    expect(compareMembers(member({}), member({}))).toBe(0);
   });
 });
 
