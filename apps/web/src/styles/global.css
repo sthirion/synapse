@@ -166,6 +166,21 @@ main:focus {
   gap: var(--space-1);
 }
 
+.account-delete__section h3 {
+  margin: 0 0 var(--space-1);
+  font-size: 1rem;
+}
+
+.account-delete__list {
+  margin: 0;
+  padding-left: var(--space-2);
+}
+
+.account-delete__workspace-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
 .form {
   display: flex;
   flex-direction: column;

@@ -431,6 +431,7 @@ export function createAuthHarness(options: AuthHarnessOptions = {}) {
   const realGateway = createAuthGateway(
     createAuth(config, db, mail, logger, passwordPolicy, {
       rateLimitEnabled: limitsOn,
+      deletionCheck: workspaceService,
       emailSendLimiter: limitsOn ? emailSendLimiter : undefined,
       onUserCreated:
         options.onUserCreated ??

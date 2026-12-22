@@ -136,6 +136,16 @@ export class OwnerCannotLeaveError extends AppError {
   }
 }
 
+/** The account owns an organization workspace with other members; the message names nothing. */
+export class OwnsSharedWorkspacesError extends AppError {
+  readonly status = 409;
+  readonly code = 'owns_shared_workspaces';
+
+  constructor() {
+    super('Transfer ownership or delete your shared workspaces first.');
+  }
+}
+
 export class CannotModifySelfError extends AppError {
   readonly status = 409;
   readonly code = 'cannot_modify_self';

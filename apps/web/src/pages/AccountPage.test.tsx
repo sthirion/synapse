@@ -22,6 +22,7 @@ const UPDATE = 'POST /api/auth/update-user';
 const CHANGE_PASSWORD = 'POST /api/auth/change-password';
 const CHANGE_EMAIL = 'POST /api/auth/change-email';
 const DELETE = 'POST /api/auth/delete-user';
+const CHECK = 'GET /api/me/deletion-check';
 const SIGN_IN = 'POST /api/auth/sign-in/email';
 
 const CURRENT = 'old password 123';
@@ -34,8 +35,10 @@ type User = ReturnType<typeof userEvent.setup>;
 
 let fetchMock: Mock<typeof fetch>;
 
+const emptyCheck: Handler = () => jsonResponse(200, { blocking: [], deletedWithAccount: [] });
+
 function install(handlers: Readonly<Record<string, Handler>> = {}, me: Handler = signedInAs()) {
-  fetchMock = installFetch({ [ME]: me, ...handlers });
+  fetchMock = installFetch({ [ME]: me, [CHECK]: emptyCheck, ...handlers });
 }
 
 async function openAccount(path = '/account') {
@@ -85,7 +88,11 @@ async function changeEmail(user: User, value: string) {
 
 async function openDeleteDialog(user: User) {
   await user.click(screen.getByRole('button', { name: 'Delete account' }));
-  return screen.getByRole<HTMLDialogElement>('dialog', { name: 'Delete your account?' });
+  const dialog = screen.getByRole<HTMLDialogElement>('dialog', { name: 'Delete your account?' });
+  await waitFor(() =>
+    expect(within(dialog).getByRole('button', { name: 'Delete my account' })).toBeEnabled(),
+  );
+  return dialog;
 }
 
 async function confirmDelete(user: User, password = CURRENT) {

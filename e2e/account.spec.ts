@@ -26,7 +26,7 @@ const ACCOUNT_TAB_STOPS = [
   'Delete account',
 ] as const;
 
-/** The only network answer the account page needs; nothing is ever submitted. */
+/** The network answers the account page needs (the session and the delete dialog's check); nothing is ever submitted. */
 async function signInAsAda(
   page: Page,
   user: { displayName?: string; email?: string } = {},
@@ -45,6 +45,14 @@ async function signInAsAda(
         },
         sessionExpiresAt: '2099-01-01T00:00:00.000Z',
       }),
+    }),
+  );
+  // Without this the unmocked check reaches the real server as a visitor, answers 401 and ends the session.
+  await page.route('**/api/me/deletion-check', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ blocking: [], deletedWithAccount: [] }),
     }),
   );
 }

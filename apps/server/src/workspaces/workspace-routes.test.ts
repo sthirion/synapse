@@ -1,4 +1,4 @@
-import { workspaceListResponse, workspaceResponse } from '@synapse/shared';
+import { deletionCheckResponse, workspaceListResponse, workspaceResponse } from '@synapse/shared';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createApp, type App } from '../app.js';
 import type { AuthGateway } from '../auth/auth.js';
@@ -95,6 +95,55 @@ describe('GET /api/workspaces', () => {
     expect(response.headers.get('Cache-Control')).toBe('no-store');
     expect(body.workspaces).toHaveLength(1);
     expect(body.workspaces[0]).toMatchObject({ kind: 'personal', role: 'owner' });
+  });
+});
+
+describe('GET /api/me/deletion-check', () => {
+  const OTHER_ID = '00000000-0000-4000-8000-0000000000b2';
+  const WORKSPACE_ID = '00000000-0000-4000-8000-0000000000c3';
+
+  it('returns 401 unauthenticated without a session', async () => {
+    signedIn = false;
+
+    const response = await app.request('/api/me/deletion-check');
+    const json = (await response.json()) as { error: { code: string } };
+
+    expect(response.status).toBe(401);
+    expect(json.error.code).toBe('unauthenticated');
+  });
+
+  it('answers 200 no-store with empty lists and creates no personal workspace', async () => {
+    const response = await app.request('/api/me/deletion-check');
+    const body = deletionCheckResponse.parse(await response.json());
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get('Cache-Control')).toBe('no-store');
+    expect(body).toEqual({ blocking: [], deletedWithAccount: [] });
+    expect(workspaceCount()).toBe(0);
+  });
+
+  it('lists an owned shared workspace as blocking', async () => {
+    sqlite
+      .prepare(
+        'INSERT INTO users (id, email, display_name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
+      )
+      .run(OTHER_ID, 'grace@example.com', 'Grace', AT, AT);
+    sqlite
+      .prepare(
+        "INSERT INTO workspaces (id, name, kind, owner_user_id, created_at, updated_at) VALUES (?, 'Team', 'organization', ?, ?, ?)",
+      )
+      .run(WORKSPACE_ID, USER_ID, AT, AT);
+    const member = sqlite.prepare('INSERT INTO memberships VALUES (?, ?, ?, ?, ?)');
+    member.run(WORKSPACE_ID, USER_ID, 'owner', AT, AT);
+    member.run(WORKSPACE_ID, OTHER_ID, 'viewer', AT, AT);
+
+    const response = await app.request('/api/me/deletion-check');
+    const body = deletionCheckResponse.parse(await response.json());
+
+    expect(body).toEqual({
+      blocking: [{ id: WORKSPACE_ID, name: 'Team', memberCount: 2 }],
+      deletedWithAccount: [],
+    });
   });
 });
 

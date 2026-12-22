@@ -16,6 +16,7 @@ import {
 import type { Config } from '../config.js';
 import {
   NotFoundError,
+  OwnsSharedWorkspacesError,
   PASSWORD_REJECTED_MESSAGE,
   PasswordRejectedError,
   UnauthenticatedError,
@@ -43,6 +44,7 @@ import {
   type AuthGateway,
 } from './auth.js';
 import type { EmailSendLimiter, SignInThrottle } from './limits.js';
+import { OWNS_SHARED_WORKSPACES_LIBRARY_CODE } from './delete-user-hook.js';
 import { PASSWORD_REJECTED_CODES, PASSWORD_ROUTES, type PasswordField } from './password-hook.js';
 import { requireUser } from './require-user.js';
 
@@ -380,11 +382,12 @@ const MESSAGES = {
   validation_failed: 'Request is invalid.',
   origin_rejected: 'Origin not allowed.',
   rate_limited: 'Too many requests.',
+  owns_shared_workspaces: new OwnsSharedWorkspacesError().message,
   internal_error: 'An unexpected error occurred.',
 } as const;
 
 export interface RewrittenError {
-  status: 400 | 401 | 403 | 429 | 500;
+  status: 400 | 401 | 403 | 409 | 429 | 500;
   body: ApiError;
   /** False when the library status and code are not in the mapping (answered as 500). */
   mapped: boolean;
@@ -463,6 +466,13 @@ export function rewriteLibraryError(
   }
   if (status === 403 && libraryCode === 'EMAIL_NOT_VERIFIED') {
     return rewritten(403, 'email_not_verified');
+  }
+  if (
+    status === 409 &&
+    libraryCode === OWNS_SHARED_WORKSPACES_LIBRARY_CODE &&
+    path === DELETE_USER_PATH
+  ) {
+    return rewritten(409, 'owns_shared_workspaces');
   }
   if (status === 400 && libraryCode !== undefined && VALIDATION_CODES.has(libraryCode)) {
     return rewritten(400, 'validation_failed');

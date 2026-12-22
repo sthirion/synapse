@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type {
   AssignableRole,
+  DeletionCheckResponse,
   MemberSummary,
   WorkspaceRole,
   WorkspaceSummary,
@@ -143,6 +144,26 @@ export class WorkspaceService {
   listForUser(userId: string): WorkspaceSummary[] {
     this.ensurePersonalWorkspace(userId);
     return this.repository.listForMember(userId).sort(compareWorkspaces).map(toSummary);
+  }
+
+  /**
+   * The owned organization workspaces that block an account deletion (two or more members) and
+   * those deleted with it (the owner alone). Read-only; the one rule of the check route and the
+   * delete hook.
+   */
+  deletionCheck(userId: string): DeletionCheckResponse {
+    const owned = this.repository
+      .listForMember(userId)
+      .filter((row) => row.kind === 'organization' && row.ownerId === userId)
+      .sort(compareWorkspaces);
+    return {
+      blocking: owned
+        .filter((row) => row.memberCount >= 2)
+        .map((row) => ({ id: row.id, name: row.name, memberCount: row.memberCount })),
+      deletedWithAccount: owned
+        .filter((row) => row.memberCount < 2)
+        .map((row) => ({ id: row.id, name: row.name })),
+    };
   }
 
   /** Creates an organization workspace owned by the caller. */
