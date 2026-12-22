@@ -1,8 +1,8 @@
 ---
 name: story
-description: "User story orchestrator. Drives a single user story autonomously from branch creation through requirements, implementation, testing, and PR creation — delegating each phase to a specialist subagent and gating it with a review. Use `/start <storyId> [--dev | --qe | --full]`. Without a flag the role is inferred from the story plan; --full (dev and QE in one run) runs only when typed."
+description: "User story orchestrator. Drives a single user story autonomously from branch creation through requirements, implementation, testing, and PR creation — delegating each phase to a specialist subagent and gating it with a review. Use `/start <storyId> [--dev | --qe | --full]`. Without a flag the role is inferred from the story plan; --full (dev and QE in one run) runs only when typed. `/refine <storyId>...` refines several stories with one approval; `/start <storyId>... --auto` then delivers them one after another, merging each PR when CI is green."
 disable-model-invocation: true
-argument-hint: "start <storyId> [--dev | --qe | --full] | resume <storyId> | status <storyId>"
+argument-hint: "start <storyId> [--dev | --qe | --full] | start <storyId>... --auto | refine <storyId>... | resume <storyId> | status <storyId>"
 ---
 
 # Story — User Story Orchestrator
@@ -15,9 +15,9 @@ You **delegate** every phase to a specialist subagent with the `Agent` tool, gat
 
 ## Tool Scope
 
-- `Edit` and `Write`: only files and folders under `.github/memorybank/`. Never source code, agent definitions, or any other files. Always write `plan.md` with these tools — never with a terminal heredoc or `New-Item`.
+- `Edit` and `Write`: only files and folders under `.github/memorybank/`, plus `.github/scratch/refine/`, `.github/scratch/auto/` and `.github/scratch/auto-run.md` for `/refine` and `--auto` (gitignored scratch). Never source code, agent definitions, or any other files. Always write `plan.md` with these tools — never with a terminal heredoc or `New-Item`.
 - `Bash`: only the commands listed in **Git Operations**, plus the `tracker.mjs` and `scm.mjs` commands this file names (including the two `tracker.mjs create` commands of `/start` **Work item**). Never run builds, tests, installs, or anything else — delegate that work.
-- `AskUserQuestion`: only at the **Human Checkpoints**.
+- `AskUserQuestion`: only at the **Human Checkpoints**. In `--auto`, only at the batched refinement approval of **`/refine`**; every later checkpoint stops the run instead (see **Automated Run**).
 - Never use the terminal to read or search a file (no `Get-Content`, `Select-String` or pipes).
 - **Reading a large story file.** When `Read` cuts off `plan.md` or `requirements.md`, search the file for the regex `^## ` with `Grep` to get each section's line number, then read only the sections you need by line range. On `/resume` and `/status` those are **Role**, **Status** and **Review Gate Status**.
 
@@ -47,11 +47,16 @@ Run these in the terminal, one command per call (no `&&` or `;` chaining). They 
 | Explain uncommitted changes (read-only) | `git --no-pager diff --stat`, `git log --oneline -10` |
 | Change set for a review gate | `node .github/scripts/scm/scm.mjs changed-files --lines --out .github/memorybank/stories/{storyId}/changed-files.md` (committed, uncommitted and untracked files; the story folder itself is excluded) |
 | Commit a kept story plan | `git add .github/memorybank/stories/{storyId}/plan.md`, `git add .github/memorybank/stories/{storyId}/requirements.md` (when it exists), `git commit -m "chore: update story plan for {storyId}"`, `git push origin feature/{storyId}-{description}` |
+| CI state of the PR (`--auto`) | `node .github/scripts/scm/scm.mjs pr-checks <prId> --wait-min 9` (read-only; prints `status=success`, `failure`, `pending`, `merged` or `closed`, and each check with its Actions `runId`) |
+| CI failure logs (`--auto`) | `node .github/scripts/scm/scm.mjs build-logs <runId> --out .github/scratch/auto/{storyId}/ci-<runId>.md` |
+| Merge the PR (`--auto`) | `node .github/scripts/scm/scm.mjs pr-merge <prId>` (refuses unless the PR is ready, every check on its head commit passed and GitHub reports it mergeable; merges that exact commit with a merge commit and GitHub's default message) |
+| Back to `main` after a merge (`--auto`) | `git fetch origin`, `git switch main`, `git pull --ff-only` |
 | Remove completed story plan | `git rm -r -f .github/memorybank/stories/{storyId}` (`-f` because the plan was edited after its last commit and plain `git rm` refuses), `git clean -fdX .github/memorybank/stories/{storyId}` (removes the gitignored scratch files `git rm` leaves behind: `context.md`, `changed-files.md`, `pr-body.md`, `tracker-*`), `git commit -m "chore: remove story plan for {storyId}"`, `git push origin feature/{storyId}-{description}` |
 
 - Set aside unrelated changes as described in **Go to the story branch**; never reset, discard, drop or clear anything.
 - Commit messages: one double-quoted `-m` message with no other flags, and no `"`, `$`, backticks, or backslashes inside it — anything else doesn't match the auto-approve rule.
 - Never force-push, rebase, or commit to `main`. Commits and pushes of story work are done by `@pr-create`; you commit only the story plan.
+- Merge only with `pr-merge`, only in `--auto`, and only in phase 8. Never merge with another command, never with an admin bypass, and never a PR whose gates were skipped. When `pr-merge` refuses, stop the run (see **Automated Run**); never work around the refusal.
 
 ### Go to the story branch
 
@@ -88,8 +93,9 @@ Begin the autonomous story workflow. Every phase is delegated to a subagent and 
 | `--full` | Full flow (exception) | Requirements → implementation (parallel gate) → tests (parallel gate) → PR          |
 | `--dev`  | Developer             | Requirements → implementation (parallel gate) → draft PR → **stop**                                          |
 | `--qe`   | QE                    | Go to the story branch → tests (parallel gate) → PR (ready)                         |
+| `--auto` | Automated (exception) | For each story in turn: the `--full` flow with approved AC → CI → merge → back to `main` — see **Automated Run** |
 
-The role flag is optional. Without one (including a bare work item ID) the role is inferred from the story plan — see step 1. `--full` is never inferred; it runs only when typed, and an explicit flag always wins.
+The role flag is optional. Without one (including a bare work item ID) the role is inferred from the story plan — see step 1. `--full` and `--auto` are never inferred; they run only when typed, and an explicit flag always wins. Only `--auto` accepts several story IDs; the steps below describe one story, and **Automated Run** says how `--auto` changes them.
 
 **Steps:**
 
@@ -113,6 +119,23 @@ The role flag is optional. Without one (including a bare work item ID) the role 
 6. **Run Phase 1 (Requirements)** immediately, with no pause — skipped for `--qe`. Delegate to `@requirements`, naming `.github/memorybank/stories/<storyId>/requirements.md` as the file it writes, gate with `@requirements-review`, applying the same **Review Gates** and **Retry Policy** every other phase uses (see **Orchestration**). On REJECT, confidence LOW, or retry exhaustion, go straight to **Human Escalation** — the human is not consulted before this.
 7. **Finalize the Story Plan** — skipped for `--qe`. If the reviewer's Should Fix findings concern the AC wording or testability, first run one more `@requirements` pass with those findings verbatim as **Previous review feedback** (not re-gated — the human reviews the result at step 8; note it in the Review Gate Status table). Then `@requirements` has already written `.github/memorybank/stories/<storyId>/requirements.md` (the extra pass above rewrites it). Do not re-read it to rebuild what was returned: copy the returned summary and tracker verdict into the plan's **Requirements** section and its open questions into **Assumptions** verbatim. If it returned **Blocking** open questions you cannot answer from the story, the plan or the codebase, ask them now in one `AskUserQuestion` call (Human Checkpoint 4), with the options it gave; `@requirements` never asks the user itself. Then run one more `@requirements` pass with the answers as **Answers to open questions** (not re-gated; the human reviews the result at step 8), and record the answers in the plan. Non-blocking questions stay as assumptions. Resolve scope now if it was left "Determining" (Human Checkpoint 2 only if it's still undeterminable). The verdict is `@requirements`' own comparison of the refined AC with the story's current AC in `context.md`: **Needed** (content differs) or **Not needed** (already matches); do not repeat that comparison.
 8. **Update the tracker, if needed** (Human Checkpoint 1). If step 7 found **Needed**, ask for explicit approval before writing anything. The question must show the refined AC (read only the AC section of `requirements.md`, by section; see **Reading a large story file**) **and** a separate "Decisions made without you" block with the plan's assumptions and open questions verbatim — the AC bake these in, and this is the only point where a human can validate them. Offer **Update the tracker**, **Refine interactively**, and **Abort**; if the user answers with a change to an assumption, send it verbatim to `@requirements` as feedback, re-gate, and ask again. On approval, update the story in the configured tracker (GitHub issue, Azure DevOps work item, etc.): first write the change to a local scratch file, `.github/memorybank/stories/<storyId>/tracker-patch.json` (`{ "acceptanceCriteria": "<refined version>" }`), with the file-edit tools — never the terminal — then run `node .github/scripts/tracker/tracker.mjs update <storyId> --input .github/memorybank/stories/<storyId>/tracker-patch.json`, which applies it to the tracker story (auto-approved for exactly this path; the approval you just got is the human gate). Re-fetch `context.md` and record the verdict as **Applied**. If step 7 found **Not needed**, there is nothing to approve — skip this checkpoint entirely. `--qe` re-checks the plan's existing verdict rather than re-deciding it, and only pauses here if it's still **Needed** (pending). Then run the remaining phases in **Orchestration** without pausing.
+
+### `/refine <storyId>...`
+
+Refine several stories in one go, with **one** approval at the end, so they can later run in `--auto` without a human. It writes nothing to Git: no branch, commit or push. Work in gitignored scratch, `.github/scratch/refine/<storyId>/`.
+
+1. **Preflight** as in `/start` step 2. Then run `node .github/scripts/tracker/tracker.mjs refine-status <ids...>`. Leave out, and report, every story that is already `refined` or is `closed`. `stale` means the AC were edited after an approval: refine it again. `no-ac` stories are refined like `unrefined` ones.
+2. **Fetch** each remaining story: `node .github/scripts/tracker/tracker.mjs fetch <id> --out .github/scratch/refine/<id>/context.md`.
+3. **Waves.** A story depends on another story of the batch when its `context.md` lists that story as a predecessor (blocked by), or its text clearly builds on it. Independent stories form one wave. A dependent story waits for a later wave and gets the refined `requirements.md` of the stories it depends on. Without dependencies the whole batch is one wave.
+4. **Refine** each wave: invoke `@requirements` for every story of the wave **in the same response** (in parallel), with the Delegation Protocol template. Phase `requirements`. The task names `.github/scratch/refine/<id>/requirements.md` as the file it writes and `.github/scratch/refine/<id>/context.md` as the story context. It lists the other stories of the batch (ID and title) and the refined `requirements.md` of each story this one depends on. Then gate every story with `@requirements-review`, also in parallel, with the normal **Review Gates** and **Retry Policy** per story. A story that is rejected, reports confidence LOW or runs out of retries drops out of the batch: report it with its findings, and continue with the others; its dependents drop out too.
+5. **One approval** (Human Checkpoint 1, batched). Present every story that needs a decision in one message:
+   - Verdict **Needed**: the refined AC (read only the AC section of its `requirements.md`, by section; see **Reading a large story file**), its "Decisions made without you" block (assumptions and open questions, verbatim) and its **Blocking** open questions.
+   - Verdict **Not needed** with no Blocking questions: one line ("AC already match; assumptions: …"). No approval needed: the tracker already holds those AC.
+   Then ask with `AskUserQuestion`: one question per story that needs a decision (up to 4 per call; more stories take further calls), with options **Approve**, **Exclude from this batch**, and the Blocking questions' options when it has any. A free-text answer is feedback: send it verbatim to `@requirements` for that story, re-gate it, and ask again for that story only.
+6. **Apply.** For each approved story with verdict Needed: write `.github/scratch/refine/<id>/tracker-patch.json` (`{ "acceptanceCriteria": "<refined AC>" }`) with the file-edit tools, then run `node .github/scripts/tracker/tracker.mjs update <id> --input .github/scratch/refine/<id>/tracker-patch.json`. Then, for every approved story and every Not needed story, run `node .github/scripts/tracker/tracker.mjs refine-mark <id>`. The marker records a hash of the AC now in the tracker; editing them later makes the story `stale`.
+7. **Report** a table: story, result (refined, already refined, excluded, dropped by the gate, closed), and the next command: `/story start <refined ids, in dependency order> --auto`.
+
+The refined `requirements.md` files stay in scratch for reference only. `--auto` derives each story's scenarios and matrix again against the code as it is when that story starts.
 
 ### `/resume <storyId> [--dev | --qe | --full]`
 
@@ -186,7 +209,7 @@ After analysis, produce a **Story Plan** and save it to `.github/memorybank/stor
 
 ## Role
 
-[--dev | --qe | --full] — set from the command flag or inferred from the story plan
+[--dev | --qe | --full | --auto] — set from the command flag or inferred from the story plan
 
 ## Set-aside changes
 
@@ -301,7 +324,7 @@ A re-fetch over an existing file prints `context.md refreshed: story changed sin
 
 ## Human Checkpoints
 
-Everything between these checkpoints runs without pausing. Use `AskUserQuestion` for each one. Subagents cannot ask the user anything, so every question surfaces through you.
+Everything between these checkpoints runs without pausing. Use `AskUserQuestion` for each one. In `--auto`, only checkpoint 1 is asked, batched, during **`/refine`**; any later checkpoint stops the run (see **Automated Run**). Subagents cannot ask the user anything, so every question surfaces through you.
 
 1. **Tracker story update** (`/start` step 8, or its `/resume` equivalent). Fires only if Phase 1 (Requirements) found the tracker story's acceptance criteria differ from the refined version (the verdict recorded in the plan during step 7). Present the refined AC together with the assumptions and open questions that shaped it, and get explicit approval before writing anything — never auto-update the tracker. On approval, write the local scratch patch file with the file-edit tools and run `tracker.mjs update` to update the story in the configured tracker (auto-approved for the story's own `tracker-patch.json` path only — no second prompt), re-fetch `context.md`, and record the result as **Applied**. If the tracker already matches the refined requirements (verdict **Not needed**), this checkpoint does not fire at all — proceed straight into phase 2. Either way, this is the only approval gate before implementation and the later Git/tracker writes (committing, pushing, creating or updating the PR, linking the work item) — nothing else pauses the run until Human Escalation or one of the other numbered checkpoints below.
 2. **Scope still undeterminable** after Phase 1 is approved (see **Scope Determination**). The Clarity Gate itself never pauses the run — a failing gate routes straight into Phase 1 instead of asking the user.
@@ -334,7 +357,7 @@ You are running as a subagent of /story. Work autonomously:
 - **Story ID**: {storyId}
 - **Story plan**: `.github/memorybank/stories/{storyId}/plan.md` — read it first; it is the source of truth for scope and implementation notes. Refined AC, BDD scenarios and the Test Awareness Matrix are in `.github/memorybank/stories/{storyId}/requirements.md` (written by `@requirements` in Phase 1)
 - **Story context**: `.github/memorybank/stories/{storyId}/context.md` — original story text, comments, and related work items (read-only snapshot)
-- **Phase**: {requirements | implementation | review | tests | pr}
+- **Phase**: {requirements | implementation | review | tests | pr | ci-fix}
 - **Attempt**: {1 | 2 | 3}
 - **Previous review feedback**: {verbatim Must Fix findings from the prior review, or "N/A"}
 - **Artifacts**: {files or documents produced so far}
@@ -355,11 +378,13 @@ After every subagent returns, record its result in the story plan (status checkb
 
 | # | Phase | Flags | Subagent | Gate | Expected return |
 | --- | --- | --- | --- | --- | --- |
-| 1 | Requirements | `--full`, `--dev` | `requirements` | `requirements-review` | `requirements.md` written by `@requirements`, plus a short summary (AC IDs and titles, Required matrix categories, open questions) and the tracker verdict (**Needed** or **Not needed**). Do not update the tracker story yourself — record the result in the story plan; `/story` decides whether the tracker needs updating and handles it at Human Checkpoint 1. |
-| 2 | Implementation | `--full`, `--dev` | By scope: `code-backend`, `code-frontend` (full-stack: backend first, then frontend), `assistant` (chore) | `code-review` (gate mode, application code + unit tests, runs the unit and integration tests the change impacts via `test.mjs --scope impacted`, plus lint, type-check and audit; no build, no E2E) **and** `test-review` (unit level) — invoked in parallel; none for chore | Files changed, the build result (when the stack builds before tests), unit tests added and their results, measured coverage, mutation results (score + surviving mutants) when enabled, or the `break check:` lines when it is disabled. Pass the mutation results or break checks to `test-review`. |
+| 1 | Requirements | `--full`, `--dev`, `--auto` (Approved AC mode) | `requirements` | `requirements-review` | `requirements.md` written by `@requirements`, plus a short summary (AC IDs and titles, Required matrix categories, open questions) and the tracker verdict (**Needed** or **Not needed**). Do not update the tracker story yourself — record the result in the story plan; `/story` decides whether the tracker needs updating and handles it at Human Checkpoint 1. |
+| 2 | Implementation | `--full`, `--dev`, `--auto` | By scope: `code-backend`, `code-frontend` (full-stack: backend first, then frontend), `assistant` (chore) | `code-review` (gate mode, application code + unit tests, runs the unit and integration tests the change impacts via `test.mjs --scope impacted`, plus lint, type-check and audit; no build, no E2E) **and** `test-review` (unit level) — invoked in parallel; none for chore | Files changed, the build result (when the stack builds before tests), unit tests added and their results, measured coverage, mutation results (score + surviving mutants) when enabled, or the `break check:` lines when it is disabled. Pass the mutation results or break checks to `test-review`. |
 | 3 | Draft PR | `--dev` | `pr-create` — commit, push, create a **draft** PR, link the work item; the task includes the **Review guide** | — | PR URL. **Dev flow ends** — apply **Story Plan Cleanup**. |
-| 4 | Tests | `--full`, `--qe` | By scope: `test-api` (backend), `test-e2e` (frontend), both for full-stack — in parallel, see **Full-stack tests**; skip for chore. | `test-review` (integration/E2E level) **and** `code-review` (gate mode, integration and E2E test code only; runs no tests and never re-runs E2E, because the test agents ran their own tests, E2E three times; only when a test agent reports changing non-test files it runs `--scope impacted` for those suites) — invoked in parallel | Test files added, test results (E2E: the repetitions and any flaky spec fixed), AC-to-test mapping. |
-| 6 | PR | `--full`, `--qe` | `pr-create` — commit, push, create the PR or update the existing draft's title and body, then mark it ready; link the work item; the task includes the **Review guide** | — | PR URL. Apply **Story Plan Cleanup**. |
+| 4 | Tests | `--full`, `--qe`, `--auto` | By scope: `test-api` (backend), `test-e2e` (frontend), both for full-stack — in parallel, see **Full-stack tests**; skip for chore. | `test-review` (integration/E2E level) **and** `code-review` (gate mode, integration and E2E test code only; runs no tests and never re-runs E2E, because the test agents ran their own tests, E2E three times; only when a test agent reports changing non-test files it runs `--scope impacted` for those suites) — invoked in parallel | Test files added, test results (E2E: the repetitions and any flaky spec fixed), AC-to-test mapping. |
+| 6 | PR | `--full`, `--qe`, `--auto` | `pr-create` — commit, push, create the PR or update the existing draft's title and body, then mark it ready; link the work item; the task includes the **Review guide** | — | PR URL. Apply **Story Plan Cleanup**. |
+| 7 | CI | `--auto` | Fixes by the owning agent, pushed by `pr-create` — see **Automated Run** | — | `status=success` from `pr-checks`, after at most 2 fix attempts. |
+| 8 | Merge | `--auto` | none: you run `pr-merge` | — | The PR merged; back on an up-to-date `main`. |
 
 *Phase 1 runs before Human Checkpoint 1 (which may not fire at all — see **Human Checkpoints**), as part of `/start`/`/resume` steps 6–8 — not after plan confirmation like phases 2–6.*
 
@@ -475,6 +500,45 @@ In both cases, once the plan is deleted or committed and pushed, run **Restore s
 
 ---
 
+### Automated Run
+
+`/start <storyId>... --auto` delivers the listed stories one after another, **in the order given**, without a human: the `--full` flow, then CI, then merge, then the next story. Typing the command is Sven's approval to merge every PR of the run that passes the gates below; nothing else may merge.
+
+**Run state.** Keep `.github/scratch/auto-run.md` (gitignored) up to date: one row per story with its refinement, branch, PR, CI attempts and result (merged, stopped, skipped). Update it after every phase.
+
+**Before the first story:**
+
+1. **Preflight**: `tracker.mjs auth-check` and `scm.mjs auth-check`.
+2. Run `node .github/scripts/tracker/tracker.mjs refine-status <ids...>`. Skip and report `closed` stories (already delivered). If any open story is not `refined`, run **`/refine`** for those stories now. That holds the run's only human question; stories excluded or dropped there leave the queue. When that leaves nothing to run, stop.
+3. Set aside unrelated changes once (see **Go to the story branch**); they are restored when the whole run ends, not between stories.
+
+**Each story**, in order:
+
+1. Run `refine-status <id>` again. Anything but `refined` (the AC were edited during the run) stops the run.
+2. `/start <id> --full` steps 3–7 (fetch, branch, plan, phase 1), with these changes:
+   - The plan's role is `--auto`; its status lines are those of `--full`.
+   - Phase 1 runs in **Approved AC mode**. Add to the `@requirements` task: "The acceptance criteria are approved: copy them verbatim from `context.md`, derive the scenarios, matrix and assumptions against the current codebase, and report any conflict between an approved criterion and the code as a Blocking open question." Gate it as usual.
+   - A **Needed** verdict or a Blocking open question stops the run: the approved AC no longer fit the code, and only a human can change them. Human Checkpoint 1 never fires in `--auto`.
+3. Phases 2, 4 and 6 as `--full`, then **Story Plan Cleanup** (all boxes are ticked, so the plan is removed and the removal pushed).
+4. Phases 7 (CI) and 8 (Merge), below.
+5. Back to `main` (see **Git Operations**), then the next story.
+
+**Phase 7: CI.** Repeat `pr-checks <prId> --wait-min 9` while it prints `status=pending`, up to 60 minutes in all; still pending after that stops the run.
+
+- `status=success`: go to phase 8.
+- `status=failure`: for each failed check with a `runId`, fetch its log with **CI failure logs**. Fetch the story context again to `.github/scratch/auto/{storyId}/context.md` (the plan folder is gone after cleanup). Then send the fix to the agent that owns the failing code: by the files the log names, `code-backend` (server and shared), `code-frontend` (web), `test-api` (integration tests) or `test-e2e` (E2E). Use the Delegation Protocol, phase `ci-fix`, with the log files and `changed-files.md` (run **Change set for a review gate** with `--out .github/scratch/auto/{storyId}/changed-files.md`) as artifacts. Task: "CI failed on this PR. Find the cause in the log, fix it with the smallest change, and run the affected tests with `test.mjs --scope created`. Report the cause and the fix. If the failure is not caused by this story's change (a flaky runner, an outage), change nothing and say so." Then invoke `@pr-create` with the task "Commit and push the CI fix to the story branch only; the PR already exists, do not change its title or body." Wait for CI again.
+- At most **2 CI fix attempts** per story. A third failure, or an agent that reports a failure it cannot fix, stops the run.
+
+**Phase 8: Merge.** Run `pr-merge <prId>`. On success, record the merge in the run state and go back to `main`. When it refuses (`behind`: `main` moved during the run; a conflict; a check that changed), stop the run: never update, rebase or retry on your own.
+
+**Stopping the run.** Any Human Checkpoint after the refinement approval, any **Human Escalation**, a merge refusal or CI that stays red **stops the run**. Do not ask anything, and do not skip the story to continue with the next: later stories usually build on it. Then:
+
+1. Leave the story as it is: branch, PR and (when not yet cleaned up) story plan stay, so `/story resume <id> --full` can pick it up after a human fix.
+2. Record the reason in the run state, run **Restore set-aside changes**, and send a push notification when that tool is available.
+3. Report: stories merged (with PR links), the story that stopped and why (the verbatim findings, the failed check or the merge refusal), and the stories not started.
+
+When every story is merged, run **Restore set-aside changes** and report the merged PRs.
+
 ### Human Escalation
 
 When escalating to the human (rating 1, confidence LOW, or retry exhaustion), present:
@@ -486,7 +550,7 @@ When escalating to the human (rating 1, confidence LOW, or retry exhaustion), pr
 > **Outstanding findings**:
 > {verbatim Must Fix items from the last review}
 
-Then ask with `AskUserQuestion`:
+In `--auto`, do not ask: stop the run (see **Automated Run**). Otherwise ask with `AskUserQuestion`:
 
 - **Re-run the gate** — the user fixed the issues manually; invoke the reviewer subagent(s) again
 - **Skip this gate** — proceed to the next phase and record the skip in the Review Gate Status table (not recommended)

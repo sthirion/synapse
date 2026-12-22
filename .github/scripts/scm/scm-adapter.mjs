@@ -32,6 +32,14 @@ function mapPr(pr) {
     body: pr.body ?? '',
     isDraft: Boolean(pr.draft),
     headRef: pr.head?.ref,
+    headSha: pr.head?.sha,
+    baseRef: pr.base?.ref,
+    state: pr.state,
+    merged: Boolean(pr.merged),
+    // null while GitHub is still computing it; `mergeableState` is clean, unstable, blocked,
+    // behind, dirty, draft, has_hooks or unknown.
+    mergeable: pr.mergeable ?? null,
+    mergeableState: pr.mergeable_state ?? 'unknown',
   };
 }
 
@@ -179,4 +187,50 @@ function stripAnsi(text) {
 function tailLines(text, count) {
   const lines = text.split(/\r?\n/);
   return lines.slice(Math.max(0, lines.length - count)).join('\n');
+}
+
+// --- CI checks and merge (used by /story --auto) ---
+
+const RUN_ID_RE = /\/actions\/runs\/(\d+)/;
+
+/** Every check run and commit status reported for `sha`, as `{ name, status, conclusion, runId,
+ * url }`. `status` is `completed` or `pending`; `conclusion` is success, failure, neutral,
+ * skipped, cancelled, timed_out, action_required or null while pending. `runId` is the GitHub
+ * Actions run id (for `build-logs`) when the check comes from Actions. */
+export async function getChecks(ctx, sha) {
+  const checks = [];
+  const runs = await ctx.http.requestJson(`${repoBase(ctx)}/commits/${sha}/check-runs?per_page=100`, { headers: headers(ctx) });
+  for (const run of runs?.check_runs ?? []) {
+    const url = run.details_url ?? run.html_url ?? '';
+    checks.push({
+      name: run.name,
+      status: run.status === 'completed' ? 'completed' : 'pending',
+      conclusion: run.status === 'completed' ? run.conclusion : null,
+      runId: RUN_ID_RE.exec(url)?.[1] ?? null,
+      url,
+    });
+  }
+  const combined = await ctx.http.requestJson(`${repoBase(ctx)}/commits/${sha}/status`, { headers: headers(ctx) });
+  for (const status of combined?.statuses ?? []) {
+    const pending = status.state === 'pending';
+    checks.push({
+      name: status.context,
+      status: pending ? 'pending' : 'completed',
+      conclusion: pending ? null : (status.state === 'error' ? 'failure' : status.state),
+      runId: null,
+      url: status.target_url ?? '',
+    });
+  }
+  return checks;
+}
+
+/** Merges the PR, pinned to `sha` so a commit pushed after the checks were read is never merged.
+ * No commit title or message is sent: GitHub's defaults apply. */
+export async function mergePr(ctx, prId, { method, sha }) {
+  const result = await ctx.http.requestJson(`${pullsUrl(ctx)}/${prId}/merge`, {
+    method: 'PUT',
+    headers: { ...headers(ctx), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ merge_method: method, sha }),
+  });
+  return { merged: Boolean(result?.merged), sha: result?.sha ?? null };
 }

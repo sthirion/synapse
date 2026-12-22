@@ -24,11 +24,14 @@ import {
   ValidationError, computeHash, computeTestCaseHash, parseOnlyRows, readBatchInput, renderPreviewTable,
   renderTestCasePreview, resolveRowLinks, validateEntries, withoutRowLinks, writeBatchInput,
 } from '../adlc-lib/batch-create.mjs';
+import { hashAcceptanceCriteria, refinementStatus, renderRefinedMarker } from '../adlc-lib/refine-marker.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-const READ_COMMANDS = ['auth-check', 'fetch', 'search', 'iteration'];
-const WRITE_COMMANDS = ['create', 'update', 'comment', 'link', 'testcase'];
+const READ_COMMANDS = ['auth-check', 'fetch', 'search', 'iteration', 'refine-status'];
+const WRITE_COMMANDS = ['create', 'update', 'comment', 'link', 'testcase', 'refine-mark'];
+// Comments scanned for the refinement marker: enough for a busy story without paging forever.
+const REFINE_COMMENT_SCAN = 100;
 
 /** Resolves the credentials for the configured tracker. Exported as the default of run()'s
  * `resolveAuth` so a caller (a test, mostly) can replace the whole lookup. */
@@ -168,6 +171,8 @@ async function dispatch(command, args, { adapter, ctx, cwd }) {
   if (command === 'comment') return runComment(adapter, ctx, args, cwd);
   if (command === 'link') return runLink(adapter, ctx, args, cwd);
   if (command === 'testcase') return runTestcase(adapter, ctx, args, cwd);
+  if (command === 'refine-status') return runRefineStatus(adapter, ctx, args, cwd);
+  if (command === 'refine-mark') return runRefineMark(adapter, ctx, args, cwd);
   throw new UsageError(`Unhandled command "${command}"`);
 }
 
@@ -412,6 +417,67 @@ async function runUpdate(adapter, ctx, args, cwd) {
   return EXIT.OK;
 }
 
+/** `refine-status <id>... [--json]`: per story, whether its current acceptance criteria carry an
+ * approved refinement marker (`refined`), changed after one (`stale`), have none (`unrefined`) or
+ * have no AC section at all (`no-ac`). Read-only; exit 0 whenever every story could be read. */
+async function runRefineStatus(adapter, ctx, args, cwd) {
+  const { values, positionals } = parseArgs(args, {
+    json: { type: 'boolean', default: false },
+    out: { type: 'string' },
+  });
+  if (positionals.length === 0) throw new UsageError('refine-status requires at least one <id>');
+  const ids = positionals.map((raw) => requirePositiveIntId(raw, 'refine-status <id>'));
+
+  const rows = [];
+  for (const id of ids) {
+    const workItem = await adapter.getWorkItem(ctx, id);
+    const comments = await adapter.getComments(ctx, id, { top: REFINE_COMMENT_SCAN });
+    rows.push({
+      id,
+      title: workItem.title,
+      state: workItem.state,
+      refinement: refinementStatus(workItem.acceptanceCriteria, comments),
+    });
+  }
+
+  const content = values.json
+    ? JSON.stringify(rows)
+    : renderTable(['id', 'refinement', 'state', 'title'], rows.map((r) => [String(r.id), r.refinement, r.state, r.title]));
+  await emit(content, { out: values.out, cwd });
+  return EXIT.OK;
+}
+
+/** `refine-mark <id> [--json]`: posts the refinement marker for the story's CURRENT acceptance
+ * criteria. Run it only after a human approved those AC (or `@requirements` found the tracker
+ * already matches the approved refinement). Idempotent: no new comment when already refined. */
+async function runRefineMark(adapter, ctx, args, cwd) {
+  const [idArg, ...flagArgs] = args;
+  const id = requirePositiveIntId(idArg, 'refine-mark <id>');
+  const { values } = parseArgs(flagArgs, {
+    json: { type: 'boolean', default: false },
+    out: { type: 'string' },
+  });
+
+  const workItem = await adapter.getWorkItem(ctx, id);
+  const comments = await adapter.getComments(ctx, id, { top: REFINE_COMMENT_SCAN });
+  const status = refinementStatus(workItem.acceptanceCriteria, comments);
+  if (status === 'no-ac') throw new UsageError(`#${id} has no acceptance criteria section; nothing to mark.`);
+
+  const hash = hashAcceptanceCriteria(workItem.acceptanceCriteria);
+  let commentId = null;
+  if (status !== 'refined') {
+    const result = await adapter.addComment(ctx, id, renderRefinedMarker(hash, utcTimestamp().slice(0, 10)));
+    commentId = result.id;
+  }
+  const content = values.json
+    ? JSON.stringify({ id, hash, alreadyMarked: status === 'refined', commentId })
+    : status === 'refined'
+      ? `#${id} already marked refined (ac-sha256 ${hash.slice(0, 12)}).`
+      : `Marked #${id} refined (ac-sha256 ${hash.slice(0, 12)}).`;
+  await emit(content, { out: values.out, cwd });
+  return EXIT.OK;
+}
+
 /** `comment <id> --body-file <file.md>` (design doc §5.1): posts model-written markdown as
  * a comment. */
 async function runComment(adapter, ctx, args, cwd) {
@@ -635,6 +701,8 @@ Usage:
   node tracker.mjs create --input <file.json> --expect-hash <hash> [--only 1,3,5]
   node tracker.mjs update <id> --input <file.json>
   node tracker.mjs comment <id> --body-file <file.md>
+  node tracker.mjs refine-status <id>... [--json]
+  node tracker.mjs refine-mark <id> [--json]
   node tracker.mjs link <id> --to <id> --relation <kind>
   node tracker.mjs testcase create --input <file.json> [--link-to <id>] [--plan <id>] [--suite <id>] [--area <path>] --dry-run
   node tracker.mjs testcase create --input <file.json> [--link-to <id>] [--plan <id>] [--suite <id>] [--area <path>] --expect-hash <hash>
