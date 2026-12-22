@@ -31,12 +31,18 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // Local commands are git only, so they need no adapter, remote target or auth and dispatch before
 // any of that is resolved. Each entry takes ({ cwd, exec }, args).
 const LOCAL_COMMANDS = { 'branch-create': runBranchCreate, 'branch-find': runBranchFind, 'changed-files': runChangedFiles };
-const KNOWN_COMMANDS = ['auth-check', 'pr-create', 'pr-ready', 'pr-fetch', 'pr-comment', 'build-logs', ...Object.keys(LOCAL_COMMANDS)];
+const KNOWN_COMMANDS = ['auth-check', 'pr-create', 'pr-ready', 'pr-fetch', 'pr-comment', 'build-logs', 'pr-checks', 'pr-merge', ...Object.keys(LOCAL_COMMANDS)];
 // A story's own folder (plan, context, scratch files) is never part of the change under review.
 const STORY_FOLDER_GLOB = '.github/memorybank/stories/**';
 const BRANCH_NAME_RE = /^\w[\w./-]*$/;
 const BRANCH_PREFIX_RE = /^\w[\w-]*$/;
 const LS_REMOTE_TIMEOUT_MS = 30_000;
+const PASSING_CONCLUSIONS = new Set(['success', 'neutral', 'skipped']);
+const MERGE_METHODS = new Set(['merge', 'squash', 'rebase']);
+// mergeable_state values that allow a merge; blocked, behind, dirty, draft and unknown do not.
+const MERGEABLE_STATES = new Set(['clean', 'has_hooks', 'unstable']);
+const MAX_WAIT_MIN = 9; // stays under a 10-minute terminal timeout; callers poll again
+const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
 export async function run(argv, { cwd = process.cwd(), exec = runFixedCommand } = {}) {
   const [command, ...rest] = argv;
@@ -136,6 +142,8 @@ async function dispatch(command, args, deps) {
   if (command === 'pr-fetch') return runPrFetch(deps, args);
   if (command === 'pr-comment') return runPrComment(deps, args);
   if (command === 'build-logs') return runBuildLogs(deps, args);
+  if (command === 'pr-checks') return runPrChecks(deps, args);
+  if (command === 'pr-merge') return runPrMerge(deps, args);
   throw new UsageError(`Unhandled command "${command}"`);
 }
 
@@ -466,6 +474,121 @@ async function runBuildLogs({ adapter, ctx, cwd }, args) {
   return EXIT.OK;
 }
 
+/** `success` when at least one check ran and every check passed, `failure` as soon as one
+ * completed without passing, otherwise `pending` (including "no checks reported yet"). */
+export function summarizeChecks(checks) {
+  if (checks.some((c) => c.status === 'completed' && !PASSING_CONCLUSIONS.has(c.conclusion))) return 'failure';
+  if (checks.length === 0 || checks.some((c) => c.status !== 'completed')) return 'pending';
+  return 'success';
+}
+
+async function readPrChecks(adapter, ctx, prId) {
+  const pr = await adapter.getPrMeta(ctx, prId);
+  const checks = pr.state === 'open' && pr.headSha ? await adapter.getChecks(ctx, pr.headSha) : [];
+  return { pr, checks, summary: summarizeChecks(checks) };
+}
+
+/** `pr-checks <id> [--wait-min N] [--interval-sec 30] [--json]`: the CI state of the PR's head
+ * commit. With `--wait-min`, polls until the state is no longer pending or the time is up (at
+ * most 9 minutes, so the call ends before a terminal timeout; call it again to keep waiting).
+ * Read-only; exit 0 whenever the PR could be read: the verdict is the `status=` line. */
+async function runPrChecks({ adapter, ctx, cwd }, args) {
+  const [idArg, ...flagArgs] = args;
+  const prId = requirePositiveIntId(idArg, 'pr-checks <id>');
+  const { values } = parseArgs(flagArgs, {
+    'wait-min': { type: 'string', default: '0' },
+    'interval-sec': { type: 'string', default: '30' },
+    json: { type: 'boolean', default: false },
+    out: { type: 'string' },
+  });
+  const waitMin = Number(values['wait-min']);
+  const intervalSec = Number(values['interval-sec']);
+  if (!Number.isFinite(waitMin) || waitMin < 0 || waitMin > MAX_WAIT_MIN) throw new UsageError(`--wait-min must be 0-${MAX_WAIT_MIN}`);
+  if (!Number.isFinite(intervalSec) || intervalSec < 5 || intervalSec > 300) throw new UsageError('--interval-sec must be 5-300');
+  checkOutPath(cwd, values.out);
+
+  const deadline = Date.now() + waitMin * 60_000;
+  let result = await readPrChecks(adapter, ctx, prId);
+  while (result.pr.state === 'open' && result.summary === 'pending' && Date.now() + intervalSec * 1000 <= deadline) {
+    await sleep(intervalSec * 1000);
+    result = await readPrChecks(adapter, ctx, prId);
+  }
+
+  const { pr, checks, summary } = result;
+  const status = pr.state === 'open' ? summary : (pr.merged ? 'merged' : 'closed');
+  if (values.json) {
+    await emit(JSON.stringify({ pr: pr.id, status, headSha: pr.headSha, checks }), { out: values.out, cwd });
+    return EXIT.OK;
+  }
+  const lines = [`status=${status} pr=${pr.id} head=${(pr.headSha ?? '').slice(0, 7)}`];
+  if (checks.length > 0) {
+    lines.push('', renderTable(['check', 'status', 'conclusion', 'runId'], checks.map((c) => [c.name, c.status, c.conclusion ?? '-', c.runId ?? '-'])));
+  }
+  await emit(lines.join('\n'), { out: values.out, cwd });
+  return EXIT.OK;
+}
+
+/** `pr-merge <id> [--method merge] [--target main] [--dry-run] [--json]`: merges the PR only
+ * when it is open, ready (not a draft), targets `--target`, every check on its head commit
+ * passed, and GitHub reports it mergeable. The merge is pinned to the checked head commit.
+ * Refuses (exit 1, with the reason) otherwise; never bypasses branch rules. */
+async function runPrMerge({ adapter, ctx, cwd }, args) {
+  const [idArg, ...flagArgs] = args;
+  const prId = requirePositiveIntId(idArg, 'pr-merge <id>');
+  const { values } = parseArgs(flagArgs, {
+    method: { type: 'string', default: 'merge' },
+    target: { type: 'string', default: 'main' },
+    'dry-run': { type: 'boolean', default: false },
+    json: { type: 'boolean', default: false },
+    out: { type: 'string' },
+  });
+  if (!MERGE_METHODS.has(values.method)) throw new UsageError('--method must be merge, squash or rebase');
+  checkOutPath(cwd, values.out);
+
+  let result = await readPrChecks(adapter, ctx, prId);
+  // GitHub computes mergeability in the background: null right after a push.
+  for (let i = 0; i < 5 && result.pr.state === 'open' && result.pr.mergeable === null; i++) {
+    await sleep(3000);
+    result = await readPrChecks(adapter, ctx, prId);
+  }
+  const { pr, summary } = result;
+
+  const refusal = mergeRefusal(pr, summary, values.target);
+  if (refusal) {
+    console.error(`Refusing to merge PR #${prId}: ${refusal}`);
+    return EXIT.ERROR;
+  }
+
+  if (values['dry-run']) {
+    const dryHttp = makeDryRunHttp();
+    await adapter.mergePr({ ...ctx, http: dryHttp }, prId, { method: values.method, sha: pr.headSha });
+    await emit(renderDryRun(dryHttp.calls), { out: values.out, cwd });
+    return EXIT.OK;
+  }
+
+  const merged = await adapter.mergePr(ctx, prId, { method: values.method, sha: pr.headSha });
+  if (!merged.merged) {
+    console.error(`GitHub did not merge PR #${prId}.`);
+    return EXIT.ERROR;
+  }
+  const content = values.json
+    ? JSON.stringify({ pr: prId, method: values.method, ...merged })
+    : `Merged PR #${prId} (${values.method}) as ${(merged.sha ?? '').slice(0, 7)}.`;
+  await emit(content, { out: values.out, cwd });
+  return EXIT.OK;
+}
+
+export function mergeRefusal(pr, checksSummary, target) {
+  if (pr.state !== 'open') return pr.merged ? 'it is already merged' : 'it is closed';
+  if (pr.isDraft) return 'it is a draft';
+  if (pr.baseRef !== target) return `it targets ${pr.baseRef}, not ${target}`;
+  if (checksSummary !== 'success') return `CI checks are ${checksSummary}`;
+  if (pr.mergeable === false || !MERGEABLE_STATES.has(pr.mergeableState)) {
+    return `GitHub reports it not mergeable (state: ${pr.mergeableState}${pr.mergeableState === 'behind' ? '; the branch must be updated with main first' : ''})`;
+  }
+  return null;
+}
+
 async function getCurrentBranch(exec) {
   const result = await exec('git', ['branch', '--show-current']);
   return result?.stdout?.trim() || null;
@@ -558,6 +681,8 @@ Usage:
   node scm.mjs pr-fetch <id> [--out <file>] [--json]
   node scm.mjs pr-comment <id> --input <threads.json> [--json]
   node scm.mjs build-logs <buildId> [--tail 200] [--out <file>] [--json]
+  node scm.mjs pr-checks <id> [--wait-min 0-9] [--interval-sec 30] [--out <file>] [--json]
+  node scm.mjs pr-merge <id> [--method merge|squash|rebase] [--target main] [--dry-run] [--json]
   node scm.mjs branch-create <name> [--base main] [--json]
   node scm.mjs branch-find <storyId> [--prefix feature] [--json]
   node scm.mjs changed-files [--base main] [--include <glob>]... [--lines] [--json] [--out <file>]
