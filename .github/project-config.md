@@ -24,7 +24,7 @@
 
 **Testing:** Vitest (server unit and integration, frontend) / Playwright with axe-core (E2E)
 
-**Auth:** hosts sign in with email and password (library chosen in the accounts feature); the audience joins sessions with a code and nickname, no account
+**Auth:** hosts sign in with email and password through better-auth; the audience joins sessions with a code and nickname, no account
 
 **DevOps:** GitHub Actions CI (Node 22 and 24); hosted on the shared Hetzner VPS with `hetzner-deploy`
 
@@ -86,8 +86,10 @@
 - **Lint**: `npm run lint` in the E2E project, when it has one. **Type-check**: none.
 - **Dependency audit** and **Format**: see **Node.js (all Node stacks)**.
 - **Source path**: `e2e`
-- **E2E authentication**: `none` (the app has no sign-in yet; skip personas and auth helpers until the accounts
-  feature, story 9 and later, adds them)
+- **E2E authentication**: no personas. A host helper in `e2e/helpers/` signs up a host with a unique
+  email, verifies the email through the dev outbox (`e2e/helpers/outbox.ts` reads
+  `GET /api/dev/outbox?to=<email>`) and returns the email, display name and password together with a
+  browser context that is signed in.
 
 ### Ticket Tracker — GitHub Issues
 
@@ -156,11 +158,11 @@ apps/web/src/
 
 ## Authorization Model
 
-Document your project's authorization rules so agents apply them consistently.
-
-- _e.g._ Check authorization before data access, not just authentication.
-- _e.g._ Return `403` for unauthorized resource access.
-- _e.g._ Declare authorization policy per endpoint.
+- Protected routes use the `requireUser` middleware: without a valid session it answers
+  `401 unauthenticated`, with one it sets `c.var.user` (and `c.var.session`) for the handler.
+- Authorization failures return `403`.
+- A non-member asking for a workspace gets `404 workspace_not_found`, the same answer as for an
+  unknown id, so ids cannot be probed.
 
 ## Local Development
 
@@ -168,7 +170,14 @@ Document your project's authorization rules so agents apply them consistently.
 - **Startup command**: `npm run dev`. It runs the `dev` script of each workspace that defines one: the
   server (watch mode, `apps/server`) and the Vite web app (`apps/web`).
 - **Production-like run**: `npm run build`, then `npm start -w apps/server`, which serves the built client.
-- **Local auth**: none yet; accounts arrive in a later feature.
+- **Local auth**: sign up in the web app, then open the verification link, which signs the host in.
+  The app must be opened at `PUBLIC_ORIGIN` (`originCheck` and better-auth `trustedOrigins` reject any
+  other origin with `403 origin_rejected`, and mail links are built from it). With `.env.example`
+  (`http://localhost:3300`) use the production-like run; with `npm run dev` the Vite app is on
+  `http://localhost:5173`, so set `PUBLIC_ORIGIN=http://localhost:5173` in `.env`. Outside production,
+  unless `MAIL_TRANSPORT=smtp`, the mail goes to an in-memory outbox, not to a real mailbox: read the
+  link from the dev log (printed only with `NODE_ENV=development`, the `.env.example` default) or from
+  `GET /api/dev/outbox?to=<email>` on the server (for example `to=ada@example.com`).
 - **Local data**: SQLite file at `apps/server/data/synapse.db` (gitignored); override with `DB_PATH`.
 
 ## Build & Test Commands
