@@ -15,17 +15,19 @@ export function SessionLoading({ message }: SessionLoadingProps) {
 
 interface SessionErrorProps {
   readonly onRetry: () => void;
+  readonly message?: string;
+  readonly retryLabel?: string;
 }
 
-export function SessionError({ onRetry }: SessionErrorProps) {
+export function SessionError({ onRetry, message, retryLabel }: SessionErrorProps) {
   const { t } = useTranslation();
   return (
     <div className="session-status">
       <p role="alert" className="form__error">
-        {t('session.error')}
+        {message ?? t('session.error')}
       </p>
       <button type="button" className="button button--secondary" onClick={onRetry}>
-        {t('session.retry')}
+        {retryLabel ?? t('session.retry')}
       </button>
     </div>
   );

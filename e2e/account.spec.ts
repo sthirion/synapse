@@ -13,6 +13,7 @@ const LONGEST_EMAIL = `${'a'.repeat(242)}@example.com`;
 
 const ACCOUNT_TAB_STOPS = [
   ...COMMON_STOPS,
+  'Workspaces',
   'Ada',
   'Display name',
   'Save display name',
@@ -53,6 +54,14 @@ async function signInAsAda(
       status: 200,
       contentType: 'application/json',
       body: JSON.stringify({ blocking: [], deletedWithAccount: [] }),
+    }),
+  );
+  // The header's workspace switcher loads this when it opens; unmocked it would end the session the same way.
+  await page.route('**/api/workspaces', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ workspaces: [] }),
     }),
   );
 }

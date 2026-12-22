@@ -1,8 +1,10 @@
 import type { RouteObject } from 'react-router';
 import { Layout } from './components/Layout';
 import { RequireAuth } from './components/RequireAuth';
+import { WorkspaceLayout } from './components/WorkspaceLayout';
 import { AccountPage } from './pages/AccountPage';
 import { CheckEmailPage } from './pages/CheckEmailPage';
+import { CreateWorkspacePage } from './pages/CreateWorkspacePage';
 import { ErrorPage } from './pages/ErrorPage';
 import { ForgotPasswordPage } from './pages/ForgotPasswordPage';
 import { JoinPage } from './pages/JoinPage';
@@ -12,6 +14,9 @@ import { ResetPasswordPage } from './pages/ResetPasswordPage';
 import { SignInPage } from './pages/SignInPage';
 import { SignUpPage } from './pages/SignUpPage';
 import { VerifyEmailPage } from './pages/VerifyEmailPage';
+import { WorkspaceHomePage } from './pages/WorkspaceHomePage';
+import { WorkspaceRedirectPage } from './pages/WorkspaceRedirectPage';
+import { WorkspaceSettingsPage } from './pages/WorkspaceSettingsPage';
 
 const pageRoutes: RouteObject[] = [
   { path: '/', element: <LandingPage /> },
@@ -27,6 +32,36 @@ const pageRoutes: RouteObject[] = [
     element: (
       <RequireAuth>
         <AccountPage />
+      </RequireAuth>
+    ),
+  },
+  {
+    path: '/w',
+    element: (
+      <RequireAuth>
+        <WorkspaceRedirectPage />
+      </RequireAuth>
+    ),
+  },
+  {
+    path: '/w/:workspaceId',
+    element: (
+      <RequireAuth>
+        <WorkspaceLayout />
+      </RequireAuth>
+    ),
+    // #24 adds `members` here; until then that address falls through to the catch-all.
+    children: [
+      { index: true, element: <WorkspaceHomePage /> },
+      { path: 'settings', element: <WorkspaceSettingsPage /> },
+      { path: '*', element: <NotFoundPage /> },
+    ],
+  },
+  {
+    path: '/workspaces/new',
+    element: (
+      <RequireAuth>
+        <CreateWorkspacePage />
       </RequireAuth>
     ),
   },

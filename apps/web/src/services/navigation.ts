@@ -1,5 +1,5 @@
-/** Where a presenter lands after sign-in or verification; story 23 changes it to `/w`. */
-export const DEFAULT_DESTINATION = '/';
+/** Where a presenter lands after sign-in or verification: the last-used or personal workspace. */
+export const DEFAULT_DESTINATION = '/w';
 
 const NEXT_MAX_LENGTH = 2048;
 const AUTH_PAGE_PATHS: ReadonlySet<string> = new Set([

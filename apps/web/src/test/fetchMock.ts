@@ -32,6 +32,8 @@ export const signedInAs =
   () =>
     jsonResponse(200, meResponseBody(displayName));
 export const ok: Handler = () => jsonResponse(200, {});
+/** Never answers: the request stays in flight for the whole test. */
+export const pending: Handler = () => new Promise<Response>(() => undefined);
 
 /** Stubs `fetch`; each route is `"METHOD /path"`. An unmatched request fails the test loudly. */
 export function installFetch(routes: Readonly<Record<string, Handler>>): Mock<typeof fetch> {

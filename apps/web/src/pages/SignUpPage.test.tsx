@@ -7,6 +7,7 @@ import {
   installFetch,
   jsonResponse,
   ok,
+  pending,
   requestsTo,
   signedOut,
   type Handler,
@@ -74,10 +75,11 @@ describe('SignUpPage layout', () => {
           user: { id: 'u', email: 'a@b.co', displayName: 'Ada', emailVerified: true },
           sessionExpiresAt: '2030-01-01T00:00:00.000Z',
         }),
+      'GET /api/workspaces': pending,
     });
     const { router } = renderApp('/signup');
 
-    await waitFor(() => expect(router.state.location.pathname).toBe('/'));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/w'));
     expect(screen.queryByLabelText('Display name')).not.toBeInTheDocument();
     expect(router.state.historyAction).toBe('REPLACE');
   });

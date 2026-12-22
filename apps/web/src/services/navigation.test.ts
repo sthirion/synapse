@@ -45,6 +45,12 @@ describe('safeNextPath', () => {
   });
 });
 
+describe('DEFAULT_DESTINATION', () => {
+  it('is the workspace redirect', () => {
+    expect(DEFAULT_DESTINATION).toBe('/w');
+  });
+});
+
 describe('signInPathFor', () => {
   it('encodes the path, search and hash', () => {
     expect(signInPathFor('/some/path?x=1#y')).toBe('/signin?next=%2Fsome%2Fpath%3Fx%3D1%23y');

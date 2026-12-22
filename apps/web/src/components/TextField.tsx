@@ -12,6 +12,8 @@ interface TextFieldProps {
   /** Changes on every failed submit so the alert is announced again. */
   readonly errorKey?: number;
   readonly inputRef?: Ref<HTMLInputElement>;
+  /** Help text under the field, linked with `aria-describedby`. */
+  readonly hint?: string;
 }
 
 export function TextField({
@@ -24,9 +26,14 @@ export function TextField({
   error,
   errorKey = 0,
   inputRef,
+  hint,
 }: TextFieldProps) {
   const inputId = useId();
   const errorId = useId();
+  const hintId = useId();
+  const describedBy = [error ? errorId : undefined, hint ? hintId : undefined]
+    .filter(Boolean)
+    .join(' ');
   return (
     <>
       <label htmlFor={inputId}>{label}</label>
@@ -39,8 +46,13 @@ export function TextField({
         value={value}
         onChange={(event) => onChange(event.target.value)}
         aria-invalid={error ? 'true' : undefined}
-        aria-describedby={error ? errorId : undefined}
+        aria-describedby={describedBy || undefined}
       />
+      {hint ? (
+        <p id={hintId} className="form__hint">
+          {hint}
+        </p>
+      ) : null}
       {error ? (
         <p key={errorKey} id={errorId} role="alert" className="form__error">
           {error}

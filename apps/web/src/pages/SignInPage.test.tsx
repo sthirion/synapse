@@ -9,6 +9,7 @@ import {
   jsonResponse,
   meResponseBody,
   ok,
+  pending,
   requestsBesidesSession,
   requestsTo,
   signedInAs,
@@ -34,6 +35,8 @@ function installSignIn(signInHandler: Handler, extra: Record<string, Handler> = 
       if (response.ok) signedIn = true;
       return response;
     },
+    // `/w` asks for the list; keep it in flight so the location stays on `/w`.
+    'GET /api/workspaces': pending,
     ...extra,
   });
 }
@@ -93,7 +96,7 @@ describe('SignInPage form', () => {
 
     await fillAndSubmit(user, VALID_EMAIL, VALID_PASSWORD);
 
-    await waitFor(() => expect(router.state.location.pathname).toBe('/'));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/w'));
     expect(bodiesSentTo(fetchMock, SIGN_IN)).toEqual([
       { email: 'ada@example.com', password: VALID_PASSWORD },
     ]);
@@ -106,7 +109,7 @@ describe('SignInPage form', () => {
 
     await fillAndSubmit(user, VALID_EMAIL, VALID_PASSWORD);
 
-    await waitFor(() => expect(router.state.location.pathname).toBe('/'));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/w'));
     expect(requestsTo(fetchMock, 'GET /api/me')).toBe(2);
   });
 
@@ -133,7 +136,7 @@ describe('SignInPage form', () => {
 
     await fillAndSubmit(user, VALID_EMAIL, VALID_PASSWORD);
 
-    await waitFor(() => expect(router.state.location.pathname).toBe('/'));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/w'));
     expect(router.state.location.search).toBe('');
   });
 
@@ -171,10 +174,13 @@ describe('SignInPage forgot password link', () => {
   });
 
   it('is not shown to a signed-in presenter, who is redirected', async () => {
-    installFetch({ 'GET /api/me': () => jsonResponse(200, meResponseBody()) });
+    installFetch({
+      'GET /api/me': () => jsonResponse(200, meResponseBody()),
+      'GET /api/workspaces': pending,
+    });
     const { router } = renderApp('/signin');
 
-    await waitFor(() => expect(router.state.location.pathname).toBe('/'));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/w'));
     expect(screen.queryByRole('link', { name: 'Forgot password?' })).not.toBeInTheDocument();
   });
 });
@@ -522,7 +528,7 @@ describe('SignInPage refusals', () => {
     expect(screen.getByRole('button', { name: 'Sign in' })).not.toHaveAttribute('aria-busy');
     await user.click(screen.getByRole('button', { name: 'Sign in' }));
 
-    await waitFor(() => expect(router.state.location.pathname).toBe('/'));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/w'));
     expect(requestsTo(fetchMock, SIGN_IN)).toBe(2);
   });
 });
@@ -572,11 +578,28 @@ describe('SignInPage with an active session', () => {
   });
 
   it('redirects a signed-in presenter with an unsafe next to the default destination', async () => {
-    installFetch({ 'GET /api/me': () => jsonResponse(200, meResponseBody()) });
+    installFetch({
+      'GET /api/me': () => jsonResponse(200, meResponseBody()),
+      'GET /api/workspaces': pending,
+    });
     const { router } = renderApp('/signin?next=https%3A%2F%2Fevil.example%2F');
 
-    await waitFor(() => expect(router.state.location.pathname).toBe('/'));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/w'));
   });
+
+  it.each(['/signin', '/signup', '/verify-email', '/signup/check-email'])(
+    'redirects a signed-in presenter with the auth page %s as next to /w',
+    async (next) => {
+      installFetch({
+        'GET /api/me': () => jsonResponse(200, meResponseBody()),
+        'GET /api/workspaces': pending,
+      });
+      const { router } = renderApp(`/signin?next=${encodeURIComponent(next)}`);
+
+      await waitFor(() => expect(router.state.location.pathname).toBe('/w'));
+      expect(router.state.historyAction).toBe('REPLACE');
+    },
+  );
 
   it('does not show the form while the session check is pending', () => {
     installFetch({ 'GET /api/me': () => new Promise<Response>(() => undefined) });

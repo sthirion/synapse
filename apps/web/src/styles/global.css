@@ -51,6 +51,7 @@ main:focus {
 }
 
 .app-header {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -254,9 +255,15 @@ main:focus {
   min-width: 0;
 }
 
+.text-wrap-anywhere {
+  overflow-wrap: anywhere;
+}
+
 .app-header__link,
 .user-menu__button,
-.user-menu__item {
+.user-menu__item,
+.workspace-switcher__button,
+.workspace-switcher__item {
   display: inline-flex;
   align-items: center;
   min-height: var(--tap-target);
@@ -305,6 +312,119 @@ main:focus {
 
 .user-menu__item {
   justify-content: flex-start;
+}
+
+/* Names wrap, never truncate: the button and its panel may grow in height. */
+.workspace-switcher {
+  max-width: 100%;
+}
+
+.workspace-switcher__button,
+.workspace-switcher__item {
+  max-width: 100%;
+  padding-top: var(--space-1);
+  padding-bottom: var(--space-1);
+  text-align: left;
+  white-space: normal;
+}
+
+.workspace-switcher__panel {
+  position: absolute;
+  top: 100%;
+  left: var(--space-2);
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  width: min(20rem, calc(100% - 2 * var(--space-2)));
+  margin-top: var(--space-1);
+  padding: var(--space-1);
+  background: var(--color-background);
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.workspace-switcher__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.workspace-switcher__item {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+}
+
+.workspace-switcher__item[aria-current='page'] {
+  border-color: var(--color-primary);
+}
+
+.workspace-switcher__role {
+  font-size: 0.875rem;
+}
+
+.workspace-name {
+  margin: 0 0 var(--space-1);
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.workspace-nav__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin: 0 0 var(--space-2);
+  padding: 0;
+  list-style: none;
+}
+
+.workspace-nav__link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap-target);
+  min-width: var(--tap-target);
+  padding: 0 var(--space-2);
+  color: var(--color-text);
+  text-decoration: none;
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.workspace-nav__link[aria-current='page'] {
+  font-weight: 700;
+  border-color: var(--color-primary);
+}
+
+/* An empty live region stays in the tree so a later message is announced; it takes no space. */
+.workspace-notice:empty {
+  margin: 0;
+}
+
+.settings-summary dt {
+  font-weight: 600;
+}
+
+.settings-summary dd {
+  margin: 0 0 var(--space-1);
+}
+
+.form select {
+  width: 100%;
+  min-height: var(--tap-target);
+  padding: 0 var(--space-1);
+  font: inherit;
+  color: var(--color-text);
+  background: var(--color-background);
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.form select[aria-invalid='true'] {
+  border-color: var(--color-error);
 }
 
 @media (min-width: 40rem) {
