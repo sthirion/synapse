@@ -6,6 +6,7 @@ import {
   bodiesSentTo,
   installFetch,
   ok,
+  pending,
   requestsTo,
   signedInAs,
   signedOut,
@@ -87,10 +88,10 @@ describe('VerifyEmailPage with an error', () => {
   });
 
   it('does not treat an empty error parameter as an error', async () => {
-    installFetch({ 'GET /api/me': signedInAs('Ada') });
+    installFetch({ 'GET /api/me': signedInAs('Ada'), 'GET /api/workspaces': pending });
     const { router } = renderApp('/verify-email?error=');
 
-    await waitFor(() => expect(router.state.location.pathname).toBe('/'));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/w'));
   });
 });
 
@@ -105,10 +106,10 @@ describe('VerifyEmailPage without an error', () => {
   });
 
   it('replaces the location with the default destination and shows the display name', async () => {
-    installFetch({ 'GET /api/me': signedInAs('Ada') });
+    installFetch({ 'GET /api/me': signedInAs('Ada'), 'GET /api/workspaces': pending });
     const { router } = renderApp('/verify-email');
 
-    await waitFor(() => expect(router.state.location.pathname).toBe('/'));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/w'));
 
     expect(router.state.historyAction).toBe('REPLACE');
     expect(await screen.findByRole('button', { name: 'Ada' })).toBeInTheDocument();
@@ -127,6 +128,7 @@ describe('VerifyEmailPage without an error', () => {
     let verified = false;
     const fetchMock = installFetch({
       'GET /api/me': (init) => (verified ? signedInAs('Ada')(init) : signedOut(init)),
+      'GET /api/workspaces': pending,
     });
     const { router } = renderApp('/join');
     await waitFor(() => expect(requestsTo(fetchMock, 'GET /api/me')).toBe(1));
@@ -135,7 +137,7 @@ describe('VerifyEmailPage without an error', () => {
 
     await act(() => router.navigate('/verify-email'));
 
-    await waitFor(() => expect(router.state.location.pathname).toBe('/'));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/w'));
     expect(requestsTo(fetchMock, 'GET /api/me')).toBe(2);
   });
 
@@ -153,6 +155,7 @@ describe('VerifyEmailPage without an error', () => {
     installFetch({
       'GET /api/me': (init) =>
         failing ? apiErrorResponse(500, 'internal_error') : signedInAs('Ada')(init),
+      'GET /api/workspaces': pending,
     });
     const user = userEvent.setup();
     const { router } = renderApp('/verify-email');
@@ -162,6 +165,6 @@ describe('VerifyEmailPage without an error', () => {
     failing = false;
     await user.click(screen.getByRole('button', { name: 'Try again' }));
 
-    await waitFor(() => expect(router.state.location.pathname).toBe('/'));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/w'));
   });
 });

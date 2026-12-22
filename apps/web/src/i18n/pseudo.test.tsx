@@ -1,9 +1,29 @@
-import { screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createRoutes } from '../routes';
-import { apiErrorResponse, installFetch, ok, signedInAs, signedOut } from '../test/fetchMock';
+import {
+  apiErrorResponse,
+  installFetch,
+  ok,
+  pending,
+  signedInAs,
+  signedOut,
+  type Handler,
+} from '../test/fetchMock';
 import { renderApp } from '../test/renderApp';
+import {
+  ACME_ID,
+  BOB_ID,
+  OTHER_ID,
+  ada,
+  listResponse,
+  member,
+  membersResponse,
+  personal,
+  workspace,
+  workspaceResponse,
+} from '../test/workspaceFixtures';
 import { en, type Translation } from './en';
 import { i18n } from './index';
 
@@ -172,6 +192,160 @@ describe('shell strings come from the English file', () => {
 
     expect(screen.getAllByRole('alert').length).toBeGreaterThan(1);
     expect(unwrappedTexts()).toEqual(['text: Ada']);
+  });
+
+  describe('workspace pages', () => {
+    const wrapped = (text: string) => `${OPEN}${text}${CLOSE}`;
+    /** Workspace names, display names and emails are user data and stay as they are. */
+    const USER_DATA = new Set(['Acme', 'Ada', 'Zeta']);
+    function unwrappedBesidesUserData(): string[] {
+      return unwrappedTexts().filter((entry) => !USER_DATA.has(entry.replace(/^text: /, '')));
+    }
+
+    function installWorkspaces(
+      overrides: Readonly<Record<string, Handler>> = {},
+      role: 'owner' | 'viewer' = 'owner',
+    ) {
+      installFetch({
+        'GET /api/me': signedInAs('Ada'),
+        'GET /api/workspaces': listResponse(
+          personal,
+          workspace({ role }),
+          workspace({ id: OTHER_ID, name: 'Zeta' }),
+        ),
+        [`GET /api/workspaces/${ACME_ID}`]: workspaceResponse(workspace({ role })),
+        [`GET /api/workspaces/${ACME_ID}/members`]: membersResponse(ada, member()),
+        [`GET /api/workspaces/${OTHER_ID}`]: () => apiErrorResponse(404, 'workspace_not_found'),
+        ...overrides,
+      });
+    }
+
+    it('wraps the workspace home page and the open switcher', async () => {
+      const user = userEvent.setup();
+      installWorkspaces();
+      renderApp(`/w/${ACME_ID}`);
+      await screen.findByRole('heading', { level: 1, name: 'Acme' });
+
+      await user.click(screen.getByRole('button', { name: 'Acme' }));
+      await screen.findByRole('link', { name: new RegExp(`^${wrapped(en.workspace.personal)}`) });
+
+      expect(unwrappedBesidesUserData()).toEqual([]);
+    });
+
+    it('wraps the owner settings with the transfer and delete dialogs', async () => {
+      const user = userEvent.setup();
+      installWorkspaces();
+      renderApp(`/w/${ACME_ID}/settings`);
+      const select = await screen.findByLabelText(wrapped(en.settings.transfer.selectLabel));
+      await user.selectOptions(select, BOB_ID);
+
+      await user.click(screen.getByRole('button', { name: wrapped(en.settings.transfer.submit) }));
+      expect(screen.getByRole('dialog')).toBeVisible();
+      expect(unwrappedBesidesUserData()).toEqual([]);
+      await user.keyboard('{Escape}');
+      await user.click(screen.getByRole('button', { name: wrapped(en.settings.delete.open) }));
+      await user.click(screen.getByRole('button', { name: wrapped(en.settings.delete.confirm) }));
+
+      expect(screen.getAllByRole('alert').length).toBeGreaterThan(0);
+      expect(unwrappedBesidesUserData()).toEqual([]);
+    });
+
+    it('wraps the read-only settings', async () => {
+      installWorkspaces({}, 'viewer');
+      renderApp(`/w/${ACME_ID}/settings`);
+
+      expect(await screen.findByText(wrapped(en.settings.ownerOnly))).toBeInTheDocument();
+      expect(unwrappedBesidesUserData()).toEqual([]);
+    });
+
+    it('wraps the create page with its validation message', async () => {
+      const user = userEvent.setup();
+      installWorkspaces();
+      renderApp('/workspaces/new');
+
+      await user.click(
+        await screen.findByRole('button', { name: wrapped(en.createWorkspace.submit) }),
+      );
+
+      expect(screen.getByRole('alert')).toHaveTextContent(wrapped(en.workspace.nameRequired));
+      expect(unwrappedBesidesUserData()).toEqual([]);
+    });
+
+    it('wraps the workspace not-found page', async () => {
+      installWorkspaces();
+      renderApp(`/w/${OTHER_ID}`);
+
+      await screen.findByRole('heading', {
+        level: 1,
+        name: wrapped(en.workspace.notFound.heading),
+      });
+
+      expect(unwrappedBesidesUserData()).toEqual([]);
+    });
+
+    it('wraps the page-not-found content below a workspace', async () => {
+      installWorkspaces();
+      renderApp(`/w/${ACME_ID}/members`);
+
+      await screen.findByRole('heading', { level: 1, name: wrapped(en.notFound.heading) });
+
+      expect(unwrappedBesidesUserData()).toEqual([]);
+    });
+
+    it('wraps the access notice', async () => {
+      installWorkspaces({
+        [`GET /api/workspaces/${ACME_ID}/members`]: () =>
+          apiErrorResponse(404, 'workspace_not_found'),
+      });
+      renderApp(`/w/${ACME_ID}/settings`);
+
+      await waitFor(() =>
+        expect(screen.getByText(wrapped(en.workspace.accessChanged))).toBeInTheDocument(),
+      );
+      expect(unwrappedBesidesUserData()).toEqual([]);
+    });
+
+    it('wraps the workspace loading text', async () => {
+      installWorkspaces({ [`GET /api/workspaces/${ACME_ID}`]: pending });
+      renderApp(`/w/${ACME_ID}`);
+
+      expect(await screen.findByText(wrapped(en.workspace.loading))).toBeInTheDocument();
+      expect(unwrappedBesidesUserData().filter((entry) => !entry.startsWith('title:'))).toEqual([]);
+    });
+
+    it('wraps the workspace load error and its retry button', async () => {
+      installWorkspaces({
+        [`GET /api/workspaces/${ACME_ID}`]: () => apiErrorResponse(500, 'internal_error'),
+      });
+      renderApp(`/w/${ACME_ID}`);
+
+      expect(await screen.findByText(wrapped(en.workspace.loadError))).toBeInTheDocument();
+      expect(unwrappedBesidesUserData().filter((entry) => !entry.startsWith('title:'))).toEqual([]);
+    });
+
+    it('wraps the switcher loading text', async () => {
+      const user = userEvent.setup();
+      installWorkspaces({ 'GET /api/workspaces': pending });
+      renderApp(`/w/${ACME_ID}`);
+      await screen.findByRole('heading', { level: 1, name: 'Acme' });
+
+      await user.click(screen.getByRole('button', { name: 'Acme' }));
+
+      expect(await screen.findByText(wrapped(en.switcher.loading))).toBeInTheDocument();
+      expect(unwrappedBesidesUserData()).toEqual([]);
+    });
+
+    it('wraps the switcher error and its retry button', async () => {
+      const user = userEvent.setup();
+      installWorkspaces({ 'GET /api/workspaces': () => apiErrorResponse(500, 'internal_error') });
+      renderApp(`/w/${ACME_ID}`);
+      await screen.findByRole('heading', { level: 1, name: 'Acme' });
+
+      await user.click(screen.getByRole('button', { name: 'Acme' }));
+
+      expect(await screen.findByText(wrapped(en.switcher.error))).toBeInTheDocument();
+      expect(unwrappedBesidesUserData()).toEqual([]);
+    });
   });
 
   it('wraps the landing page with the deletion message', async () => {

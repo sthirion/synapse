@@ -1,11 +1,13 @@
 import {
   PASSWORD_MAX_LENGTH,
   PASSWORD_MIN_LENGTH,
+  WORKSPACE_NAME_MAX_LENGTH,
   displayNameSchema,
   emailSchema,
   existingPasswordSchema,
   passwordSchema,
   resetPasswordRequest,
+  workspaceNameSchema,
 } from '@synapse/shared';
 import type { ParseKeys } from 'i18next';
 
@@ -48,6 +50,16 @@ export function validateDisplayName(value: string): FieldResult {
   if (count < 1) return { ok: false, message: 'authErrors.nameRequired' };
   if (count > DISPLAY_NAME_MAX_LENGTH) return { ok: false, message: 'authErrors.nameTooLong' };
   return { ok: false, message: 'authErrors.nameControl' };
+}
+
+/** A workspace name: trimmed, 1 to 80 code points (an emoji counts as 1), no control characters. */
+export function validateWorkspaceName(value: string): FieldResult {
+  const parsed = workspaceNameSchema.safeParse(value);
+  if (parsed.success) return { ok: true, value: parsed.data };
+  const count = codePointCount(value.trim());
+  if (count < 1) return { ok: false, message: 'workspace.nameRequired' };
+  if (count > WORKSPACE_NAME_MAX_LENGTH) return { ok: false, message: 'workspace.nameTooLong' };
+  return { ok: false, message: 'workspace.nameControl' };
 }
 
 /** A password being set: 15 to 128 code points. The value is returned unchanged. */
