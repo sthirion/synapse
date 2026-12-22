@@ -1,5 +1,7 @@
 import type { RouteObject } from 'react-router';
 import { Layout } from './components/Layout';
+import { RequireAuth } from './components/RequireAuth';
+import { AccountPage } from './pages/AccountPage';
 import { CheckEmailPage } from './pages/CheckEmailPage';
 import { ErrorPage } from './pages/ErrorPage';
 import { ForgotPasswordPage } from './pages/ForgotPasswordPage';
@@ -20,6 +22,14 @@ const pageRoutes: RouteObject[] = [
   { path: '/verify-email', element: <VerifyEmailPage /> },
   { path: '/forgot-password', element: <ForgotPasswordPage /> },
   { path: '/reset-password', element: <ResetPasswordPage /> },
+  {
+    path: '/account',
+    element: (
+      <RequireAuth>
+        <AccountPage />
+      </RequireAuth>
+    ),
+  },
   { path: '*', element: <NotFoundPage /> },
 ];
 

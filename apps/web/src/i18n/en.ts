@@ -16,6 +16,7 @@ export const en = {
     intro: 'Join a session from your phone with a code, or sign in to host your own.',
     join: 'Join a session',
     signIn: 'Sign in',
+    accountDeleted: 'Your account has been deleted.',
   },
   join: {
     title: 'Join a session - Synapse',
@@ -47,6 +48,7 @@ export const en = {
     nameRequired: 'Enter a display name.',
     nameTooLong: 'Display name must be at most 50 characters.',
     nameControl: 'Display name cannot contain control characters.',
+    nameInvalid: 'Enter a valid display name.',
     passwordRequired: 'Enter your password.',
     passwordInvalid: 'Enter a valid password.',
     passwordTooShort: 'Password must be at least 15 characters.',
@@ -127,6 +129,59 @@ export const en = {
       'This link has expired, was already used or is incomplete. Reset links work once and for 30 minutes.',
     requestNewLink: 'Request a new link',
     signIn: 'Go to sign in',
+  },
+  account: {
+    title: 'Account - Synapse',
+    heading: 'Account',
+    passwordIncorrect: 'The password is incorrect.',
+    linkResult: {
+      approved:
+        'Change approved. We sent a link to your new email address. Open it within 24 hours to finish the change.',
+      changed: 'Your email address has been changed. Use it to sign in from now on.',
+      expired:
+        'This email change link has expired. Links work for 24 hours. Start the change again below.',
+      invalid:
+        'This email change link is not valid. It may have been used already or be incomplete. Start the change again below.',
+      otherAccount:
+        'This email change link belongs to another account. Sign in to that account and open the link again.',
+    },
+    displayName: {
+      heading: 'Display name',
+      label: 'Display name',
+      submit: 'Save display name',
+      submitting: 'Saving...',
+      saved: 'Your display name has been saved.',
+    },
+    password: {
+      heading: 'Password',
+      currentLabel: 'Current password',
+      newLabel: 'New password',
+      note: 'Changing your password signs you out on your other devices.',
+      submit: 'Change password',
+      submitting: 'Saving...',
+      changed: 'Your password has been changed. Other devices have been signed out.',
+    },
+    email: {
+      heading: 'Email address',
+      current: 'Current email: {{email}}',
+      newLabel: 'New email',
+      submit: 'Change email',
+      submitting: 'Sending...',
+      sent: 'We sent a link to your current email address. Open it to approve the change. We then send a link to the new address: open that one to finish. Each link works for 24 hours. Your email stays the same until you open the second link.',
+      unchanged: 'Enter an email address different from your current one.',
+    },
+    delete: {
+      heading: 'Delete account',
+      explanation:
+        'Deleting your account removes your sign-in, your sessions and your account data. This cannot be undone.',
+      open: 'Delete account',
+      dialogTitle: 'Delete your account?',
+      dialogDescription: 'Enter your password to confirm. This cannot be undone.',
+      passwordLabel: 'Password',
+      confirm: 'Delete my account',
+      confirming: 'Deleting...',
+      cancel: 'Cancel',
+    },
   },
   notFound: {
     title: 'Page not found - Synapse',

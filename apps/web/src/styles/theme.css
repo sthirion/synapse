@@ -6,6 +6,8 @@
   --color-primary-text: #ffffff;
   --color-border: #4b5563;
   --color-error: #b00020;
+  --color-danger: #b00020;
+  --color-danger-text: #ffffff;
   --color-focus: #1d4ed8;
 
   --space-1: 0.5rem;
@@ -27,6 +29,8 @@
     --color-primary-text: #0b1220;
     --color-border: #9ca3af;
     --color-error: #ff8a9b;
+    --color-danger: #ff8a9b;
+    --color-danger-text: #0b1220;
     --color-focus: #93b4ff;
   }
 }
@@ -39,5 +43,7 @@
   --color-primary-text: #0b1220;
   --color-border: #9ca3af;
   --color-error: #ff8a9b;
+  --color-danger: #ff8a9b;
+  --color-danger-text: #0b1220;
   --color-focus: #93b4ff;
 }
