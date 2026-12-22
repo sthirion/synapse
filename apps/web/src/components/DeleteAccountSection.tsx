@@ -1,6 +1,14 @@
 import type { DeleteAccountRequest, DeletionCheckResponse } from '@synapse/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useId, useRef, useState, type RefObject, type SubmitEvent } from 'react';
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type RefObject,
+  type SubmitEvent,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router';
 import { QUERY_KEYS } from '../constants/queryKeys';
@@ -149,11 +157,19 @@ function DeleteAccountDialog({ open, opening, onCancel, openerRef }: DeleteAccou
   const passwordField = form.fieldRef('password');
 
   // The confirm button turned disabled under the focus (after a 409): keep focus inside the dialog.
-  useEffect(() => {
+  // A layout effect runs before the browser may move a disabled focused element's focus to <body>;
+  // focus that already left the dialog (body, null) is pulled back as well. Only the change from
+  // confirmable to not confirmable counts, so focus never moves when a check merely settles.
+  const wasConfirmable = useRef(false);
+  useLayoutEffect(() => {
+    const turnedDisabled = wasConfirmable.current && !canConfirm;
+    wasConfirmable.current = canConfirm;
+    if (!turnedDisabled) return;
+    const field = passwordRef.current;
     const active = document.activeElement;
-    if (!canConfirm && active instanceof HTMLButtonElement && active.disabled) {
-      passwordRef.current?.focus();
-    }
+    const insideDialog = active !== null && field?.closest('dialog')?.contains(active) === true;
+    const disabledButton = active instanceof HTMLButtonElement && active.disabled;
+    if (!insideDialog || disabledButton) field?.focus();
   }, [canConfirm]);
 
   function handleSubmit(event: SubmitEvent<HTMLFormElement>) {

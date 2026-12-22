@@ -357,6 +357,31 @@ describe('DeleteAccountSection: the delete call answers 409', () => {
     expect(field).toHaveFocus();
   });
 
+  it('keeps confirm disabled and sends no second delete on Enter while the second check is pending', async () => {
+    let calls = 0;
+    const second = deferred();
+    install({
+      [CHECK]: () => {
+        calls += 1;
+        return calls === 1 ? jsonResponse(200, NOTHING) : second.promise;
+      },
+      [DELETE]: () => apiErrorResponse(409, 'owns_shared_workspaces'),
+    });
+    const { user } = await openAccount();
+    const dialog = await openLoaded(user);
+    const field = await typePassword(user, dialog);
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(requestsTo(fetchMock, CHECK)).toBe(2));
+    await waitFor(() => expect(requestsTo(fetchMock, DELETE)).toBe(1));
+
+    await user.keyboard('{Enter}');
+
+    expect(confirmButton(dialog)).toBeDisabled();
+    expect(requestsTo(fetchMock, DELETE)).toBe(1);
+    expect(field).toHaveFocus();
+    await act(async () => second.resolve(jsonResponse(200, BLOCKED)));
+  });
+
   it('keeps the existing behaviour for a wrong password and does not reload the check', async () => {
     install({
       [CHECK]: answer(NOTHING),
