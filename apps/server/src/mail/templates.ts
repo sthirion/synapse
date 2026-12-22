@@ -9,7 +9,17 @@ export interface TemplateDataByKind {
   'change-email-approve': { displayName: string; url: string };
   'change-email-verify': { displayName: string; url: string };
   'account-deleted': { displayName: string };
+  'workspace-invitation': {
+    inviterName: string;
+    workspaceName: string;
+    role: string;
+    url: string;
+    expiresAt: Date;
+  };
 }
+
+/** The kinds that greet a registered user by name; the invitee of an invitation may have no account. */
+type NamedMailKind = Exclude<MailKind, 'workspace-invitation'>;
 
 export interface RenderedMail {
   subject: string;
@@ -20,7 +30,10 @@ export interface RenderedMail {
 }
 
 interface KindStrings {
-  /** Fixed per kind: it never holds personal data. */
+  /**
+   * Fixed per kind: it never holds personal data. The one exception is `workspace-invitation`,
+   * whose subject names the workspace and is built in `renderInvitation`.
+   */
   subject: string;
   intro: string;
   /** One label per link, in link order. */
@@ -30,7 +43,7 @@ interface KindStrings {
 
 interface LocaleStrings {
   greeting: (displayName: string) => string;
-  kinds: Record<MailKind, KindStrings>;
+  kinds: Record<NamedMailKind, KindStrings>;
 }
 
 const LOCALES: Record<MailLocale, LocaleStrings> = {
@@ -78,7 +91,7 @@ const LOCALES: Record<MailLocale, LocaleStrings> = {
 };
 
 /** The data keys holding the links of each kind, in link order. */
-const LINK_KEYS: Record<MailKind, readonly string[]> = {
+const LINK_KEYS: Record<NamedMailKind, readonly string[]> = {
   'verify-email': ['url'],
   'already-registered': ['signInUrl', 'resetUrl'],
   'reset-password': ['url'],
@@ -99,31 +112,80 @@ export function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (character) => HTML_ESCAPES[character] ?? character);
 }
 
+interface MailParts {
+  subject: string;
+  greeting: string;
+  intro: string;
+  links: string[];
+  linkLabels: readonly string[];
+  outro: string;
+}
+
+function assemble({ subject, greeting, intro, links, linkLabels, outro }: MailParts): RenderedMail {
+  const textParts = [greeting, intro];
+  const htmlParts = [`<p>${escapeHtml(greeting)}</p>`, `<p>${escapeHtml(intro)}</p>`];
+  links.forEach((link, index) => {
+    const label = linkLabels[index] ?? '';
+    textParts.push(`${label}:\n${link}`);
+    htmlParts.push(`<p><a href="${escapeHtml(link)}">${escapeHtml(label)}</a></p>`);
+  });
+  textParts.push(outro);
+  htmlParts.push(`<p>${escapeHtml(outro)}</p>`);
+
+  return {
+    subject,
+    text: `${textParts.join('\n\n')}\n`,
+    html: htmlParts.join('\n'),
+    links,
+  };
+}
+
+/** `29 December 2026`: English, UTC, no time of day. */
+export function formatExpiryDate(date: Date): string {
+  return date.toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+}
+
+/**
+ * The invitee may have no account, so the greeting has no name; the subject and intro name the
+ * workspace, the inviter, the role and the expiry date (none of them the invitee's personal data).
+ */
+function renderInvitation(data: TemplateDataByKind['workspace-invitation']): RenderedMail {
+  return assemble({
+    subject: `You're invited to join ${data.workspaceName} on synapse`,
+    greeting: 'Hi,',
+    intro:
+      `${data.inviterName} invited you to join the workspace ${data.workspaceName} as ${data.role}. ` +
+      `The invitation expires on ${formatExpiryDate(data.expiresAt)}.`,
+    links: [data.url],
+    linkLabels: ['Open the invitation'],
+    outro: 'If you were not expecting this invitation, you can ignore this message.',
+  });
+}
+
 export function renderMail<K extends MailKind>(
   locale: MailLocale,
   kind: K,
   data: TemplateDataByKind[K],
 ): RenderedMail {
+  if (kind === 'workspace-invitation') {
+    return renderInvitation(data as TemplateDataByKind['workspace-invitation']);
+  }
+  const named = kind as NamedMailKind;
+  const namedData = data as TemplateDataByKind[NamedMailKind];
   const strings = LOCALES[locale];
-  const kindStrings = strings.kinds[kind];
-  const values: Record<string, string> = { ...data };
-  const links = LINK_KEYS[kind].map((key) => values[key] ?? '');
-  const greeting = strings.greeting(data.displayName);
-
-  const textParts = [greeting, kindStrings.intro];
-  const htmlParts = [`<p>${escapeHtml(greeting)}</p>`, `<p>${escapeHtml(kindStrings.intro)}</p>`];
-  links.forEach((link, index) => {
-    const label = kindStrings.linkLabels[index] ?? '';
-    textParts.push(`${label}:\n${link}`);
-    htmlParts.push(`<p><a href="${escapeHtml(link)}">${escapeHtml(label)}</a></p>`);
-  });
-  textParts.push(kindStrings.outro);
-  htmlParts.push(`<p>${escapeHtml(kindStrings.outro)}</p>`);
-
-  return {
+  const kindStrings = strings.kinds[named];
+  const values: Record<string, string> = { ...namedData };
+  return assemble({
     subject: kindStrings.subject,
-    text: `${textParts.join('\n\n')}\n`,
-    html: htmlParts.join('\n'),
-    links,
-  };
+    greeting: strings.greeting(namedData.displayName),
+    intro: kindStrings.intro,
+    links: LINK_KEYS[named].map((key) => values[key] ?? ''),
+    linkLabels: kindStrings.linkLabels,
+    outro: kindStrings.outro,
+  });
 }

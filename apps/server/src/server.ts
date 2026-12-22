@@ -14,6 +14,7 @@ import { createMailService, createMailTransport } from './mail/mail-service.js';
 import { createOutboxStore } from './mail/outbox-transport.js';
 import type { Logger } from './logger.js';
 import { CreateWorkspaceLimiter } from './workspaces/limits.js';
+import { InvitationIpLimiter, InvitationLimiter } from './workspaces/invitation-limits.js';
 import { createWorkspaceRepository } from './workspaces/workspace-repository.js';
 import { WorkspaceService } from './workspaces/workspace-service.js';
 
@@ -75,6 +76,8 @@ export function startServer({
         emailSendLimiter: new EmailSendLimiter(),
         signInThrottle: new SignInThrottle(),
         createWorkspaceLimiter: new CreateWorkspaceLimiter(),
+        invitationLimiter: new InvitationLimiter(),
+        invitationIpLimiter: new InvitationIpLimiter(),
       });
       server = serve({ fetch: app.fetch, hostname: config.host, port: config.port }, () => {
         server.off('error', onListenError);

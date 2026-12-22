@@ -13,6 +13,7 @@ import {
   callbackMatchesRequestType,
   changeEmailRedirectFor,
   findAllowedRoute,
+  inviteRedirectFor,
   lengthReasonOf,
   parseAuthBody,
   parseResetLink,
@@ -2134,5 +2135,179 @@ describe('GET /api/me', () => {
     const response = await app.request('/api/me');
 
     expect(response.headers.getSetCookie()).toEqual(['synapse.session_token=new; Path=/']);
+  });
+});
+
+const INVITE_T = 'q1w2e3r4t5y6u7i8o9p0a1s2d3f4g5h6j7k8l9z0x1c';
+const INVITE_C = `/verify-email?next=%2Finvite%2F${INVITE_T}`;
+const INVITE_NEXT = `%2Finvite%2F${INVITE_T}`;
+const inviteLink = (token: string, callback = INVITE_C): string => changeLink(token, callback);
+
+describe('the invite callback helpers', () => {
+  it.each([
+    [undefined, true],
+    ['change-email-confirmation', false],
+    ['change-email-verification', false],
+  ])('pairs the invite callback with the claim %s as %s', (requestType, expected) => {
+    expect(callbackMatchesRequestType(INVITE_C, requestType)).toBe(expected);
+  });
+
+  it('keeps next after the error parameter for an invite callback', () => {
+    expect(verifyErrorLocation(INVITE_C, 'TOKEN_EXPIRED')).toBe(
+      `/verify-email?error=TOKEN_EXPIRED&next=${INVITE_NEXT}`,
+    );
+  });
+
+  it('parseVerifyQuery returns an invite callback as given', () => {
+    const query = parseVerifyQuery(
+      new URLSearchParams(`token=t&callbackURL=${encodeURIComponent(INVITE_C)}`),
+    );
+
+    expect(query).toEqual({ token: 't', callback: INVITE_C });
+  });
+
+  it.each([
+    ['a 44-character token', `${INVITE_C}x`],
+    ['a double encoded one', INVITE_C.replace(/%2F/g, '%252F')],
+    ['an extra parameter', `${INVITE_C}&x=1`],
+  ])('parseVerifyQuery refuses an invite callback with %s', (_label, callback) => {
+    const search = new URLSearchParams(`token=t&callbackURL=${encodeURIComponent(callback)}`);
+
+    expect(parseVerifyQuery(search)).toBeUndefined();
+  });
+
+  it.each([
+    [INVITE_C, INVITE_C],
+    [`${ORIGIN}${INVITE_C}`, INVITE_C],
+    [`${INVITE_C}&error=TOKEN_EXPIRED`, `/verify-email?error=TOKEN_EXPIRED&next=${INVITE_NEXT}`],
+    [
+      '/verify-email?error=USER_NOT_FOUND',
+      `/verify-email?error=USER_NOT_FOUND&next=${INVITE_NEXT}`,
+    ],
+    ['/verify-email?error=OTHER', `/verify-email?error=INVALID_TOKEN&next=${INVITE_NEXT}`],
+    ['/verify-email', `/verify-email?error=INVALID_TOKEN&next=${INVITE_NEXT}`],
+    ['/account?error=TOKEN_EXPIRED', `/verify-email?error=INVALID_TOKEN&next=${INVITE_NEXT}`],
+    [
+      'https://evil.example/verify-email?error=TOKEN_EXPIRED',
+      `/verify-email?error=INVALID_TOKEN&next=${INVITE_NEXT}`,
+    ],
+    ['http://', `/verify-email?error=INVALID_TOKEN&next=${INVITE_NEXT}`],
+    [null, `/verify-email?error=INVALID_TOKEN&next=${INVITE_NEXT}`],
+  ])('turns the library location %s into %s', (location, expected) => {
+    expect(inviteRedirectFor(location, INVITE_C, ORIGIN)).toBe(expected);
+  });
+});
+
+describe('GET /api/auth/verify-email with an invite callback', () => {
+  it('forwards the exact callback and redirects to it with the cookie', async () => {
+    const { app, handler } = harness();
+    const library = new Response(null, { status: 302, headers: { Location: INVITE_C } });
+    library.headers.append('Set-Cookie', 'synapse.session_token=abc; Path=/');
+    handler.mockResolvedValueOnce(library);
+
+    const response = await app.request(inviteLink(SIGN_UP_TOKEN));
+
+    expect(response.status).toBe(302);
+    expect(response.headers.get('location')).toBe(INVITE_C);
+    expect(response.headers.getSetCookie()).toEqual(['synapse.session_token=abc; Path=/']);
+    const request = handler.mock.calls[0]?.[0] as Request;
+    expect(new URL(request.url).searchParams.getAll('callbackURL')).toEqual([INVITE_C]);
+  });
+
+  it.each(['TOKEN_EXPIRED', 'INVALID_TOKEN', 'USER_NOT_FOUND'])(
+    'keeps next on the %s error redirect',
+    async (code) => {
+      const { app, handler } = harness();
+      handler.mockResolvedValueOnce(
+        new Response(null, { status: 302, headers: { Location: `${INVITE_C}&error=${code}` } }),
+      );
+
+      const response = await app.request(inviteLink(SIGN_UP_TOKEN));
+
+      expect(response.headers.get('location')).toBe(
+        `/verify-email?error=${code}&next=${INVITE_NEXT}`,
+      );
+    },
+  );
+
+  it('sends a library redirect elsewhere to the invalid token page with next', async () => {
+    const { app, handler } = harness();
+    handler.mockResolvedValueOnce(
+      new Response(null, { status: 302, headers: { Location: 'https://evil.example/' } }),
+    );
+
+    const response = await app.request(inviteLink(SIGN_UP_TOKEN));
+
+    expect(response.headers.get('location')).toBe(
+      `/verify-email?error=INVALID_TOKEN&next=${INVITE_NEXT}`,
+    );
+  });
+
+  it.each([APPROVE_TOKEN, VERIFY_TOKEN])(
+    'refuses a change-email token without calling the library or going to /account',
+    async (token) => {
+      const { app, handler } = harness();
+
+      const response = await app.request(inviteLink(token));
+
+      expect(response.status).toBe(302);
+      expect(response.headers.get('location')).toBe(
+        `/verify-email?error=INVALID_TOKEN&next=${INVITE_NEXT}`,
+      );
+      expect(handler).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ['no token', `${VERIFY}?callbackURL=${encodeURIComponent(INVITE_C)}`],
+    ['two tokens', `${VERIFY}?token=a&token=b&callbackURL=${encodeURIComponent(INVITE_C)}`],
+    [
+      'a token over 2048 characters',
+      `${VERIFY}?token=${'a'.repeat(2049)}&callbackURL=${encodeURIComponent(INVITE_C)}`,
+    ],
+  ])('keeps next when %s is refused before the library', async (_label, path) => {
+    const { app, handler } = harness();
+
+    const response = await app.request(path);
+
+    expect(response.headers.get('location')).toBe(
+      `/verify-email?error=INVALID_TOKEN&next=${INVITE_NEXT}`,
+    );
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a 44-character token', `${INVITE_C}x`],
+    ['double encoding', INVITE_C.replace(/%2F/g, '%252F')],
+    ['an extra parameter', `${INVITE_C}&x=1`],
+  ])('treats %s as an unknown callback without next', async (_label, callback) => {
+    const { app, handler } = harness();
+
+    const response = await app.request(inviteLink(SIGN_UP_TOKEN, callback));
+
+    expect(response.headers.get('location')).toBe('/verify-email?error=INVALID_TOKEN');
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it('treats two callbackURL parameters as an unknown callback without next', async () => {
+    const { app, handler } = harness();
+    const encoded = encodeURIComponent(INVITE_C);
+
+    const response = await app.request(
+      `${VERIFY}?token=${SIGN_UP_TOKEN}&callbackURL=${encoded}&callbackURL=${encoded}`,
+    );
+
+    expect(response.headers.get('location')).toBe('/verify-email?error=INVALID_TOKEN');
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it('answers a non-redirect library answer as for the plain callback', async () => {
+    const { app, handler } = harness();
+    handler.mockResolvedValueOnce(new Response(JSON.stringify({ code: 'X_Y' }), { status: 500 }));
+
+    const response = await app.request(inviteLink(SIGN_UP_TOKEN));
+
+    expect(response.status).toBe(500);
+    expect((await readError(response)).error.code).toBe('internal_error');
   });
 });

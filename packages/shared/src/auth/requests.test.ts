@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { z } from 'zod';
 import {
+  INVITE_VERIFY_CALLBACK_PATTERN,
   changeEmailRequest,
   changePasswordRequest,
   deleteAccountRequest,
+  inviteVerifyCallback,
   requestPasswordResetRequest,
   resendVerificationRequest,
   resetPasswordRequest,
@@ -121,5 +123,86 @@ describe('request schema specifics', () => {
       token: 'a'.repeat(length),
     });
     expect(result.success).toBe(expected);
+  });
+});
+
+describe('invite verification callback', () => {
+  const token = 'q1w2e3r4t5y6u7i8o9p0a1s2d3f4g5h6j7k8l9z0x1c';
+  const invite = `/verify-email?next=%2Finvite%2F${token}`;
+  const signUpWith = (callbackURL: string) => ({
+    email: 'ada@example.com',
+    password,
+    name: 'Ada',
+    callbackURL,
+  });
+  const resendWith = (callbackURL: string) => ({ email: 'ada@example.com', callbackURL });
+
+  it('inviteVerifyCallback returns the invite callback for a valid token', () => {
+    expect(inviteVerifyCallback(token)).toBe(invite);
+  });
+
+  it.each(['short', `${token}x`, `${token.slice(0, 42)}+`])(
+    'inviteVerifyCallback refuses the token %s',
+    (value) => {
+      expect(() => inviteVerifyCallback(value)).toThrow();
+    },
+  );
+
+  it('the builder output parses on sign-up and resend', () => {
+    expect(signUpRequest.safeParse(signUpWith(inviteVerifyCallback(token))).success).toBe(true);
+    expect(
+      resendVerificationRequest.safeParse(resendWith(inviteVerifyCallback(token))).success,
+    ).toBe(true);
+  });
+
+  it('keeps accepting the plain callback', () => {
+    expect(signUpRequest.safeParse(signUpWith('/verify-email')).success).toBe(true);
+    expect(resendVerificationRequest.safeParse(resendWith('/verify-email')).success).toBe(true);
+  });
+
+  it('the pattern matches the invite callback only as a whole string', () => {
+    expect(INVITE_VERIFY_CALLBACK_PATTERN.test(invite)).toBe(true);
+    expect(INVITE_VERIFY_CALLBACK_PATTERN.test(`${invite}\n`)).toBe(false);
+  });
+
+  const refused: [string, string][] = [
+    ['42-character token', `/verify-email?next=%2Finvite%2F${token.slice(0, 42)}`],
+    ['44-character token', `${invite}x`],
+    ['plus in token', `/verify-email?next=%2Finvite%2F${token.slice(0, 42)}+`],
+    ['slash in token', `/verify-email?next=%2Finvite%2F${token.slice(0, 42)}/`],
+    ['equals in token', `/verify-email?next=%2Finvite%2F${token.slice(0, 42)}=`],
+    ['dot in token', `/verify-email?next=%2Finvite%2F${token.slice(0, 42)}.`],
+    ['lowercase %2f', `/verify-email?next=%2finvite%2f${token}`],
+    ['double slash', `/verify-email?next=%2F%2Finvite%2F${token}`],
+    ['double encoding', `/verify-email?next=%252Finvite%252F${token}`],
+    ['unencoded next', `/verify-email?next=/invite/${token}`],
+    ['second next', `${invite}&next=%2Fw`],
+    ['extra parameter', `${invite}&x=1`],
+    ['hash', `${invite}#`],
+    ['trailing text', `${invite}abc`],
+    ['other next target', '/verify-email?next=%2Faccount'],
+    ['other next target w', '/verify-email?next=%2Fw'],
+    ['trailing slash path', `/verify-email/?next=%2Finvite%2F${token}`],
+    ['other path', '/account?email=changed'],
+    ['absolute plain', 'http://localhost:3300/verify-email'],
+    ['absolute invite', `http://localhost:3300${invite}`],
+  ];
+
+  it.each(refused)('refuses %s on sign-up and resend', (_label, value) => {
+    expect(signUpRequest.safeParse(signUpWith(value)).success).toBe(false);
+    expect(resendVerificationRequest.safeParse(resendWith(value)).success).toBe(false);
+  });
+
+  it('leaves the other request schemas strict about their callbacks', () => {
+    expect(
+      changeEmailRequest.safeParse({ newEmail: 'ada@example.com', callbackURL: invite }).success,
+    ).toBe(false);
+    expect(
+      requestPasswordResetRequest.safeParse({ email: 'ada@example.com', redirectTo: invite })
+        .success,
+    ).toBe(false);
+    expect(
+      signInRequest.safeParse({ email: 'ada@example.com', password, callbackURL: invite }).success,
+    ).toBe(false);
   });
 });

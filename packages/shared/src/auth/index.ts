@@ -7,6 +7,9 @@ export {
   passwordSchema,
 } from './fields.js';
 export {
+  INVITE_VERIFY_CALLBACK_PATTERN,
+  VERIFY_EMAIL_CALLBACK,
+  inviteVerifyCallback,
   changeEmailRequest,
   changePasswordRequest,
   deleteAccountRequest,

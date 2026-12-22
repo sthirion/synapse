@@ -49,6 +49,16 @@ const MAILS: RenderedKind[] = [
   ['change-email-approve', { displayName: 'Ada', url: `${BASE}/approve?token=c1` }],
   ['change-email-verify', { displayName: 'Ada', url: `${BASE}/change-verify?token=c2` }],
   ['account-deleted', { displayName: 'Ada' }],
+  [
+    'workspace-invitation',
+    {
+      inviterName: 'Grace',
+      workspaceName: 'Training team',
+      role: 'editor',
+      url: `${BASE}/invite/t0ken`,
+      expiresAt: new Date('2026-12-29T10:00:00Z'),
+    },
+  ],
 ];
 
 interface Harness {
@@ -109,7 +119,7 @@ function headersWithoutRequestId(response: Response): [string, string][] {
 }
 
 describe('GET /api/dev/outbox returns the mail of one address (AC-014)', () => {
-  it('GET /api/dev/outbox with a mixed-case address returns all six kinds oldest first with the five public fields', async () => {
+  it('GET /api/dev/outbox with a mixed-case address returns every kind oldest first with the five public fields', async () => {
     // Given
     const { app, mail } = harness();
     await sendAll(mail, ADA);
@@ -362,7 +372,7 @@ describe('no address, link or internals in logs and errors (AC-017)', () => {
     return { mail, lines };
   }
 
-  it('smtp sends of all six kinds succeed and log no address and no link', async () => {
+  it('smtp sends of every kind succeed and log no address and no link', async () => {
     // Given
     const sent: unknown[] = [];
     const { mail, lines } = smtpHarness({
@@ -376,13 +386,13 @@ describe('no address, link or internals in logs and errors (AC-017)', () => {
     await sendAll(mail, ADA);
 
     // Then
-    expect(sent).toHaveLength(6);
+    expect(sent).toHaveLength(MAILS.length);
     const output = lines.join('');
     expect(output).not.toContain(ADA);
     expect(output).not.toContain('http');
   });
 
-  it('smtp sends of all six kinds fail with an error quoting the address and log only kind and userId', async () => {
+  it('smtp sends of every kind fail with an error quoting the address and log only kind and userId', async () => {
     // Given
     const { mail, lines } = smtpHarness({
       sendMail: () =>
@@ -394,7 +404,7 @@ describe('no address, link or internals in logs and errors (AC-017)', () => {
 
     // Then
     const parsed = lines.map((line) => JSON.parse(line) as Record<string, unknown>);
-    expect(parsed).toHaveLength(6);
+    expect(parsed).toHaveLength(MAILS.length);
     for (const [index, line] of parsed.entries()) {
       expect(line).toMatchObject({ level: 'warn', msg: 'mail_send_failed', userId: 'user-1' });
       expect(line['kind']).toBe((MAILS[index] as RenderedKind)[0]);

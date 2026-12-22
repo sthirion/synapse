@@ -4,6 +4,7 @@ import type { Logger } from './logger.js';
 import {
   isApiPath,
   isSafeRequestId,
+  loggablePath,
   originCheck,
   requestId,
   requestLog,
@@ -121,5 +122,35 @@ describe('originCheck', () => {
   it('does not check non-API paths', async () => {
     const response = await buildApp().request('/not-api', { method: 'POST' });
     expect(response.status).toBe(200);
+  });
+});
+
+describe('loggablePath', () => {
+  const token = 'q1w2e3r4t5y6u7i8o9p0a1s2d3f4g5h6j7k8l9z0x1c';
+
+  it.each([
+    [`/invite/${token}`, '/invite/:token'],
+    [`/invite/${token}/x`, '/invite/:token'],
+    ['/invite/', '/invite/:token'],
+    [`/api/invitations/${token}`, '/api/invitations/:token'],
+    [`/api/invitations/${token}/x`, '/api/invitations/:token'],
+    ['/api/invitations/accept/x', '/api/invitations/:token'],
+    ['/api/auth/reset-password/tok3n', '/api/auth/reset-password/:token'],
+  ])('logs %s as %s', (path, logged) => {
+    expect(loggablePath(path)).toBe(logged);
+  });
+
+  it.each([
+    '/invite',
+    '/invited/x',
+    '/api/invitations',
+    '/api/invitations/accept',
+    '/api/invitations/decline',
+    '/api/workspaces/6f1c2a7e-3b4d-4e5f-8a9b-0c1d2e3f4a5b/invitations',
+    '/api/workspaces/6f1c2a7e-3b4d-4e5f-8a9b-0c1d2e3f4a5b/invitations/abc/resend',
+    '/api/health',
+    '/api/auth/reset-password',
+  ])('leaves %s as it is', (path) => {
+    expect(loggablePath(path)).toBe(path);
   });
 });

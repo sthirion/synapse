@@ -9,6 +9,11 @@ import { createAuth, createAuthGateway, type AuthGateway } from './auth/auth.js'
 import { EmailSendLimiter, SignInThrottle } from './auth/limits.js';
 import { createConfiguredPasswordPolicy } from './auth/password-policy.js';
 import { CreateWorkspaceLimiter } from './workspaces/limits.js';
+import { InvitationIpLimiter, InvitationLimiter } from './workspaces/invitation-limits.js';
+import {
+  createInvitationRepository,
+  type InvitationRepository,
+} from './workspaces/invitation-repository.js';
 import { createWorkspaceRepository } from './workspaces/workspace-repository.js';
 import { WorkspaceService } from './workspaces/workspace-service.js';
 import { loadConfig, type Config } from './config.js';
@@ -260,6 +265,8 @@ export interface AuthHarnessOptions {
   database?: { db: Database; sqlite: SqliteConnection.Database };
   /** Awaited before every call into the library, so a test can hold requests inside it. */
   beforeLibrary?: (request: Request) => Promise<void> | void;
+  /** Wraps or replaces the invitation repository, for example with one that throws mid-write. */
+  invitationRepository?: (real: InvitationRepository) => InvitationRepository;
   /** Replaces the personal-workspace step of the sign-up hook, for example one that throws. */
   onUserCreated?: (userId: string) => void;
   /** Mounts extra routes, for example one protected with `requireUser`. */
@@ -416,6 +423,10 @@ export function createAuthHarness(options: AuthHarnessOptions = {}) {
   const createWorkspaceLimiter = new CreateWorkspaceLimiter(
     options.now ? { now: options.now } : {},
   );
+  const invitationLimiter = new InvitationLimiter(options.now ? { now: options.now } : {});
+  const invitationIpLimiter = new InvitationIpLimiter(options.now ? { now: options.now } : {});
+  const clock = options.now;
+  const realInvitationRepository = createInvitationRepository(db);
   const workspaceService = new WorkspaceService(createWorkspaceRepository(db));
   const realGateway = createAuthGateway(
     createAuth(config, db, mail, logger, passwordPolicy, {
@@ -440,6 +451,11 @@ export function createAuthHarness(options: AuthHarnessOptions = {}) {
     emailSendLimiter: limitsOn ? emailSendLimiter : false,
     signInThrottle: limitsOn ? signInThrottle : false,
     createWorkspaceLimiter: limitsOn ? createWorkspaceLimiter : false,
+    invitationLimiter: limitsOn ? invitationLimiter : false,
+    invitationIpLimiter: limitsOn ? invitationIpLimiter : false,
+    invitationRepository:
+      options.invitationRepository?.(realInvitationRepository) ?? realInvitationRepository,
+    ...(clock ? { now: () => new Date(clock()) } : {}),
     config,
     logger,
     db,
@@ -541,6 +557,8 @@ export function createAuthHarness(options: AuthHarnessOptions = {}) {
     emailSendLimiter,
     signInThrottle,
     createWorkspaceLimiter,
+    invitationLimiter,
+    invitationIpLimiter,
     workspaceService,
     /** The number of calls that reached `AuthGateway.handler`. */
     get libraryCalls(): number {

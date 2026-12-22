@@ -2,6 +2,7 @@ import { betterAuth } from 'better-auth';
 import type { BetterAuthOptions } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { hashPassword, verifyPassword } from 'better-auth/crypto';
+import { INVITE_VERIFY_CALLBACK_PATTERN } from '@synapse/shared';
 import type { Config } from '../config.js';
 import {
   authIdentities,
@@ -12,11 +13,17 @@ import {
 } from '../db/schema.js';
 import type { Database } from '../db/database.js';
 import type { Logger } from '../logger.js';
+import { sendWithoutWaiting } from '../mail/send-without-waiting.js';
 import { renderMail } from '../mail/templates.js';
 import type { MailKind, MailMessage, MailService } from '../mail/types.js';
 import type { AuthSession, AuthUser } from '../middleware.js';
 import { isSafeRequestId, REQUEST_ID_HEADER } from '../request-id.js';
-import { DEFAULT_RATE_RULE, RATE_LIMIT_CUSTOM_RULES, type EmailSendLimiter } from './limits.js';
+import {
+  AUTH_IP_ADDRESS_OPTIONS,
+  DEFAULT_RATE_RULE,
+  RATE_LIMIT_CUSTOM_RULES,
+  type EmailSendLimiter,
+} from './limits.js';
 import { createPasswordHook } from './password-hook.js';
 import type { PasswordPolicy } from './password-policy.js';
 
@@ -72,9 +79,36 @@ export function verifyPasswordNfkc(data: { hash: string; password: string }): Pr
   return verifyPassword({ hash: data.hash, password: data.password.normalize('NFKC') });
 }
 
-export function buildVerificationUrl(publicOrigin: string, token: string): string {
-  const callback = encodeURIComponent(VERIFY_EMAIL_PATH);
-  return `${publicOrigin}${AUTH_BASE_PATH}/verify-email?token=${encodeURIComponent(token)}&callbackURL=${callback}`;
+export function buildVerificationUrl(
+  publicOrigin: string,
+  token: string,
+  callback: string = VERIFY_EMAIL_PATH,
+): string {
+  return `${publicOrigin}${AUTH_BASE_PATH}/verify-email?token=${encodeURIComponent(token)}&callbackURL=${encodeURIComponent(callback)}`;
+}
+
+/** True only for the exact invite callback of one token (see `INVITE_VERIFY_CALLBACK_PATTERN`). */
+export function isInviteCallback(value: string): boolean {
+  return INVITE_VERIFY_CALLBACK_PATTERN.test(value);
+}
+
+/**
+ * The callback of the verification mail: the request's own `callbackURL`, read from the library's
+ * link, when it is exactly an invite callback; every other case (no or bad url, no or two
+ * `callbackURL` parameters, any other value such as the library default `/`) is the plain callback.
+ */
+export function verificationCallbackOf(libraryUrl: string | undefined): string {
+  if (libraryUrl === undefined) return VERIFY_EMAIL_PATH;
+  let callbacks: string[];
+  try {
+    callbacks = new URL(libraryUrl).searchParams.getAll('callbackURL');
+  } catch {
+    return VERIFY_EMAIL_PATH;
+  }
+  const [callback] = callbacks;
+  return callbacks.length === 1 && callback !== undefined && isInviteCallback(callback)
+    ? callback
+    : VERIFY_EMAIL_PATH;
 }
 
 /** The link in the reset mail; the library's own `url` is not used. */
@@ -125,21 +159,6 @@ interface LibraryUser {
   name: string;
 }
 
-/**
- * Starts a send and returns at once: the library awaits its callbacks, and an awaited send would
- * show whether the address is known. A failure is logged with the kind and user id only.
- */
-function sendWithoutWaiting(mail: MailService, logger: Logger, message: MailMessage): void {
-  const failed = (): void => {
-    logger.warn('mail_send_failed', { kind: message.kind, userId: message.userId });
-  };
-  try {
-    mail.send(message).catch(failed);
-  } catch {
-    failed();
-  }
-}
-
 function toMessage(
   kind: MailKind,
   user: LibraryUser,
@@ -176,9 +195,11 @@ export function createMailCallbacks(
       {
         user,
         token,
+        url: libraryUrl,
       }: {
         user: LibraryUser;
         token: string;
+        url?: string;
       },
       request?: Request,
     ): Promise<void> => {
@@ -198,7 +219,11 @@ export function createMailCallbacks(
         }
         return Promise.resolve();
       }
-      const url = buildVerificationUrl(config.publicOrigin, token);
+      const url = buildVerificationUrl(
+        config.publicOrigin,
+        token,
+        verificationCallbackOf(libraryUrl),
+      );
       const rendered = renderMail('en', 'verify-email', { displayName: user.name, url });
       sendWithoutWaiting(mail, logger, toMessage('verify-email', user, rendered));
       return Promise.resolve();
@@ -339,7 +364,7 @@ export function createAuthOptions(
       cookiePrefix: SESSION_COOKIE_PREFIX,
       useSecureCookies: config.nodeEnv === 'production',
       defaultCookieAttributes: { httpOnly: true, sameSite: 'lax' },
-      ipAddress: { ipAddressHeaders: ['x-forwarded-for'] },
+      ipAddress: AUTH_IP_ADDRESS_OPTIONS,
       database: { generateId: 'uuid' },
     },
     databaseHooks: {

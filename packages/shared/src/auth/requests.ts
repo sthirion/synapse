@@ -7,7 +7,28 @@ import {
   passwordSchema,
 } from './fields.js';
 
-const verifyCallback = z.literal('/verify-email');
+import { INVITATION_TOKEN_LENGTH, invitationTokenSchema } from '../workspaces/requests.js';
+
+export const VERIFY_EMAIL_CALLBACK = '/verify-email';
+const INVITE_CALLBACK_PREFIX = `${VERIFY_EMAIL_CALLBACK}?next=%2Finvite%2F`;
+
+/**
+ * The invite callback, matched as one exact string: never decoded and checked again, never parsed
+ * into parameters.
+ */
+export const INVITE_VERIFY_CALLBACK_PATTERN = new RegExp(
+  `^\\/verify-email\\?next=%2Finvite%2F[A-Za-z0-9_-]{${INVITATION_TOKEN_LENGTH}}$`,
+);
+
+/** The callback that returns an invitee to their invitation after email verification. */
+export function inviteVerifyCallback(token: string): string {
+  return `${INVITE_CALLBACK_PREFIX}${invitationTokenSchema.parse(token)}`;
+}
+
+const verifyCallback = z.union([
+  z.literal(VERIFY_EMAIL_CALLBACK),
+  z.string().regex(INVITE_VERIFY_CALLBACK_PATTERN),
+]);
 
 export const signUpRequest = z.strictObject({
   email: emailSchema,
