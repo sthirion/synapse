@@ -8,7 +8,7 @@ import { HTTPException } from 'hono/http-exception';
 import type { z } from 'zod';
 import type { PasswordField } from './auth/password-hook.js';
 
-export type ErrorStatus = 400 | 401 | 403 | 404 | 413 | 429 | 500;
+export type ErrorStatus = 400 | 401 | 403 | 404 | 409 | 413 | 429 | 500;
 
 export abstract class AppError extends Error {
   abstract readonly status: ErrorStatus;
@@ -87,6 +87,61 @@ export class NotFoundError extends AppError {
 
   constructor() {
     super('Not found.');
+  }
+}
+
+/** The workspace does not exist or the caller is no member: one answer, so ids cannot be probed. */
+export class WorkspaceNotFoundError extends AppError {
+  readonly status = 404;
+  readonly code = 'workspace_not_found';
+
+  constructor() {
+    super('Workspace not found.');
+  }
+}
+
+export class MemberNotFoundError extends AppError {
+  readonly status = 404;
+  readonly code = 'member_not_found';
+
+  constructor() {
+    super('Member not found.');
+  }
+}
+
+export class ConfirmationMismatchError extends AppError {
+  readonly status = 400;
+  readonly code = 'confirmation_mismatch';
+
+  constructor() {
+    super('The confirmation does not match.');
+  }
+}
+
+export class CannotModifyOwnerError extends AppError {
+  readonly status = 403;
+  readonly code = 'cannot_modify_owner';
+
+  constructor() {
+    super('The owner cannot be changed or removed.');
+  }
+}
+
+export class OwnerCannotLeaveError extends AppError {
+  readonly status = 409;
+  readonly code = 'owner_cannot_leave';
+
+  constructor() {
+    super('The owner cannot leave; transfer ownership first.');
+  }
+}
+
+export class CannotModifySelfError extends AppError {
+  readonly status = 409;
+  readonly code = 'cannot_modify_self';
+
+  constructor() {
+    super('You cannot change or remove yourself here.');
   }
 }
 

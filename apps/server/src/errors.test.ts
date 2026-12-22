@@ -2,7 +2,13 @@ import { ApiError, passwordRejectedError } from '@synapse/shared';
 import { HTTPException } from 'hono/http-exception';
 import { describe, expect, it } from 'vitest';
 import {
+  CannotModifyOwnerError,
+  CannotModifySelfError,
+  ConfirmationMismatchError,
   ForbiddenError,
+  MemberNotFoundError,
+  OwnerCannotLeaveError,
+  WorkspaceNotFoundError,
   NotFoundError,
   OriginRejectedError,
   PasswordRejectedError,
@@ -27,12 +33,49 @@ describe('mapError', () => {
     [new OriginRejectedError(), 403, 'origin_rejected', 'Origin not allowed.'],
     [new NotFoundError(), 404, 'not_found', 'Not found.'],
     [new PayloadTooLargeError(), 413, 'payload_too_large', 'Payload too large.'],
+    [new WorkspaceNotFoundError(), 404, 'workspace_not_found', 'Workspace not found.'],
+    [new MemberNotFoundError(), 404, 'member_not_found', 'Member not found.'],
+    [
+      new ConfirmationMismatchError(),
+      400,
+      'confirmation_mismatch',
+      'The confirmation does not match.',
+    ],
+    [
+      new CannotModifyOwnerError(),
+      403,
+      'cannot_modify_owner',
+      'The owner cannot be changed or removed.',
+    ],
+    [
+      new OwnerCannotLeaveError(),
+      409,
+      'owner_cannot_leave',
+      'The owner cannot leave; transfer ownership first.',
+    ],
+    [
+      new CannotModifySelfError(),
+      409,
+      'cannot_modify_self',
+      'You cannot change or remove yourself here.',
+    ],
   ])('maps %s', (error, status, code, message) => {
     const mapped = mapError(error);
     expect(mapped.status).toBe(status);
     expect(mapped.unexpected).toBe(false);
     expect(mapped.body.error).toMatchObject({ code, message });
     expect(ApiError.safeParse(mapped.body).success).toBe(true);
+  });
+
+  it.each([
+    new WorkspaceNotFoundError(),
+    new MemberNotFoundError(),
+    new ConfirmationMismatchError(),
+    new CannotModifyOwnerError(),
+    new OwnerCannotLeaveError(),
+    new CannotModifySelfError(),
+  ])('gives %s a body with only code and message', (error) => {
+    expect(Object.keys(mapError(error).body.error).sort()).toEqual(['code', 'message']);
   });
 
   it('maps a rate limit to 429 rate_limited and carries its Retry-After seconds', () => {

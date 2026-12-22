@@ -6,8 +6,9 @@ import {
 import type { App } from '../app.js';
 import type { AuthGateway } from '../auth/auth.js';
 import { requireUser } from '../auth/require-user.js';
-import { RateLimitedError, ValidationError, toDetails } from '../errors.js';
+import { RateLimitedError } from '../errors.js';
 import type { Logger } from '../logger.js';
+import { parseJsonBody } from './parse-body.js';
 import type { CreateWorkspaceLimiter } from './limits.js';
 import type { WorkspaceService } from './workspace-service.js';
 
@@ -39,14 +40,7 @@ export function registerWorkspaceRoutes(
   );
 
   app.post(WORKSPACES_PATH, requireUser(auth), async (c) => {
-    let json: unknown;
-    try {
-      json = JSON.parse(await c.req.text());
-    } catch {
-      throw new ValidationError([{ path: '', message: 'Body must be valid JSON.' }]);
-    }
-    const parsed = createWorkspaceRequest.safeParse(json);
-    if (!parsed.success) throw new ValidationError(toDetails(parsed.error));
+    const { name } = await parseJsonBody(c, createWorkspaceRequest);
 
     const userId = c.get('user').id;
     // After validation, so a refused request never counts toward the limit.
@@ -55,7 +49,7 @@ export function registerWorkspaceRoutes(
       logger.info('workspace_create_limited', { requestId: c.get('requestId'), userId });
       throw new RateLimitedError(attempt.retryAfterSeconds);
     }
-    const workspace = service.create(userId, parsed.data.name);
+    const workspace = service.create(userId, name);
     logger.info('workspace_created', {
       requestId: c.get('requestId'),
       userId,
