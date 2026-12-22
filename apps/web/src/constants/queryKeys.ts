@@ -5,4 +5,6 @@ export const QUERY_KEYS = {
   workspaces: ['workspaces'],
   workspace: (id: string) => ['workspace', id] as const,
   members: (id: string) => ['members', id] as const,
+  invitations: (id: string) => ['invitations', id] as const,
+  invitation: (token: string) => ['invitation', token] as const,
 } as const;

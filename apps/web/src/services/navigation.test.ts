@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_DESTINATION, safeNextPath, signInPathFor } from './navigation';
+import { TOKEN } from '../test/workspaceFixtures';
+import {
+  DEFAULT_DESTINATION,
+  acceptedNextPath,
+  authPathFor,
+  emailFromState,
+  nextFromState,
+  safeNextPath,
+  signInPathFor,
+} from './navigation';
 
 describe('safeNextPath', () => {
   it.each([
@@ -55,4 +64,43 @@ describe('signInPathFor', () => {
   it('encodes the path, search and hash', () => {
     expect(signInPathFor('/some/path?x=1#y')).toBe('/signin?next=%2Fsome%2Fpath%3Fx%3D1%23y');
   });
+});
+
+describe('acceptedNextPath', () => {
+  it('returns the safe path', () => {
+    expect(acceptedNextPath('/invite/abc')).toBe('/invite/abc');
+  });
+
+  it.each([null, undefined, '', '//evil.example', 'https://evil.example/', '/signin', '/w'])(
+    'returns null for %j',
+    (next) => {
+      expect(acceptedNextPath(next)).toBeNull();
+    },
+  );
+});
+
+describe('authPathFor', () => {
+  it('adds the encoded accepted next', () => {
+    expect(authPathFor('/signup', `/invite/${TOKEN}`)).toBe(`/signup?next=%2Finvite%2F${TOKEN}`);
+  });
+
+  it('is the bare page for a rejected or missing next', () => {
+    expect(authPathFor('/signin', '//evil.example')).toBe('/signin');
+    expect(authPathFor('/signin', null)).toBe('/signin');
+  });
+});
+
+describe('state readers', () => {
+  it('reads strings from an object', () => {
+    expect(emailFromState({ email: 'a@example.com' })).toBe('a@example.com');
+    expect(nextFromState({ next: '/x' })).toBe('/x');
+  });
+
+  it.each([undefined, null, 'text', {}, { email: 42, next: 42 }])(
+    'returns an empty string for %j',
+    (state) => {
+      expect(emailFromState(state)).toBe('');
+      expect(nextFromState(state)).toBe('');
+    },
+  );
 });

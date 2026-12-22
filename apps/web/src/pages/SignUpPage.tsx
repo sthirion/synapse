@@ -1,7 +1,7 @@
 import type { SignUpRequest } from '@synapse/shared';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router';
+import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { FormAlert } from '../components/FormAlert';
 import { PasswordField } from '../components/PasswordField';
 import { RedirectIfSignedIn } from '../components/RedirectIfSignedIn';
@@ -9,7 +9,8 @@ import { SubmitButton } from '../components/SubmitButton';
 import { TextField } from '../components/TextField';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { useFormSubmit } from '../hooks/useFormSubmit';
-import { VERIFY_CALLBACK, signUp } from '../services/auth';
+import { signUp, verifyCallbackFor } from '../services/auth';
+import { acceptedNextPath, emailFromState } from '../services/navigation';
 import { mapPasswordRejection } from '../services/passwordRejection';
 import { validateDisplayName, validateEmail, validateNewPassword } from '../services/validation';
 
@@ -20,7 +21,10 @@ const FIELD_ORDER: readonly SignUpField[] = ['email', 'name', 'password'];
 function SignUpForm() {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const [email, setEmail] = useState('');
+  const [searchParams] = useSearchParams();
+  const { state } = useLocation();
+  const next = searchParams.get('next');
+  const [email, setEmail] = useState(emailFromState(state));
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
   const form = useFormSubmit<SignUpField, SignUpRequest>({
@@ -42,7 +46,7 @@ function SignUpForm() {
             email: emailResult.value,
             name: nameResult.value,
             password: passwordResult.value,
-            callbackURL: VERIFY_CALLBACK,
+            callbackURL: verifyCallbackFor(next),
           },
         };
       }
@@ -58,7 +62,10 @@ function SignUpForm() {
     send: async (body) => {
       await signUp(body);
       // The address travels in navigation state only, never in the URL.
-      await navigate('/signup/check-email', { state: { email: body.email } });
+      const accepted = acceptedNextPath(next);
+      await navigate('/signup/check-email', {
+        state: { email: body.email, ...(accepted ? { next: accepted } : {}) },
+      });
     },
     mapError: (error) => mapPasswordRejection(error, 'password'),
   });

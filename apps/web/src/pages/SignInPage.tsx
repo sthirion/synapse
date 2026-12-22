@@ -14,7 +14,7 @@ import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { useFormSubmit, type FormErrors } from '../hooks/useFormSubmit';
 import type { ApiRequestError } from '../services/api';
 import { signIn } from '../services/auth';
-import { safeNextPath } from '../services/navigation';
+import { authPathFor, emailFromState, safeNextPath } from '../services/navigation';
 import { validateEmail, validateExistingPassword } from '../services/validation';
 
 type SignInField = 'email' | 'password';
@@ -26,7 +26,11 @@ function SignInForm({ onSubmitStart }: { readonly onSubmitStart: () => void }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [searchParams] = useSearchParams();
-  const [email, setEmail] = useState('');
+  const { state } = useLocation();
+  const next = searchParams.get('next');
+  // The invited email, handed over in navigation state: it prefills the field and stays editable.
+  const invitedEmail = emailFromState(state);
+  const [email, setEmail] = useState(invitedEmail);
   const [password, setPassword] = useState('');
   // The address that was refused as unverified, for the "Send another link" button.
   const [unverifiedEmail, setUnverifiedEmail] = useState<string | null>(null);
@@ -72,7 +76,7 @@ function SignInForm({ onSubmitStart }: { readonly onSubmitStart: () => void }) {
       setUnverifiedEmail(null);
       await signIn(body);
       await queryClient.refetchQueries({ queryKey: QUERY_KEYS.me });
-      await navigate(safeNextPath(searchParams.get('next')), { replace: true });
+      await navigate(safeNextPath(next), { replace: true });
     },
     mapError: mapSignInError,
     onError: handleSignInFailure,
@@ -114,14 +118,19 @@ function SignInForm({ onSubmitStart }: { readonly onSubmitStart: () => void }) {
         alertKey={form.failedSubmits}
       />
       {unverifiedEmail && form.errors.form === 'signIn.notVerified' ? (
-        <ResendLinkButton email={unverifiedEmail} />
+        <ResendLinkButton email={unverifiedEmail} next={next} />
       ) : null}
       <SubmitButton
         pending={form.pending}
         label={t('signIn.submit')}
         busyLabel={t('signIn.submitting')}
       />
-      <Link to="/signup">{t('signIn.createAccount')}</Link>
+      <Link
+        to={authPathFor('/signup', next)}
+        {...(invitedEmail ? { state: { email: invitedEmail } } : {})}
+      >
+        {t('signIn.createAccount')}
+      </Link>
     </form>
   );
 }

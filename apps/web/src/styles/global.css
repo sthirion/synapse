@@ -427,6 +427,40 @@ main:focus {
   border-color: var(--color-error);
 }
 
+.member-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-2);
+  padding: 0;
+  list-style: none;
+}
+
+/* Controls stack below the text so a long name or address never forces a horizontal scroll. */
+.member-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-1) 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.member-row__name,
+.member-row__email,
+.member-row__detail {
+  margin: 0;
+}
+
+.member-row__name {
+  font-weight: 600;
+}
+
+.member-row__controls {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
 @media (min-width: 40rem) {
   .actions {
     flex-direction: row;

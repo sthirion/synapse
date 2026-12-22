@@ -17,6 +17,7 @@ import {
   type Handler,
 } from '../test/fetchMock';
 import { renderApp } from '../test/renderApp';
+import { TOKEN } from '../test/workspaceFixtures';
 
 const SIGN_IN = 'POST /api/auth/sign-in/email';
 const RESEND = 'POST /api/auth/send-verification-email';
@@ -41,7 +42,9 @@ function installSignIn(signInHandler: Handler, extra: Record<string, Handler> = 
   });
 }
 
-async function openSignIn(path: string | { pathname: string; state?: unknown } = '/signin') {
+async function openSignIn(
+  path: string | { pathname: string; search?: string; state?: unknown } = '/signin',
+) {
   const user = userEvent.setup();
   const rendered = renderApp(path);
   await screen.findByLabelText('Email');
@@ -620,5 +623,128 @@ describe('SignInPage with an active session', () => {
     await openSignIn();
 
     expect(requestsBesidesSession(fetchMock)).toEqual([]);
+  });
+});
+
+const INVITE_NEXT = `?next=${encodeURIComponent(`/invite/${TOKEN}`)}`;
+const PREVIEW = `GET /api/invitations/${TOKEN}`;
+const UNSAFE_NEXT = [
+  'https://evil.example/x',
+  '//evil.example',
+  '/\\evil.example',
+  'javascript:alert(1)',
+  '/signin',
+  `/${'a'.repeat(2048)}`,
+];
+
+describe('SignInPage with an invitation next (AC-13, AC-18)', () => {
+  const previewStub = { [PREVIEW]: pending };
+
+  it('prefills the invited email from navigation state and keeps it editable', async () => {
+    installSignIn(ok, previewStub);
+    const { user } = await openSignIn({
+      pathname: '/signin',
+      search: INVITE_NEXT,
+      state: { email: 'invited@example.com' },
+    });
+
+    expect(screen.getByLabelText('Email')).toHaveValue('invited@example.com');
+    expect(requestsTo(fetchMock, PREVIEW)).toBe(0);
+    await user.type(screen.getByLabelText('Email'), 'x');
+    expect(screen.getByLabelText('Email')).toHaveValue('invited@example.comx');
+  });
+
+  it('never reads the email from the URL', async () => {
+    installSignIn(ok, previewStub);
+    await openSignIn(`/signin${INVITE_NEXT}&email=evil%40example.com`);
+
+    expect(screen.getByLabelText('Email')).toHaveValue('');
+  });
+
+  it('keeps next and the email state on the Create an account link', async () => {
+    installSignIn(ok, previewStub);
+    const { user, router } = await openSignIn({
+      pathname: '/signin',
+      search: INVITE_NEXT,
+      state: { email: 'invited@example.com' },
+    });
+    const link = screen.getByRole('link', { name: 'Create an account' });
+
+    expect(link).toHaveAttribute('href', `/signup${INVITE_NEXT}`);
+    await user.click(link);
+
+    await screen.findByRole('heading', { level: 1, name: 'Create an account' });
+    expect(router.state.location.state).toEqual({ email: 'invited@example.com' });
+    expect(screen.getByLabelText('Email')).toHaveValue('invited@example.com');
+  });
+
+  it.each(UNSAFE_NEXT)('leaves next off the Create an account link for %s', async (next) => {
+    installSignIn(ok);
+    await openSignIn(`/signin?next=${encodeURIComponent(next)}`);
+
+    expect(screen.getByRole('link', { name: 'Create an account' })).toHaveAttribute(
+      'href',
+      '/signup',
+    );
+  });
+
+  it('replaces the location with the invitation after a successful sign-in', async () => {
+    installSignIn(ok, previewStub);
+    const { user, router } = await openSignIn(`/signin${INVITE_NEXT}`);
+
+    await fillAndSubmit(user, VALID_EMAIL, VALID_PASSWORD);
+
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/invite/${TOKEN}`));
+    expect(router.state.historyAction).toBe('REPLACE');
+  });
+
+  it.each(UNSAFE_NEXT)('goes to /w after sign-in with the unsafe next %s', async (next) => {
+    installSignIn(ok);
+    const { user, router } = await openSignIn(`/signin?next=${encodeURIComponent(next)}`);
+
+    await fillAndSubmit(user, VALID_EMAIL, VALID_PASSWORD);
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/w'));
+    expect(router.state.location.search).toBe('');
+  });
+
+  it('resends with the invitation callback when the sign-in answers email_not_verified', async () => {
+    installSignIn(() => apiErrorResponse(403, 'email_not_verified'), {
+      ...previewStub,
+      [RESEND]: ok,
+    });
+    const { user } = await openSignIn(`/signin${INVITE_NEXT}`);
+    await fillAndSubmit(user, VALID_EMAIL, VALID_PASSWORD);
+
+    await user.click(await screen.findByRole('button', { name: 'Send another link' }));
+
+    await screen.findByRole('status');
+    expect(bodiesSentTo(fetchMock, RESEND)).toEqual([
+      { email: 'ada@example.com', callbackURL: `/verify-email?next=%2Finvite%2F${TOKEN}` },
+    ]);
+  });
+
+  it.each([...UNSAFE_NEXT, '/account', `/invite/${TOKEN}?x=1`, `/invite/${'T'.repeat(42)}`])(
+    'resends with the plain callback for the next %s',
+    async (next) => {
+      installSignIn(() => apiErrorResponse(403, 'email_not_verified'), { [RESEND]: ok });
+      const { user } = await openSignIn(`/signin?next=${encodeURIComponent(next)}`);
+      await fillAndSubmit(user, VALID_EMAIL, VALID_PASSWORD);
+
+      await user.click(await screen.findByRole('button', { name: 'Send another link' }));
+
+      await screen.findByRole('status');
+      expect(bodiesSentTo(fetchMock, RESEND)).toEqual([
+        { email: 'ada@example.com', callbackURL: '/verify-email' },
+      ]);
+    },
+  );
+
+  it('sends a signed-in visitor straight to the invitation', async () => {
+    installFetch({ 'GET /api/me': signedInAs('Ada'), [PREVIEW]: pending });
+    const { router } = renderApp(`/signin${INVITE_NEXT}`);
+
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/invite/${TOKEN}`));
+    expect(router.state.historyAction).toBe('REPLACE');
   });
 });

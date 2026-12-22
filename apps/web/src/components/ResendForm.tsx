@@ -1,8 +1,10 @@
-import { VERIFY_CALLBACK, resendVerification } from '../services/auth';
+import { resendVerification, verifyCallbackFor } from '../services/auth';
 import { EmailRequestForm } from './EmailRequestForm';
 
 interface ResendFormProps {
   readonly initialEmail: string;
+  /** The raw `next`: only an invitation path changes the callback. */
+  readonly next?: string | null;
 }
 
 const MESSAGES = {
@@ -13,13 +15,13 @@ const MESSAGES = {
   rateLimited: 'resend.rateLimited',
 } as const;
 
-function sendVerificationLink(email: string) {
-  return resendVerification({ email, callbackURL: VERIFY_CALLBACK });
-}
-
 /** Asks for a new verification link. */
-export function ResendForm({ initialEmail }: ResendFormProps) {
+export function ResendForm({ initialEmail, next }: ResendFormProps) {
   return (
-    <EmailRequestForm initialEmail={initialEmail} send={sendVerificationLink} messages={MESSAGES} />
+    <EmailRequestForm
+      initialEmail={initialEmail}
+      send={(email) => resendVerification({ email, callbackURL: verifyCallbackFor(next) })}
+      messages={MESSAGES}
+    />
   );
 }

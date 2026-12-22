@@ -1,16 +1,18 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useFormSubmit } from '../hooks/useFormSubmit';
-import { VERIFY_CALLBACK, resendVerification } from '../services/auth';
+import { resendVerification, verifyCallbackFor } from '../services/auth';
 import { FormAlert } from './FormAlert';
 
 interface ResendLinkButtonProps {
   /** An address that already passed the email schema. */
   readonly email: string;
+  /** The raw `next`: only an invitation path changes the callback. */
+  readonly next?: string | null;
 }
 
 /** "Send another link" for the unverified sign-in refusal; the address is the one just submitted. */
-export function ResendLinkButton({ email }: ResendLinkButtonProps) {
+export function ResendLinkButton({ email, next }: ResendLinkButtonProps) {
   const { t } = useTranslation();
   const [sent, setSent] = useState(false);
   const form = useFormSubmit<never, string>({
@@ -20,7 +22,7 @@ export function ResendLinkButton({ email }: ResendLinkButtonProps) {
     validate: () => ({ ok: true, body: email }),
     send: async (address) => {
       setSent(false);
-      await resendVerification({ email: address, callbackURL: VERIFY_CALLBACK });
+      await resendVerification({ email: address, callbackURL: verifyCallbackFor(next) });
       setSent(true);
     },
   });

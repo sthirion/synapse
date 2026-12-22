@@ -60,6 +60,18 @@ describe('WorkspaceLayout', () => {
 
     expect(home).toHaveAttribute('aria-current', 'page');
     expect(home).toHaveAttribute('href', `/w/${ACME_ID}`);
+    expect(
+      within(nav())
+        .getAllByRole('link')
+        .map((link) => link.textContent),
+    ).toEqual(['Home', 'Members', 'Settings']);
+    expect(within(nav()).getByRole('link', { name: 'Members' })).toHaveAttribute(
+      'href',
+      `/w/${ACME_ID}/members`,
+    );
+    expect(within(nav()).getByRole('link', { name: 'Members' })).not.toHaveAttribute(
+      'aria-current',
+    );
     expect(within(nav()).getByRole('link', { name: 'Settings' })).toHaveAttribute(
       'href',
       `/w/${ACME_ID}/settings`,
@@ -96,6 +108,8 @@ describe('WorkspaceLayout', () => {
     expect(screen.getAllByText('Personal').length).toBeGreaterThan(0);
     expect(screen.queryByText('Ada personal')).not.toBeInTheDocument();
     expect(within(nav()).queryByRole('link', { name: 'Settings' })).not.toBeInTheDocument();
+    expect(within(nav()).queryByRole('link', { name: 'Members' })).not.toBeInTheDocument();
+    expect(within(nav()).getAllByRole('link')).toHaveLength(1);
   });
 
   it('keeps the full 80-character name in the DOM with the wrap class', async () => {
@@ -184,7 +198,7 @@ describe('WorkspaceLayout not found', () => {
   it.each([
     ['the home page', `/w/${OTHER_ID}`, OTHER_ID],
     ['the settings page', `/w/${OTHER_ID}/settings`, OTHER_ID],
-    ['a member page that does not exist yet', `/w/${OTHER_ID}/members`, OTHER_ID],
+    ['the members page', `/w/${OTHER_ID}/members`, OTHER_ID],
     ['a malformed id', '/w/abc', 'abc'],
   ])('shows the workspace not-found page for %s', async (_label, path, id) => {
     localStorage.setItem(LAST_WORKSPACE_KEY, id);
@@ -247,7 +261,11 @@ describe('WorkspaceLayout not found', () => {
       await screen.findByRole('heading', { level: 1, name: 'Page not found' }),
     ).toBeInTheDocument();
     expect(screen.getByText('We could not find that page.')).toBeInTheDocument();
-    expect(within(nav()).getAllByRole('link')).toHaveLength(2);
+    expect(
+      within(nav())
+        .getAllByRole('link')
+        .map((link) => link.textContent),
+    ).toEqual(['Home', 'Members', 'Settings']);
     expect(within(nav()).queryByRole('link', { current: 'page' })).not.toBeInTheDocument();
     expect(requestsTo(fetchMock, ACME)).toBe(1);
     expect(screen.queryByText('Workspace not found')).not.toBeInTheDocument();

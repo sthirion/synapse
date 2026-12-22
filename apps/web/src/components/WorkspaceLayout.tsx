@@ -110,11 +110,20 @@ export function WorkspaceLayout() {
                 </NavLink>
               </li>
               {workspace.kind === 'organization' ? (
-                <li>
-                  <NavLink className="workspace-nav__link" to={`/w/${workspace.id}/settings`}>
-                    {t('workspace.nav.settings')}
-                  </NavLink>
-                </li>
+                <>
+                  {value.can('members.view') ? (
+                    <li>
+                      <NavLink className="workspace-nav__link" to={`/w/${workspace.id}/members`}>
+                        {t('workspace.nav.members')}
+                      </NavLink>
+                    </li>
+                  ) : null}
+                  <li>
+                    <NavLink className="workspace-nav__link" to={`/w/${workspace.id}/settings`}>
+                      {t('workspace.nav.settings')}
+                    </NavLink>
+                  </li>
+                </>
               ) : null}
             </ul>
           </nav>

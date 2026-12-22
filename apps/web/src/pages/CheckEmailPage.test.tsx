@@ -12,6 +12,7 @@ import {
   type Handler,
 } from '../test/fetchMock';
 import { renderApp } from '../test/renderApp';
+import { TOKEN } from '../test/workspaceFixtures';
 
 const RESEND = 'POST /api/auth/send-verification-email';
 
@@ -141,5 +142,38 @@ describe('CheckEmailPage', () => {
     expect(requestsTo(fetchMock, RESEND)).toBe(1);
     release(jsonResponse(200, {}));
     expect(await screen.findByRole('status')).toBeInTheDocument();
+  });
+});
+
+describe('CheckEmailPage with a next in state (AC-13, AC-18)', () => {
+  async function resend(next: unknown) {
+    const user = userEvent.setup();
+    renderApp({ pathname: '/signup/check-email', state: { email: 'ada@example.com', next } });
+    await user.click(screen.getByRole('button', { name: 'Send a new link' }));
+    await screen.findByRole('status');
+  }
+
+  it('resends with the invitation callback', async () => {
+    await resend(`/invite/${TOKEN}`);
+
+    expect(bodiesSentTo(fetchMock, RESEND)).toEqual([
+      { email: 'ada@example.com', callbackURL: `/verify-email?next=%2Finvite%2F${TOKEN}` },
+    ]);
+  });
+
+  it.each([
+    ['another origin', 'https://evil.example/x'],
+    ['a protocol-relative URL', '//evil.example'],
+    ['an auth page', '/signin'],
+    ['a query on the invitation', `/invite/${TOKEN}?x=1`],
+    ['a short token', `/invite/${'T'.repeat(42)}`],
+    ['another safe path', '/account'],
+    ['a non-string', 42],
+  ])('resends with the plain callback for %s', async (_label, next) => {
+    await resend(next);
+
+    expect(bodiesSentTo(fetchMock, RESEND)).toEqual([
+      { email: 'ada@example.com', callbackURL: '/verify-email' },
+    ]);
   });
 });

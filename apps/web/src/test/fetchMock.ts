@@ -66,3 +66,21 @@ export function requestsBesidesSession(fetchMock: Mock<typeof fetch>): unknown[]
 export function requestsTo(fetchMock: Mock<typeof fetch>, key: string): number {
   return bodiesSentTo(fetchMock, key).length;
 }
+
+/** The session of a given person (id and email), for tests that depend on who is signed in. */
+export function signedInPerson(person: {
+  readonly userId: string;
+  readonly email: string;
+  readonly displayName: string;
+}): Handler {
+  return () =>
+    jsonResponse(200, {
+      user: {
+        id: person.userId,
+        email: person.email,
+        displayName: person.displayName,
+        emailVerified: true,
+      },
+      sessionExpiresAt: '2030-01-01T00:00:00.000Z',
+    });
+}

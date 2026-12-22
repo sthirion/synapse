@@ -35,3 +35,36 @@ export function safeNextPath(next: string | null | undefined): string {
 export function signInPathFor(path: string): string {
   return `/signin?next=${encodeURIComponent(path)}`;
 }
+
+/**
+ * The `next` target only when it was accepted: null for an absent or rejected value (and for a plain `/w`,
+ * which is where every page goes anyway). Links and callbacks carry `next` only through this.
+ */
+export function acceptedNextPath(next: string | null | undefined): string | null {
+  const path = safeNextPath(next);
+  return path === DEFAULT_DESTINATION ? null : path;
+}
+
+/** The sign-in or sign-up address, with `next` when one was accepted. */
+export function authPathFor(page: '/signin' | '/signup', next: string | null | undefined): string {
+  const accepted = acceptedNextPath(next);
+  return accepted ? `${page}?next=${encodeURIComponent(accepted)}` : page;
+}
+
+function stateField(state: unknown, key: 'email' | 'next'): string {
+  if (typeof state === 'object' && state !== null && key in state) {
+    const value = (state as Record<string, unknown>)[key];
+    return typeof value === 'string' ? value : '';
+  }
+  return '';
+}
+
+/** The address handed over in navigation state (never in the URL); empty when there is none. */
+export function emailFromState(state: unknown): string {
+  return stateField(state, 'email');
+}
+
+/** The `next` handed over in navigation state; still to be checked with `safeNextPath`. */
+export function nextFromState(state: unknown): string {
+  return stateField(state, 'next');
+}
