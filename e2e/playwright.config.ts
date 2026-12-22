@@ -58,6 +58,12 @@ export default defineConfig({
     reuseExistingServer: false,
     timeout: 60_000,
     env: {
+      // Playwright merges these over process.env and the server's --env-file-if-exists never
+      // overrides a variable already set, so a developer's .env cannot switch on SMTP or HIBP.
+      NODE_ENV: 'test',
+      MAIL_TRANSPORT: 'outbox',
+      HIBP_ENABLED: 'false',
+      PUBLIC_ORIGIN: baseURL,
       PORT: port,
       DB_PATH: path.join(process.env.E2E_DATA_DIR, 'synapse.db'),
     },

@@ -2,6 +2,21 @@
 
 Decisions that shape the features and stories. Newest first. Dates in UTC.
 
+## 2026-12-22: Accounts and sign-in
+
+- **Library:** better-auth with the Drizzle adapter on SQLite. Hosts sign in with email and password
+  and must verify their email. The password hash lives in `auth_identities`, not on `users`, so
+  Google and Microsoft sign-in can add identities later. The auth tables are `users`,
+  `auth_sessions`, `auth_identities`, `auth_verifications` and `auth_rate_limits` (see the draft
+  schema below).
+- **Password rules (NIST SP 800-63B):** 15 to 128 code points after NFKC normalisation; refused when
+  on the bundled common-password list or when it equals a context word (the product name, or words
+  from the email or display name); checked against the Have I Been Pwned range API, which fails open
+  (an outage never blocks a sign-up) and sends only a 5-character hash prefix; no composition rules.
+- **Change email:** two links. An approve link goes to the current address, then a verify link goes
+  to the new address; the email changes only after both.
+- **MFA:** later, not in the first release.
+
 ## 2026-12-18: Stack follows Pantry Pal
 
 - Same patterns as Pantry Pal: Hono on `@hono/node-server`, Drizzle ORM with drizzle-kit migrations,
@@ -53,8 +68,14 @@ recurring check-ins, third-party integrations, plans and billing.
 ### Draft schema
 
 ```text
-users            id, email, display_name, password_hash?, email_verified_at, created_at
-auth_identities  user_id, provider, provider_subject
+users            id, email, display_name, email_verified, image, created_at, updated_at
+auth_sessions    id, user_id, token, expires_at, ip_address, user_agent, created_at, updated_at
+                 (sessions of signed-in hosts, not the live presentation `sessions` below)
+auth_identities  id, user_id, provider_id, account_id, password (hash), token and scope columns,
+                 created_at, updated_at (credential identity only for now)
+auth_verifications  id, identifier, value, expires_at, created_at, updated_at
+                 (one-time tokens: verify email, reset password, change email)
+auth_rate_limits    id, key, count, last_request (request counters per key)
 workspaces       id, name, kind (personal|organization), created_at
 memberships      workspace_id, user_id, role
 invitations      workspace_id, email, role, token_hash, expires_at

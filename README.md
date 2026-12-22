@@ -20,6 +20,28 @@ npm run dev
 `npm run dev` starts the server (watch mode) and the Vite web app. For a production-like run, `npm run build`
 and then `npm start -w apps/server`, which serves the built client.
 
+## Sign in locally
+
+Local mail is not sent: outside production it is captured in an in-memory outbox, unless
+`MAIL_TRANSPORT=smtp`. The server accepts state-changing `/api` requests only from `PUBLIC_ORIGIN`
+(`http://localhost:3300` in `.env.example`) and builds the mail links from it, so the browser must open
+the app at that origin. Choose one setup:
+
+- **Production-like run (works with the `.env.example` defaults):** `npm run build`, then
+  `npm start -w apps/server`, and open `http://localhost:3300`.
+- **`npm run dev`:** the Vite web app listens on `http://localhost:5173` and proxies `/api` to the
+  server. Set `PUBLIC_ORIGIN=http://localhost:5173` in `.env` before starting, then open that URL.
+
+Then:
+
+1. Sign up with any address, for example `ada@example.com`.
+2. Open the verification link. Find it in the server log (printed when `NODE_ENV=development`, the
+   `.env.example` default) or at `GET /api/dev/outbox?to=ada@example.com` on the server
+   (`http://localhost:3300` by default), which lists the captured mail of that address. The link
+   signs you in.
+
+The outbox route exists only where the outbox transport runs, never in production.
+
 ## Scripts
 
 | Script           | What it does                                                |

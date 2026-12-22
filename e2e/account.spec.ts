@@ -3,6 +3,7 @@ import { activeElementName, blockingAxeRules, collectTabStops } from './support/
 import { isExpectedSessionProbe } from './support/console';
 import { DESKTOP, hasHorizontalOverflow, MIN_TAP_TARGET, PHONE } from './support/layout';
 import { COMMON_STOPS } from './support/pages';
+import { signInAsAda } from './support/session';
 import { THEME_STATES, applyThemeState } from './support/theme';
 
 const ACCOUNT_PATH = '/account';
@@ -26,45 +27,6 @@ const ACCOUNT_TAB_STOPS = [
   'Change email',
   'Delete account',
 ] as const;
-
-/** The network answers the account page needs (the session and the delete dialog's check); nothing is ever submitted. */
-async function signInAsAda(
-  page: Page,
-  user: { displayName?: string; email?: string } = {},
-): Promise<void> {
-  await page.route('**/api/me', (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        user: {
-          id: 'e2e-user-ada',
-          email: 'ada@example.com',
-          displayName: 'Ada',
-          emailVerified: true,
-          ...user,
-        },
-        sessionExpiresAt: '2099-01-01T00:00:00.000Z',
-      }),
-    }),
-  );
-  // Without this the unmocked check reaches the real server as a visitor, answers 401 and ends the session.
-  await page.route('**/api/me/deletion-check', (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ blocking: [], deletedWithAccount: [] }),
-    }),
-  );
-  // The header's workspace switcher loads this when it opens; unmocked it would end the session the same way.
-  await page.route('**/api/workspaces', (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ workspaces: [] }),
-    }),
-  );
-}
 
 async function openAccountPage(page: Page, url = ACCOUNT_PATH): Promise<void> {
   await signInAsAda(page);
