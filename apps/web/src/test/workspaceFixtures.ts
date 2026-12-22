@@ -1,4 +1,4 @@
-import type { MemberSummary, WorkspaceSummary } from '@synapse/shared';
+import type { InvitationSummary, MemberSummary, WorkspaceSummary } from '@synapse/shared';
 import { jsonResponse, type Handler } from './fetchMock';
 
 export const PERSONAL_ID = '11111111-1111-4111-8111-111111111111';
@@ -58,3 +58,23 @@ export function workspaceResponse(summary: WorkspaceSummary): Handler {
 export function membersResponse(...members: MemberSummary[]): Handler {
   return () => jsonResponse(200, { members });
 }
+
+export const CAROL_ID = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+export const DAN_ID = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+export const INVITATION_1 = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1';
+export const INVITATION_2 = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee2';
+
+export function invitation(overrides: Partial<InvitationSummary> = {}): InvitationSummary {
+  return {
+    id: INVITATION_1,
+    email: 'newbie@example.com',
+    role: 'editor',
+    invitedBy: { id: ADA_ID, displayName: 'Ada' },
+    createdAt: '2030-01-01T00:00:00.000Z',
+    expiresAt: '2030-01-15T12:00:00.000Z',
+    ...overrides,
+  };
+}
+
+/** A well-formed 43-character invitation token. */
+export const TOKEN = 'T'.repeat(43);

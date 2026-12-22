@@ -1,5 +1,8 @@
 import {
   memberListResponse,
+  memberResponse,
+  type ChangeRoleRequest,
+  type MemberResponse,
   workspaceListResponse,
   workspaceResponse,
   type CreateWorkspaceRequest,
@@ -31,6 +34,29 @@ export async function fetchWorkspace(id: string, signal?: AbortSignal): Promise<
 export async function fetchMembers(id: string, signal?: AbortSignal): Promise<MemberListResponse> {
   const body = await apiRequest<unknown>(`${workspacePath(id)}/members`, signal ? { signal } : {});
   return memberListResponse.parse(body);
+}
+
+export async function changeMemberRole(
+  id: string,
+  userId: string,
+  body: ChangeRoleRequest,
+): Promise<MemberResponse> {
+  return memberResponse.parse(
+    await apiRequest<unknown>(`${workspacePath(id)}/members/${encodeURIComponent(userId)}`, {
+      method: 'PATCH',
+      body,
+    }),
+  );
+}
+
+export async function removeMember(id: string, userId: string): Promise<void> {
+  await apiRequest<unknown>(`${workspacePath(id)}/members/${encodeURIComponent(userId)}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function leaveWorkspace(id: string): Promise<void> {
+  await apiRequest<unknown>(`${workspacePath(id)}/leave`, { method: 'POST' });
 }
 
 export async function createWorkspace(body: CreateWorkspaceRequest): Promise<WorkspaceResponse> {
@@ -82,4 +108,17 @@ export function isWorkspaceNotFound(error: unknown): error is ApiRequestError {
   return (
     error instanceof ApiRequestError && error.status === 404 && error.code === 'workspace_not_found'
   );
+}
+
+// Keyed by identity: error objects must never be reused or shared between requests.
+const reportedErrors = new WeakSet<object>();
+
+/**
+ * Reports a refused list query once per error object. A cached error survives the remount an access
+ * change causes; reporting it again would raise the notice and remount forever.
+ */
+export function reportAccessChangeOnce(report: (error: unknown) => void, error: unknown): void {
+  if (!isAccessChange(error) || reportedErrors.has(error)) return;
+  reportedErrors.add(error);
+  report(error);
 }

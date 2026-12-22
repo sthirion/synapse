@@ -1,5 +1,7 @@
 import {
+  VERIFY_EMAIL_CALLBACK,
   deletionCheckResponse,
+  inviteVerifyCallback,
   meResponse,
   type ChangeEmailRequest,
   type ChangePasswordRequest,
@@ -14,10 +16,20 @@ import {
   type UpdateDisplayNameRequest,
 } from '@synapse/shared';
 import { ApiRequestError, apiRequest } from './api';
+import { invitationTokenFromPath } from './invitations';
+import { safeNextPath } from './navigation';
 
-export const VERIFY_CALLBACK = '/verify-email';
 export const RESET_CALLBACK = '/reset-password';
 export const EMAIL_CHANGE_CALLBACK = '/account?email=changed';
+
+/**
+ * The verification callback for a sign-up or resend. Only an exact, well-formed invitation path in
+ * `next` (after `safeNextPath`) yields the invite callback, built by the shared builder; all else is plain.
+ */
+export function verifyCallbackFor(next: string | null | undefined): string {
+  const token = invitationTokenFromPath(safeNextPath(next));
+  return token ? inviteVerifyCallback(token) : VERIFY_EMAIL_CALLBACK;
+}
 
 /** The signed-in session, or `null` when the server answers `401` (signed out is not an error). */
 export async function fetchCurrentUser(signal?: AbortSignal): Promise<MeResponse | null> {

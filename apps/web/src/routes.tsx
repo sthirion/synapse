@@ -8,7 +8,9 @@ import { CreateWorkspacePage } from './pages/CreateWorkspacePage';
 import { ErrorPage } from './pages/ErrorPage';
 import { ForgotPasswordPage } from './pages/ForgotPasswordPage';
 import { JoinPage } from './pages/JoinPage';
+import { AcceptInvitationPage } from './pages/AcceptInvitationPage';
 import { LandingPage } from './pages/LandingPage';
+import { MembersPage } from './pages/MembersPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { ResetPasswordPage } from './pages/ResetPasswordPage';
 import { SignInPage } from './pages/SignInPage';
@@ -21,6 +23,7 @@ import { WorkspaceSettingsPage } from './pages/WorkspaceSettingsPage';
 const pageRoutes: RouteObject[] = [
   { path: '/', element: <LandingPage /> },
   { path: '/join/:code?', element: <JoinPage /> },
+  { path: '/invite/:token', element: <AcceptInvitationPage /> },
   { path: '/signin', element: <SignInPage /> },
   { path: '/signup', element: <SignUpPage /> },
   { path: '/signup/check-email', element: <CheckEmailPage /> },
@@ -50,9 +53,9 @@ const pageRoutes: RouteObject[] = [
         <WorkspaceLayout />
       </RequireAuth>
     ),
-    // #24 adds `members` here; until then that address falls through to the catch-all.
     children: [
       { index: true, element: <WorkspaceHomePage /> },
+      { path: 'members', element: <MembersPage /> },
       { path: 'settings', element: <WorkspaceSettingsPage /> },
       { path: '*', element: <NotFoundPage /> },
     ],

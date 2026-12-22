@@ -12,6 +12,7 @@ import {
   signedOut,
 } from '../test/fetchMock';
 import { renderApp } from '../test/renderApp';
+import { TOKEN } from '../test/workspaceFixtures';
 
 const RESEND = 'POST /api/auth/send-verification-email';
 
@@ -166,5 +167,103 @@ describe('VerifyEmailPage without an error', () => {
     await user.click(screen.getByRole('button', { name: 'Try again' }));
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/w'));
+  });
+});
+
+const INVITE = `/invite/${TOKEN}`;
+const NEXT = (value: string) => `next=${encodeURIComponent(value)}`;
+const PREVIEW = `GET /api/invitations/${TOKEN}`;
+
+describe('VerifyEmailPage with next (AC-14, AC-18)', () => {
+  it('replaces the location with the invitation for a signed-in visitor', async () => {
+    installFetch({ 'GET /api/me': signedInAs('Ada'), [PREVIEW]: pending });
+    const { router } = renderApp(`/verify-email?${NEXT(INVITE)}`);
+
+    await waitFor(() => expect(router.state.location.pathname).toBe(INVITE));
+    expect(router.state.historyAction).toBe('REPLACE');
+  });
+
+  it('follows another safe next', async () => {
+    installFetch({ 'GET /api/me': signedInAs('Ada') });
+    const { router } = renderApp(`/verify-email?${NEXT('/account')}`);
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/account'));
+  });
+
+  it.each([
+    ['another origin', 'https://evil.example/x'],
+    ['a protocol-relative URL', '//evil.example'],
+    ['a backslash', '/\\evil.example'],
+    ['a script URL', 'javascript:alert(1)'],
+    ['an auth page', '/signin'],
+    ['over 2048 characters', `/${'a'.repeat(2048)}`],
+  ])('goes to /w for %s', async (_label, next) => {
+    installFetch({ 'GET /api/me': signedInAs('Ada'), 'GET /api/workspaces': pending });
+    const { router } = renderApp(`/verify-email?${NEXT(next)}`);
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/w'));
+    expect(router.state.location.search).toBe('');
+  });
+
+  it('keeps the safe next when sending a signed-out visitor to sign-in', async () => {
+    installFetch({ 'GET /api/me': signedOut });
+    const { router } = renderApp(`/verify-email?${NEXT(INVITE)}`);
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/signin'));
+    expect(router.state.location.search).toBe(`?${NEXT(INVITE)}`);
+    expect(router.state.historyAction).toBe('REPLACE');
+  });
+
+  it('sends a signed-out visitor with an unsafe next to plain sign-in', async () => {
+    installFetch({ 'GET /api/me': signedOut });
+    const { router } = renderApp(`/verify-email?${NEXT('//evil.example')}`);
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/signin'));
+    expect(router.state.location.search).toBe('');
+  });
+
+  it('keeps the invitation on the sign-in link and the resend callback after an error', async () => {
+    const fetchMock = installFetch({ 'GET /api/me': signedOut, [RESEND]: ok });
+    const user = userEvent.setup();
+    renderApp(`/verify-email?error=TOKEN_EXPIRED&${NEXT(INVITE)}`);
+
+    expect(screen.getByRole('link', { name: 'Go to sign in' })).toHaveAttribute(
+      'href',
+      `/signin?${NEXT(INVITE)}`,
+    );
+    await user.type(screen.getByLabelText('Email'), 'ada@example.com');
+    await user.click(screen.getByRole('button', { name: 'Send a new link' }));
+
+    await screen.findByRole('status');
+    expect(bodiesSentTo(fetchMock, RESEND)).toEqual([
+      { email: 'ada@example.com', callbackURL: `/verify-email?next=%2Finvite%2F${TOKEN}` },
+    ]);
+  });
+
+  it.each([
+    ['an unsafe next', '//evil.example'],
+    ['another safe path', '/account'],
+    ['a query on the invitation', `${INVITE}?x=1`],
+    ['a short token', `/invite/${'T'.repeat(42)}`],
+  ])('keeps the plain callback after an error with %s', async (_label, next) => {
+    const fetchMock = installFetch({ 'GET /api/me': signedOut, [RESEND]: ok });
+    const user = userEvent.setup();
+    renderApp(`/verify-email?error=INVALID_TOKEN&${NEXT(next)}`);
+
+    await user.type(screen.getByLabelText('Email'), 'ada@example.com');
+    await user.click(screen.getByRole('button', { name: 'Send a new link' }));
+
+    await screen.findByRole('status');
+    expect(bodiesSentTo(fetchMock, RESEND)).toEqual([
+      { email: 'ada@example.com', callbackURL: '/verify-email' },
+    ]);
+  });
+
+  it('keeps the plain sign-in link after an error with an unsafe next', async () => {
+    installFetch({ 'GET /api/me': signedOut });
+    renderApp(`/verify-email?error=INVALID_TOKEN&${NEXT('//evil.example')}`);
+
+    expect(screen.getByRole('link', { name: 'Go to sign in' })).toHaveAttribute('href', '/signin');
+    await screen.findByRole('link', { name: 'Sign in' });
   });
 });

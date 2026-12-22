@@ -5,7 +5,7 @@ import { App } from '../App';
 import { routes } from '../routes';
 
 export function renderApp(
-  path: string | { pathname: string; state?: unknown },
+  path: string | { pathname: string; search?: string; state?: unknown },
   appRoutes: RouteObject[] = routes,
 ) {
   const router = createMemoryRouter(appRoutes, { initialEntries: [path] });

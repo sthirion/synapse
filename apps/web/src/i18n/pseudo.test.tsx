@@ -5,9 +5,11 @@ import { createRoutes } from '../routes';
 import {
   apiErrorResponse,
   installFetch,
+  jsonResponse,
   ok,
   pending,
   signedInAs,
+  signedInPerson,
   signedOut,
   type Handler,
 } from '../test/fetchMock';
@@ -16,7 +18,10 @@ import {
   ACME_ID,
   BOB_ID,
   OTHER_ID,
+  INVITATION_1,
+  TOKEN,
   ada,
+  invitation,
   listResponse,
   member,
   membersResponse,
@@ -285,7 +290,7 @@ describe('shell strings come from the English file', () => {
 
     it('wraps the page-not-found content below a workspace', async () => {
       installWorkspaces();
-      renderApp(`/w/${ACME_ID}/members`);
+      renderApp(`/w/${ACME_ID}/unknown`);
 
       await screen.findByRole('heading', { level: 1, name: wrapped(en.notFound.heading) });
 
@@ -344,6 +349,188 @@ describe('shell strings come from the English file', () => {
       await user.click(screen.getByRole('button', { name: 'Acme' }));
 
       expect(await screen.findByText(wrapped(en.switcher.error))).toBeInTheDocument();
+      expect(unwrappedBesidesUserData()).toEqual([]);
+    });
+  });
+
+  describe('members and invitation pages', () => {
+    const wrapped = (text: string) => `${OPEN}${text}${CLOSE}`;
+    const USER_DATA = new Set([
+      'Acme',
+      'Ada',
+      'Bob',
+      'ada@example.com',
+      'bob@example.com',
+      'newbie@example.com',
+      'invited@example.com',
+    ]);
+    function unwrappedBesidesUserData(): string[] {
+      return unwrappedTexts().filter((entry) => !USER_DATA.has(entry.replace(/^text: /, '')));
+    }
+
+    function installMembers(role: 'owner' | 'viewer') {
+      installFetch({
+        'GET /api/me': signedInPerson(role === 'owner' ? ada : member()),
+        'GET /api/workspaces': listResponse(personal, workspace({ role })),
+        [`GET /api/workspaces/${ACME_ID}`]: workspaceResponse(workspace({ role })),
+        [`GET /api/workspaces/${ACME_ID}/members`]: membersResponse(ada, member()),
+        [`GET /api/workspaces/${ACME_ID}/invitations`]: () =>
+          jsonResponse(200, {
+            invitations: [
+              invitation({ id: INVITATION_1 }),
+              invitation({
+                id: INVITATION_1.replace(/1$/, '2'),
+                email: 'second@example.com',
+                invitedBy: null,
+              }),
+            ],
+          }),
+      });
+      USER_DATA.add('second@example.com');
+    }
+
+    it('wraps the owner view with the remove, revoke and leave dialogs', async () => {
+      const user = userEvent.setup();
+      installMembers('owner');
+      renderApp(`/w/${ACME_ID}/members`);
+      await screen.findByRole('heading', { level: 1, name: wrapped(en.members.heading) });
+      await screen.findByText('newbie@example.com');
+
+      expect(unwrappedBesidesUserData()).toEqual([]);
+      await user.click(
+        screen.getByRole('button', {
+          name: wrapped(en.members.remove.label).replace('{{name}}', 'Bob'),
+        }),
+      );
+      expect(screen.getByRole('dialog')).toBeVisible();
+      expect(unwrappedBesidesUserData()).toEqual([]);
+    });
+
+    it('wraps the invite validation message', async () => {
+      const user = userEvent.setup();
+      installMembers('owner');
+      renderApp(`/w/${ACME_ID}/members`);
+      await screen.findByText('newbie@example.com');
+
+      await user.click(screen.getByRole('button', { name: wrapped(en.members.invite.submit) }));
+
+      expect(screen.getAllByRole('alert').length).toBeGreaterThan(0);
+      expect(unwrappedBesidesUserData()).toEqual([]);
+    });
+
+    it('wraps the viewer view with the leave dialog', async () => {
+      const user = userEvent.setup();
+      installMembers('viewer');
+      renderApp(`/w/${ACME_ID}/members`);
+      await screen.findByRole('heading', { level: 1, name: wrapped(en.members.heading) });
+      await screen.findByText('ada@example.com');
+
+      await user.click(screen.getByRole('button', { name: wrapped(en.members.leave.open) }));
+
+      expect(screen.getByRole('dialog')).toBeVisible();
+      expect(unwrappedBesidesUserData()).toEqual([]);
+    });
+
+    it('wraps the owner text that replaces the leave button', async () => {
+      installMembers('owner');
+      renderApp(`/w/${ACME_ID}/members`);
+
+      expect(
+        await screen.findByText(new RegExp(en.members.leave.ownerText.slice(0, 20))),
+      ).toBeInTheDocument();
+      expect(unwrappedBesidesUserData()).toEqual([]);
+    });
+
+    const preview = {
+      workspaceName: 'Acme',
+      inviterName: 'Ada',
+      role: 'editor',
+      email: 'invited@example.com',
+      expiresAt: '2030-02-15T12:00:00.000Z',
+    };
+    function installInvite(
+      who: 'out' | 'match' | 'other',
+      previewHandler: Handler = () => jsonResponse(200, preview),
+      extra: Record<string, Handler> = {},
+    ) {
+      installFetch({
+        'GET /api/me':
+          who === 'out'
+            ? signedOut
+            : signedInPerson(
+                who === 'match'
+                  ? { userId: 'u', email: 'invited@example.com', displayName: 'Ada' }
+                  : ada,
+              ),
+        [`GET /api/invitations/${TOKEN}`]: previewHandler,
+        ...extra,
+      });
+    }
+
+    it.each([
+      ['signed out', 'out', en.invitation.signIn],
+      ['signed in with the invited email', 'match', en.invitation.join],
+      ['signed in with another email', 'other', en.invitation.signOut],
+    ] as const)('wraps the invitation page %s', async (_label, who, control) => {
+      installInvite(who);
+      renderApp(`/invite/${TOKEN}`);
+
+      await screen.findByText(wrapped(control));
+
+      expect(unwrappedBesidesUserData()).toEqual([]);
+    });
+
+    it('wraps the decline dialog and the declined result', async () => {
+      const user = userEvent.setup();
+      installInvite('out', undefined, {
+        'POST /api/invitations/decline': () => new Response(null, { status: 204 }),
+      });
+      renderApp(`/invite/${TOKEN}`);
+      await user.click(await screen.findByRole('button', { name: wrapped(en.invitation.decline) }));
+      expect(unwrappedBesidesUserData()).toEqual([]);
+
+      await user.click(screen.getByRole('button', { name: wrapped(en.invitation.declineConfirm) }));
+
+      await screen.findByRole('status');
+      expect(unwrappedBesidesUserData()).toEqual([]);
+    });
+
+    it.each([
+      [
+        'the invalid link',
+        () => apiErrorResponse(404, 'invitation_not_found'),
+        en.invitation.invalid.heading,
+      ],
+      ['a load failure', () => apiErrorResponse(500, 'internal_error'), en.invitation.loadError],
+      ['the rate limit', () => apiErrorResponse(429, 'rate_limited'), en.invitation.rateLimited],
+    ])('wraps %s', async (_label, handler, text) => {
+      installInvite('out', handler);
+      renderApp(`/invite/${TOKEN}`);
+
+      await screen.findByText(wrapped(text));
+
+      expect(unwrappedBesidesUserData()).toEqual([]);
+    });
+
+    it('wraps the invalid page for a malformed token', async () => {
+      installInvite('out');
+      renderApp('/invite/short');
+
+      await screen.findByText(wrapped(en.invitation.invalid.heading));
+
+      expect(unwrappedBesidesUserData()).toEqual([]);
+    });
+
+    it('wraps the verify-first message', async () => {
+      const user = userEvent.setup();
+      installInvite('match', undefined, {
+        'POST /api/invitations/accept': () => apiErrorResponse(403, 'email_not_verified'),
+      });
+      renderApp(`/invite/${TOKEN}`);
+
+      await user.click(await screen.findByRole('button', { name: wrapped(en.invitation.join) }));
+
+      await screen.findByText(wrapped(en.invitation.verifyFirst));
       expect(unwrappedBesidesUserData()).toEqual([]);
     });
   });

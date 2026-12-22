@@ -8,7 +8,11 @@ import { useWorkspace, useWorkspaceAccess } from '../hooks/useWorkspace';
 import { useMembersQuery } from '../hooks/useWorkspaceQueries';
 import type { ApiRequestError } from '../services/api';
 import { endSessionWhenUnauthenticated } from '../services/session';
-import { isAccessChange, mapWorkspaceAccessError, transferOwnership } from '../services/workspaces';
+import {
+  mapWorkspaceAccessError,
+  reportAccessChangeOnce,
+  transferOwnership,
+} from '../services/workspaces';
 import { ConfirmDialog } from './ConfirmDialog';
 import { FormAlert } from './FormAlert';
 
@@ -108,7 +112,7 @@ export function WorkspaceTransferSection({ onTransferred }: WorkspaceTransferSec
   const { error: membersError, refetch } = members;
   const { report } = access;
   useEffect(() => {
-    if (isAccessChange(membersError)) report(membersError);
+    reportAccessChangeOnce(report, membersError);
   }, [membersError, report]);
 
   const candidates = (members.data ?? []).filter((member) => member.userId !== workspace.owner.id);

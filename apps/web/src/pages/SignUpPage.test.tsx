@@ -13,6 +13,7 @@ import {
   type Handler,
 } from '../test/fetchMock';
 import { renderApp } from '../test/renderApp';
+import { TOKEN } from '../test/workspaceFixtures';
 
 const SIGN_UP = 'POST /api/auth/sign-up/email';
 const VALID_PASSWORD = 'correct horse battery';
@@ -360,5 +361,104 @@ describe('SignUpPage submission', () => {
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/signup/check-email'));
     expect(requestsTo(fetchMock, SIGN_UP)).toBe(2);
+  });
+});
+
+const nextQuery = (next: string) => `?next=${encodeURIComponent(next)}`;
+
+describe('SignUpPage with next (AC-13, AC-18)', () => {
+  it('prefills the invited email from navigation state and keeps it editable', async () => {
+    const rendered = renderApp({
+      pathname: '/signup',
+      search: nextQuery(`/invite/${TOKEN}`),
+      state: { email: 'invited@example.com' },
+    });
+    const user = userEvent.setup();
+    await screen.findByLabelText('Email');
+
+    expect(screen.getByLabelText('Email')).toHaveValue('invited@example.com');
+    await user.type(screen.getByLabelText('Email'), 'x');
+    expect(screen.getByLabelText('Email')).toHaveValue('invited@example.comx');
+    expect(rendered.router.state.location.search).toBe(nextQuery(`/invite/${TOKEN}`));
+  });
+
+  it('sends the invitation callback built by the shared builder and hands next to check-email', async () => {
+    const user = userEvent.setup();
+    const { router } = renderApp({ pathname: '/signup', search: nextQuery(`/invite/${TOKEN}`) });
+    await screen.findByLabelText('Email');
+
+    await fill(user, VALID);
+    await submit(user);
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/signup/check-email'));
+    expect(bodiesSentTo(fetchMock, SIGN_UP)).toEqual([
+      {
+        email: 'ada@example.com',
+        name: 'Ada',
+        password: VALID_PASSWORD,
+        callbackURL: `/verify-email?next=%2Finvite%2F${TOKEN}`,
+      },
+    ]);
+    expect(router.state.location.state).toEqual({
+      email: 'ada@example.com',
+      next: `/invite/${TOKEN}`,
+    });
+  });
+
+  it.each([
+    ['another origin', 'https://evil.example/x'],
+    ['a protocol-relative URL', '//evil.example'],
+    ['a backslash', '/\\evil.example'],
+    ['a script URL', 'javascript:alert(1)'],
+    ['an auth page', '/signin'],
+    ['over 2048 characters', `/${'a'.repeat(2048)}`],
+  ])('sends the plain callback and no next to check-email for %s', async (_label, next) => {
+    const user = userEvent.setup();
+    const { router } = renderApp({ pathname: '/signup', search: nextQuery(next) });
+    await screen.findByLabelText('Email');
+
+    await fill(user, VALID);
+    await submit(user);
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/signup/check-email'));
+    expect(bodiesSentTo(fetchMock, SIGN_UP)).toEqual([
+      expect.objectContaining({ callbackURL: '/verify-email' }),
+    ]);
+    expect(router.state.location.state).toEqual({ email: 'ada@example.com' });
+  });
+
+  it.each([
+    ['a query on the invitation', `/invite/${TOKEN}?x=1`],
+    ['a hash on the invitation', `/invite/${TOKEN}#x`],
+    ['a 42-character token', `/invite/${'T'.repeat(42)}`],
+    ['a 44-character token', `/invite/${'T'.repeat(44)}`],
+    ['another safe path', '/account'],
+  ])('sends the plain callback for %s', async (_label, next) => {
+    const user = userEvent.setup();
+    const { router } = renderApp({ pathname: '/signup', search: nextQuery(next) });
+    await screen.findByLabelText('Email');
+
+    await fill(user, VALID);
+    await submit(user);
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/signup/check-email'));
+    expect(bodiesSentTo(fetchMock, SIGN_UP)).toEqual([
+      expect.objectContaining({ callbackURL: '/verify-email' }),
+    ]);
+  });
+
+  it('sends a signed-in visitor of /signup to the invitation', async () => {
+    installFetch({
+      'GET /api/me': () =>
+        jsonResponse(200, {
+          user: { id: 'u', email: 'a@example.com', displayName: 'A', emailVerified: true },
+          sessionExpiresAt: '2030-01-01T00:00:00.000Z',
+        }),
+      [`GET /api/invitations/${TOKEN}`]: pending,
+    });
+    const { router } = renderApp({ pathname: '/signup', search: nextQuery(`/invite/${TOKEN}`) });
+
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/invite/${TOKEN}`));
+    expect(router.state.historyAction).toBe('REPLACE');
   });
 });
