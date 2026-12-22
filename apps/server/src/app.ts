@@ -173,6 +173,7 @@ export function createApp({
         logger,
         passwordPolicy ?? createConfiguredPasswordPolicy({ config, logger }),
         {
+          deletionCheck: workspaceService,
           emailSendLimiter: emailSendLimiter === false ? undefined : emailSendLimiter,
           onUserCreated:
             onUserCreated ?? ((userId) => void workspaceService.ensurePersonalWorkspace(userId)),

@@ -89,6 +89,8 @@ async function deleteA(how: string, s: Scenario): Promise<void> {
     s.h.sqlite.prepare('DELETE FROM users WHERE id = ?').run(s.a);
     return;
   }
+  // A owns W1 with member B, which blocks the deletion (409); B leaves first so W1 goes with A.
+  s.h.sqlite.prepare("DELETE FROM memberships WHERE workspace_id = 'w1' AND user_id = ?").run(s.b);
   const response = await s.h.post(
     DELETE_USER_PATH,
     { password: TEST_PASSWORD },

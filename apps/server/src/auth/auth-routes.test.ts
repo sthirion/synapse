@@ -642,6 +642,31 @@ describe('rewriteLibraryError', () => {
     },
   );
 
+  it('maps 409 OWNS_SHARED_WORKSPACES on delete-user to owns_shared_workspaces without details', () => {
+    const result = rewriteLibraryError(409, 'OWNS_SHARED_WORKSPACES', 'password', DELETE_USER);
+
+    expect(result).toEqual(
+      message(
+        409,
+        'owns_shared_workspaces',
+        'Transfer ownership or delete your shared workspaces first.',
+      ),
+    );
+  });
+
+  it.each([
+    [409, 'SOMETHING_ELSE', DELETE_USER],
+    [409, undefined, DELETE_USER],
+    [409, 'OWNS_SHARED_WORKSPACES', CHANGE_PASSWORD],
+    [409, 'OWNS_SHARED_WORKSPACES', undefined],
+    [400, 'OWNS_SHARED_WORKSPACES', DELETE_USER],
+  ])('keeps %i %s on %s unmapped as a 500', (status, code, path) => {
+    expect(rewriteLibraryError(status, code, 'password', path)).toMatchObject({
+      status: 500,
+      mapped: false,
+    });
+  });
+
   it('does not map a 401 INVALID_PASSWORD to the current password answer', () => {
     expect(rewriteLibraryError(401, 'INVALID_PASSWORD', 'password', DELETE_USER)).toMatchObject({
       status: 500,

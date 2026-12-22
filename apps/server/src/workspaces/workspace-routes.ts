@@ -13,6 +13,7 @@ import type { CreateWorkspaceLimiter } from './limits.js';
 import type { WorkspaceService } from './workspace-service.js';
 
 export const WORKSPACES_PATH = '/api/workspaces';
+export const DELETION_CHECK_PATH = '/api/me/deletion-check';
 
 export interface WorkspaceRoutesOptions {
   auth: Pick<AuthGateway, 'getSession'>;
@@ -37,6 +38,17 @@ export function registerWorkspaceRoutes(
       const body: WorkspaceListResponse = { workspaces: service.listForUser(c.get('user').id) };
       return c.json(body);
     },
+  );
+
+  // Read-only: it never creates the personal workspace.
+  app.get(
+    DELETION_CHECK_PATH,
+    async (c, next) => {
+      c.header('Cache-Control', 'no-store');
+      await next();
+    },
+    requireUser(auth),
+    (c) => c.json(service.deletionCheck(c.get('user').id)),
   );
 
   app.post(WORKSPACES_PATH, requireUser(auth), async (c) => {

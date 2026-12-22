@@ -325,6 +325,94 @@ function organization() {
   return { owner, admin, editor, viewer, summary, context: contextOf(summary) };
 }
 
+describe('deletionCheck', () => {
+  /** An organization owned by `owner` with the given extra members. */
+  function owned(owner: string, name: string, others: string[], at = AT): string {
+    const id = service.create(owner, name).id;
+    sqlite.prepare('UPDATE workspaces SET created_at = ? WHERE id = ?').run(at, id);
+    for (const other of others) addMember(id, other, 'viewer');
+    return id;
+  }
+
+  it('lists owned organizations with other members as blocking, ordered by name ignoring case', () => {
+    const u = addUser(UUID(1));
+    const m1 = addUser(UUID(2));
+    const m2 = addUser(UUID(3));
+    const beta = owned(u, 'beta', [m1, m2]);
+    const alpha = owned(u, 'Alpha', [m1]);
+
+    const result = service.deletionCheck(u);
+
+    expect(result).toEqual({
+      blocking: [
+        { id: alpha, name: 'Alpha', memberCount: 2 },
+        { id: beta, name: 'beta', memberCount: 3 },
+      ],
+      deletedWithAccount: [],
+    });
+  });
+
+  it('lists an owned organization with only the owner as deleted with the account, ignoring invitations', () => {
+    const u = addUser(UUID(1));
+    const solo = owned(u, 'solo', []);
+    sqlite
+      .prepare(
+        "INSERT INTO invitations (id, workspace_id, email, role, token_hash, invited_by_user_id, expires_at, created_at) VALUES ('i1', ?, 'x@example.com', 'viewer', 'h', ?, ?, ?)",
+      )
+      .run(solo, u, AT + 1000, AT);
+
+    const result = service.deletionCheck(u);
+
+    expect(result).toEqual({ blocking: [], deletedWithAccount: [{ id: solo, name: 'solo' }] });
+  });
+
+  it('ignores the personal workspace and workspaces the user does not own', () => {
+    const u = addUser(UUID(1));
+    const v = addUser(UUID(2));
+    service.ensurePersonalWorkspace(u);
+    owned(v, 'Gamma', [u]);
+
+    const result = service.deletionCheck(u);
+
+    expect(result).toEqual({ blocking: [], deletedWithAccount: [] });
+  });
+
+  it('does not list a workspace after ownership moved to another member', () => {
+    const u = addUser(UUID(1));
+    const v = addUser(UUID(2));
+    const id = owned(u, 'Moved', [v]);
+    sqlite.prepare('UPDATE workspaces SET owner_user_id = ? WHERE id = ?').run(v, id);
+    sqlite
+      .prepare("UPDATE memberships SET role = 'admin' WHERE workspace_id = ? AND user_id = ?")
+      .run(id, u);
+
+    expect(service.deletionCheck(u)).toEqual({ blocking: [], deletedWithAccount: [] });
+  });
+
+  it('orders ties by creation time then id and each list separately', () => {
+    const u = addUser(UUID(1));
+    const m = addUser(UUID(2));
+    const late = owned(u, 'same', [m], AT + 10);
+    const early = owned(u, 'SAME', [m], AT);
+    const soloB = owned(u, 'b', []);
+    const soloA = owned(u, 'a', []);
+
+    const result = service.deletionCheck(u);
+
+    expect(result.blocking.map((w) => w.id)).toEqual([early, late]);
+    expect(result.deletedWithAccount.map((w) => w.id)).toEqual([soloA, soloB]);
+  });
+
+  it('creates nothing when the user has no personal workspace', () => {
+    const u = addUser(UUID(1));
+
+    service.deletionCheck(u);
+
+    expect(count('workspaces')).toBe(0);
+    expect(count('memberships')).toBe(0);
+  });
+});
+
 describe('get', () => {
   it('returns the workspace with the caller role', () => {
     const { admin, summary } = organization();

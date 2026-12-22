@@ -13,6 +13,7 @@ import {
   TooManyInvitationsError,
   MemberNotFoundError,
   OwnerCannotLeaveError,
+  OwnsSharedWorkspacesError,
   WorkspaceNotFoundError,
   NotFoundError,
   OriginRejectedError,
@@ -49,6 +50,12 @@ describe('mapError', () => {
     ],
     [new EmailNotVerifiedError(), 403, 'email_not_verified', 'Email address not verified.'],
     [new AlreadyMemberError(), 409, 'already_member', 'This person is already a member.'],
+    [
+      new OwnsSharedWorkspacesError(),
+      409,
+      'owns_shared_workspaces',
+      'Transfer ownership or delete your shared workspaces first.',
+    ],
     [new TooManyInvitationsError(), 409, 'too_many_invitations', 'Too many pending invitations.'],
     [
       new ConfirmationMismatchError(),
@@ -93,6 +100,7 @@ describe('mapError', () => {
     new InvitationEmailMismatchError(),
     new EmailNotVerifiedError(),
     new AlreadyMemberError(),
+    new OwnsSharedWorkspacesError(),
     new TooManyInvitationsError(),
   ])('gives %s a body with only code and message', (error) => {
     expect(Object.keys(mapError(error).body.error).sort()).toEqual(['code', 'message']);
@@ -103,6 +111,7 @@ describe('mapError', () => {
     new InvitationEmailMismatchError(),
     new EmailNotVerifiedError(),
     new AlreadyMemberError(),
+    new OwnsSharedWorkspacesError(),
     new TooManyInvitationsError(),
   ])('gives %s a message without an address, id or token', (error) => {
     expect(error.message).not.toMatch(/@|[0-9a-f]{8}-[0-9a-f]{4}|[A-Za-z0-9_-]{43}/);

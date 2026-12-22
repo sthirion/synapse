@@ -27,6 +27,8 @@ interface ConfirmDialogProps {
   readonly cancelLabel: string;
   /** A request is running: the confirm button is busy; Escape and Cancel do nothing. */
   readonly pending: boolean;
+  /** The confirm button is natively disabled (the caller's submit handler must refuse as well). */
+  readonly confirmDisabled?: boolean;
   readonly onSubmit: (event: SubmitEvent<HTMLFormElement>) => void;
   /** Escape and Cancel; the caller sets `open` to false. The `open` prop is the only source of truth. */
   readonly onCancel: () => void;
@@ -44,6 +46,7 @@ export function ConfirmDialog({
   busyConfirmLabel,
   cancelLabel,
   pending,
+  confirmDisabled = false,
   onSubmit,
   onCancel,
   returnFocusRef,
@@ -125,6 +128,7 @@ export function ConfirmDialog({
             label={confirmLabel}
             busyLabel={busyConfirmLabel}
             variant="danger"
+            disabled={confirmDisabled}
           />
           <button
             ref={cancelRef}

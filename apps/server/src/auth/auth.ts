@@ -18,6 +18,7 @@ import { renderMail } from '../mail/templates.js';
 import type { MailKind, MailMessage, MailService } from '../mail/types.js';
 import type { AuthSession, AuthUser } from '../middleware.js';
 import { isSafeRequestId, REQUEST_ID_HEADER } from '../request-id.js';
+import { createBeforeDeleteHook, type DeletionCheckSource } from './delete-user-hook.js';
 import {
   AUTH_IP_ADDRESS_OPTIONS,
   DEFAULT_RATE_RULE,
@@ -277,6 +278,8 @@ export interface AuthLimitOptions {
    * and never fails the sign-up; the personal workspace is then created on the first list call.
    */
   onUserCreated?: ((userId: string) => void) | undefined;
+  /** The deletion rule of the `beforeDelete` hook; absent means no workspace check (test seam). */
+  deletionCheck?: DeletionCheckSource | undefined;
 }
 
 /** The `user.create.after` hook: runs the workspace step and swallows (and logs) its failure. */
@@ -334,7 +337,13 @@ export function createAuthOptions(
         sendChangeEmailConfirmation: callbacks.sendChangeEmailConfirmation,
       },
       // No `sendDeleteAccountVerification`: the library then deletes at once when the password is right.
-      deleteUser: { enabled: true, afterDelete: callbacks.afterDelete },
+      deleteUser: {
+        enabled: true,
+        afterDelete: callbacks.afterDelete,
+        ...(limits.deletionCheck
+          ? { beforeDelete: createBeforeDeleteHook(logger, limits.deletionCheck) }
+          : {}),
+      },
     },
     emailAndPassword: {
       enabled: true,

@@ -1,8 +1,10 @@
 import {
+  deletionCheckResponse,
   meResponse,
   type ChangeEmailRequest,
   type ChangePasswordRequest,
   type DeleteAccountRequest,
+  type DeletionCheckResponse,
   type MeResponse,
   type RequestPasswordResetRequest,
   type ResendVerificationRequest,
@@ -62,6 +64,12 @@ export function changePassword(body: ChangePasswordRequest): Promise<unknown> {
 
 export function changeEmail(body: ChangeEmailRequest): Promise<unknown> {
   return apiRequest('/api/auth/change-email', { body });
+}
+
+/** The workspaces that block the deletion and those deleted with the account. */
+export async function fetchDeletionCheck(signal?: AbortSignal): Promise<DeletionCheckResponse> {
+  const body = await apiRequest<unknown>('/api/me/deletion-check', signal ? { signal } : {});
+  return deletionCheckResponse.parse(body);
 }
 
 export function deleteAccount(body: DeleteAccountRequest): Promise<unknown> {
