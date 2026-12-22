@@ -70,9 +70,27 @@ export function requestId(): MiddlewareHandler<AppEnv> {
   };
 }
 
-/** The reset link carries a secret token in its path, so it is logged as its route pattern. */
+const INVITE_PAGE_PREFIX = '/invite/';
+const INVITE_PAGE_LOGGED = '/invite/:token';
+const INVITATION_API_PREFIX = '/api/invitations/';
+const INVITATION_API_LOGGED = '/api/invitations/:token';
+/** The two invitation API paths that carry the token in the body, so the path holds no secret. */
+const INVITATION_BODY_PATHS: ReadonlySet<string> = new Set([
+  '/api/invitations/accept',
+  '/api/invitations/decline',
+]);
+
+/**
+ * The reset link and the invitation links carry a secret token in their path, so they are logged
+ * as their route patterns.
+ */
 export function loggablePath(path: string): string {
-  return resetLinkToken(path) === undefined ? path : RESET_LINK_ROUTE_PATH;
+  if (resetLinkToken(path) !== undefined) return RESET_LINK_ROUTE_PATH;
+  if (path.startsWith(INVITE_PAGE_PREFIX)) return INVITE_PAGE_LOGGED;
+  if (path.startsWith(INVITATION_API_PREFIX) && !INVITATION_BODY_PATHS.has(path)) {
+    return INVITATION_API_LOGGED;
+  }
+  return path;
 }
 
 export function requestLog(logger: Logger): MiddlewareHandler<AppEnv> {

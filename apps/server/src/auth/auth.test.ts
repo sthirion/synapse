@@ -14,6 +14,7 @@ import {
   createMailCallbacks,
   hashPasswordNfkc,
   requestTypeOf,
+  verificationCallbackOf,
   verifyPasswordNfkc,
   type Auth,
 } from './auth.js';
@@ -808,5 +809,75 @@ describe('createAuthGateway', () => {
 
     expect(handler).toHaveBeenCalledWith(request);
     expect(await response.text()).toBe('ok');
+  });
+});
+
+const INVITE_TOKEN = 'q1w2e3r4t5y6u7i8o9p0a1s2d3f4g5h6j7k8l9z0x1c';
+const INVITE_CALLBACK = `/verify-email?next=%2Finvite%2F${INVITE_TOKEN}`;
+const libraryUrlFor = (callback: string): string =>
+  `${ORIGIN}/api/auth/verify-email?token=tok.en&callbackURL=${encodeURIComponent(callback)}`;
+
+describe('verification callback of the invite flow', () => {
+  it('buildVerificationUrl encodes an invite callback once', () => {
+    const link = buildVerificationUrl(ORIGIN, 'tok.en', INVITE_CALLBACK);
+
+    expect(link).toBe(
+      `${ORIGIN}/api/auth/verify-email?token=tok.en&callbackURL=${encodeURIComponent(INVITE_CALLBACK)}`,
+    );
+    expect(new URL(link).searchParams.getAll('callbackURL')).toEqual([INVITE_CALLBACK]);
+  });
+
+  it('verificationCallbackOf reads an invite callback from the library url', () => {
+    expect(verificationCallbackOf(libraryUrlFor(INVITE_CALLBACK))).toBe(INVITE_CALLBACK);
+  });
+
+  it.each([
+    ['the library default', libraryUrlFor('/')],
+    ['the plain callback', libraryUrlFor('/verify-email')],
+    ['no url', undefined],
+    ['an unparsable url', 'not a url'],
+    ['no callbackURL', `${ORIGIN}/api/auth/verify-email?token=tok.en`],
+    [
+      'two callbackURL parameters',
+      `${libraryUrlFor(INVITE_CALLBACK)}&callbackURL=${encodeURIComponent(INVITE_CALLBACK)}`,
+    ],
+    ['a 44-character token', libraryUrlFor(`${INVITE_CALLBACK}x`)],
+    ['a change-email callback', libraryUrlFor('/account?email=changed')],
+  ])('verificationCallbackOf gives the plain callback for %s', (_label, url) => {
+    expect(verificationCallbackOf(url)).toBe('/verify-email');
+  });
+
+  it('sendVerificationEmail puts the invite callback into the only link of the mail', async () => {
+    const { logger } = captureLogger();
+    const { mail, sent } = stubMail();
+
+    await createMailCallbacks(configFor(), mail, logger).sendVerificationEmail({
+      user: USER,
+      token: 'tok.en',
+      url: libraryUrlFor(INVITE_CALLBACK),
+    });
+
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.text).toContain(
+      `${ORIGIN}/api/auth/verify-email?token=tok.en&callbackURL=${encodeURIComponent(INVITE_CALLBACK)}`,
+    );
+    const links = (sent[0]?.text ?? '').match(/https?:\/\/\S+/g) ?? [];
+    expect(links).toHaveLength(1);
+    expect(sent[0]?.html.match(/href="/g)).toHaveLength(1);
+    expect(new URL(links[0] ?? '').searchParams.getAll('callbackURL')).toEqual([INVITE_CALLBACK]);
+  });
+
+  it('sendVerificationEmail still sends the mail with the plain callback for a bad url', async () => {
+    const { logger } = captureLogger();
+    const { mail, sent } = stubMail();
+
+    await createMailCallbacks(configFor(), mail, logger).sendVerificationEmail({
+      user: USER,
+      token: 'tok.en',
+      url: libraryUrlFor('/'),
+    });
+
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.text).toContain('callbackURL=%2Fverify-email\n');
   });
 });

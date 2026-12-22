@@ -205,13 +205,13 @@ describe('the registration hook', () => {
     expect(await codeOf(response)).toBe(code);
   });
 
-  it('keeps the eight story routes plus the hook route on the sub-router', () => {
+  it('keeps the twelve story routes plus the hook route on the sub-router', () => {
     const routes = app.routes.filter((route) =>
       route.path.startsWith('/api/workspaces/:workspaceId'),
     );
     const handlers = routes.filter((route) => route.method !== 'ALL');
 
-    expect(handlers.length).toBeGreaterThanOrEqual(9);
+    expect(handlers.length).toBeGreaterThanOrEqual(13);
   });
 });
 

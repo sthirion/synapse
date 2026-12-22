@@ -27,6 +27,9 @@ export const SIGN_IN_MAX_FAILURES = 10;
 export const SIGN_IN_LOCK_MS = 900_000;
 export const LIMITER_MAX_ENTRIES = 10_000;
 
+/** How the client IP is read, for the library limiter and the invitation limiter alike. */
+export const AUTH_IP_ADDRESS_OPTIONS = { ipAddressHeaders: ['x-forwarded-for'] };
+
 const HMAC_KEY_BYTES = 32;
 
 export interface LimiterOptions {
@@ -40,7 +43,7 @@ export function normalizeEmailKey(email: string): string {
 }
 
 /** K2: the map key is a keyed hash, so the address itself is never held by a limiter. */
-function createKeyer(): (email: string) => string {
+export function createKeyer(): (email: string) => string {
   const secret = randomBytes(HMAC_KEY_BYTES);
   return (email) => createHmac('sha256', secret).update(normalizeEmailKey(email)).digest('hex');
 }

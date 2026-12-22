@@ -22,6 +22,17 @@ import type { OutboxStore } from './mail/outbox-transport.js';
 import type { MailService } from './mail/types.js';
 import { registerDevOutbox } from './routes/dev-outbox.js';
 import { CreateWorkspaceLimiter } from './workspaces/limits.js';
+import { createInvitationMailer } from './workspaces/invitation-mailer.js';
+import { InvitationIpLimiter, InvitationLimiter } from './workspaces/invitation-limits.js';
+import {
+  createInvitationRepository,
+  type InvitationRepository,
+} from './workspaces/invitation-repository.js';
+import {
+  registerInvitationRoutes,
+  registerPublicInvitationRoutes,
+} from './workspaces/invitation-routes.js';
+import { InvitationService } from './workspaces/invitation-service.js';
 import {
   createWorkspaceRepository,
   type WorkspaceRepository,
@@ -76,6 +87,16 @@ export interface CreateAppOptions {
   registerWorkspaceRoutes?: (router: WorkspaceRouter) => void;
   /** Replaces the workspace repository (test seam, for example one that fails mid-transfer). */
   workspaceRepository?: WorkspaceRepository;
+  /** Replaces the invitation repository (test seam, for example one that fails mid-write). */
+  invitationRepository?: InvitationRepository;
+  /**
+   * The invite and resend limits (per workspace and per address) and the per-IP limit of the
+   * public invitation routes; default a new instance each, `false` turns one off (tests).
+   */
+  invitationLimiter?: InvitationLimiter | false;
+  invitationIpLimiter?: InvitationIpLimiter | false;
+  /** The clock of the invitation rules (test seam); default the system clock. */
+  now?: () => Date;
 }
 
 export function createApp({
@@ -93,6 +114,10 @@ export function createApp({
   onUserCreated,
   registerWorkspaceRoutes: registerWorkspaceRouterRoutes,
   workspaceRepository: workspaceRepositoryOverride,
+  invitationRepository: invitationRepositoryOverride,
+  invitationLimiter = new InvitationLimiter(),
+  invitationIpLimiter = new InvitationIpLimiter(),
+  now,
 }: CreateAppOptions): App {
   const usesOutbox = config.mail.transport === 'outbox' && config.nodeEnv !== 'production';
   if (usesOutbox && !outbox) {
@@ -173,8 +198,23 @@ export function createApp({
   // routes when it is mounted, so the hook must run first.
   const workspaceRouter = createWorkspaceRouter({ auth: gateway, repository: workspaceRepository });
   registerWorkspaceSubRoutes(workspaceRouter, { service: workspaceService, logger });
+  const invitationService = new InvitationService(
+    invitationRepositoryOverride ?? createInvitationRepository(db),
+    createInvitationMailer(mail, logger, config.publicOrigin),
+    {
+      limiter: invitationLimiter === false ? undefined : invitationLimiter,
+      ...(now ? { now } : {}),
+    },
+  );
+  registerInvitationRoutes(workspaceRouter, { service: invitationService, logger });
   registerWorkspaceRouterRoutes?.(workspaceRouter);
   app.route(WORKSPACE_PATH, workspaceRouter);
+  registerPublicInvitationRoutes(app, {
+    auth: gateway,
+    service: invitationService,
+    logger,
+    ipLimiter: invitationIpLimiter === false ? undefined : invitationIpLimiter,
+  });
 
   registerRoutes?.(app);
 

@@ -227,6 +227,8 @@ interface RouteSpec {
   success: number;
   /** Refusals that are not `403 forbidden`. */
   override?: Partial<Record<Role, [number, string]>>;
+  /** The success call needs a real pending invitation id in `:invitationId`. */
+  needsInvitation?: boolean;
 }
 
 const BOTH = ['owner', 'admin'] as Role[];
@@ -288,10 +290,50 @@ const ROUTES: RouteSpec[] = [
     allowed: BOTH,
     success: 204,
   },
+  {
+    method: 'GET',
+    template: `${WORKSPACE_ROUTE_PREFIX}/invitations`,
+    body: () => undefined,
+    allowed: BOTH,
+    success: 200,
+  },
+  {
+    method: 'POST',
+    template: `${WORKSPACE_ROUTE_PREFIX}/invitations`,
+    body: () => ({ email: 'invited@example.com', role: 'editor' }),
+    allowed: BOTH,
+    success: 201,
+  },
+  {
+    method: 'POST',
+    template: `${WORKSPACE_ROUTE_PREFIX}/invitations/:invitationId/resend`,
+    body: () => undefined,
+    allowed: BOTH,
+    success: 200,
+    needsInvitation: true,
+  },
+  {
+    method: 'DELETE',
+    template: `${WORKSPACE_ROUTE_PREFIX}/invitations/:invitationId`,
+    body: () => undefined,
+    allowed: BOTH,
+    success: 204,
+    needsInvitation: true,
+  },
 ];
 
 const fill = (template: string, id: string, userId: string): string =>
   template.replace(':workspaceId', id).replace(/:\w+/g, userId);
+
+/** Invites an address as the owner and puts the invitation's id into the route's path. */
+async function pathWithInvitation(route: { template: string }, f: Fixture): Promise<string> {
+  const created = await call(f.w, 'owner', 'POST', wsPath(f, '/invitations'), {
+    email: 'pending-route@example.com',
+    role: 'viewer',
+  });
+  const { invitation } = (await created.json()) as { invitation: { id: string } };
+  return route.template.replace(':workspaceId', f.id).replace(':invitationId', invitation.id);
+}
 
 const pathOf = (route: { template: string }, f: Fixture): string =>
   fill(route.template, f.id, f.w.people.viewer.id);
@@ -331,7 +373,7 @@ const bodyForRoute = (route: { method: string; template: string }, f: Fixture): 
 };
 
 describe('AC-3 workspace id 404 route walk', () => {
-  it('AC-3 the walk finds the eight workspace routes and the AC-2 hook route', () => {
+  it('AC-3 the walk finds the twelve workspace routes and the AC-2 hook route', () => {
     // Given
     const keys = discovered.map(routeName);
 
@@ -342,7 +384,7 @@ describe('AC-3 workspace id 404 route walk', () => {
 
     // Then
     expect(missing).toEqual([]);
-    expect(discovered.length).toBeGreaterThanOrEqual(9);
+    expect(discovered.length).toBeGreaterThanOrEqual(13);
   });
 
   it.each(discovered.map((route) => [routeName(route), route] as const))(
@@ -487,8 +529,10 @@ describe('AC-4 role matrix per route', () => {
     // Given
     const f = await fixture();
 
+    const path = route.needsInvitation ? await pathWithInvitation(route, f) : pathOf(route, f);
+
     // When
-    const response = await call(f.w, role, route.method, pathOf(route, f), route.body(f));
+    const response = await call(f.w, role, route.method, path, route.body(f));
 
     // Then
     expect(response.status).toBe(route.success);

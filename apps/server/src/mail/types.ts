@@ -5,6 +5,7 @@ export const MAIL_KINDS = [
   'change-email-approve',
   'change-email-verify',
   'account-deleted',
+  'workspace-invitation',
 ] as const;
 
 export type MailKind = (typeof MAIL_KINDS)[number];

@@ -37,6 +37,7 @@ import {
   RESET_PASSWORD_PATH,
   VERIFY_EMAIL_PATH,
   VERIFY_REQUEST_TYPE,
+  isInviteCallback,
   requestTypeOf,
   type AllowedRoute,
   type AuthGateway,
@@ -196,11 +197,20 @@ const REQUEST_TYPE_BY_CALLBACK: ReadonlyMap<string, string | undefined> = new Ma
   [CHANGE_EMAIL_CHANGED_PATH, VERIFY_REQUEST_TYPE],
 ]);
 
-/** The one callback of a followed verify link when it is one of the three fixed ones. */
+const INVITE_NEXT_PREFIX = `${VERIFY_EMAIL_PATH}?next=`;
+
+function isKnownCallback(callback: string): boolean {
+  return REQUEST_TYPE_BY_CALLBACK.has(callback) || isInviteCallback(callback);
+}
+
+/**
+ * The one callback of a followed verify link when it is one of the three fixed ones or an invite
+ * callback (matched as one exact string, never decoded).
+ */
 export function verifyCallbackOf(search: URLSearchParams): string | undefined {
   const callbacks = search.getAll('callbackURL');
   const [callback] = callbacks;
-  return callbacks.length === 1 && callback !== undefined && REQUEST_TYPE_BY_CALLBACK.has(callback)
+  return callbacks.length === 1 && callback !== undefined && isKnownCallback(callback)
     ? callback
     : undefined;
 }
@@ -223,16 +233,47 @@ export function callbackMatchesRequestType(
   callback: string,
   requestType: string | undefined,
 ): boolean {
-  return (
-    REQUEST_TYPE_BY_CALLBACK.has(callback) && REQUEST_TYPE_BY_CALLBACK.get(callback) === requestType
-  );
+  // An invite callback is not in the map: it takes only sign-up tokens, whose claim is absent.
+  return isKnownCallback(callback) && REQUEST_TYPE_BY_CALLBACK.get(callback) === requestType;
 }
 
-/** The error location of a callback; the sign-up callback keeps its own page. */
+/**
+ * The error location of a callback; the sign-up callback keeps its own page and an invite callback
+ * keeps its `next` value (copied unchanged) after the `error` parameter.
+ */
 export function verifyErrorLocation(callback: string, code: string): string {
+  if (isInviteCallback(callback)) {
+    return `${VERIFY_EMAIL_PATH}?error=${code}&next=${callback.slice(INVITE_NEXT_PREFIX.length)}`;
+  }
   return callback === VERIFY_EMAIL_PATH
     ? `${VERIFY_EMAIL_PATH}?error=${code}`
     : `${ACCOUNT_PATH}?error=${code}`;
+}
+
+/**
+ * The relative redirect for the library's answer to an invite link: the callback itself on success,
+ * the error location with `next` kept for one of the known codes, the invalid-token one otherwise.
+ * Nothing of the library's location is passed on apart from that code.
+ */
+export function inviteRedirectFor(
+  location: string | null,
+  callback: string,
+  publicOrigin: string,
+): string {
+  const invalid = verifyErrorLocation(callback, 'INVALID_TOKEN');
+  if (location === null) return invalid;
+  if (location === callback) return callback;
+  let target: URL;
+  try {
+    target = new URL(location, publicOrigin);
+  } catch {
+    return invalid;
+  }
+  if (target.origin !== publicOrigin || target.pathname !== VERIFY_EMAIL_PATH) return invalid;
+  if (`${target.pathname}${target.search}` === callback) return callback;
+  const code = target.searchParams.get('error');
+  const known = VERIFY_ERROR_CODES.find((candidate) => candidate === code);
+  return known === undefined ? invalid : verifyErrorLocation(callback, known);
 }
 
 /** The fixed callbacks are the only values accepted, so no query value can steer the redirect. */
@@ -563,7 +604,8 @@ export function registerAuthRoutes(
       c,
       new Request(libraryUrl(VERIFY_PATH, search), { headers }),
     );
-    if (query.callback !== VERIFY_EMAIL_PATH) {
+    const isInvite = isInviteCallback(query.callback);
+    if (query.callback !== VERIFY_EMAIL_PATH && !isInvite) {
       // A change-email link only ever answers with a redirect, also when the library failed.
       const redirected = response.status >= 300 && response.status < 400;
       if (!redirected && !thrown.has(response)) {
@@ -591,7 +633,11 @@ export function registerAuthRoutes(
     // Only the fixed target and the three documented error codes can leave this route.
     const location = response.headers.get('Location');
     const safe = new Headers(response.headers);
-    safe.set('Location', isAllowedVerifyLocation(location) ? location : INVALID_TOKEN_REDIRECT);
+    if (isInvite) {
+      safe.set('Location', inviteRedirectFor(location, query.callback, config.publicOrigin));
+    } else {
+      safe.set('Location', isAllowedVerifyLocation(location) ? location : INVALID_TOKEN_REDIRECT);
+    }
     return new Response(null, { status: response.status, headers: safe });
   };
 

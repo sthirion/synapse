@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { renderMail } from './templates.js';
+import { formatExpiryDate, renderMail } from './templates.js';
 import { MAIL_KINDS, type MailKind } from './types.js';
+
+type NamedKind = Exclude<MailKind, 'workspace-invitation'>;
+const NAMED_KINDS = MAIL_KINDS.filter((kind): kind is NamedKind => kind !== 'workspace-invitation');
 
 const URL_ONE = 'http://localhost:3300/api/auth/verify-email?token=abc&callbackURL=/verify-email';
 const URL_TWO = 'http://localhost:3300/reset-password?token=xyz';
@@ -22,9 +25,9 @@ const rendered = {
     url: URL_ONE,
   }),
   'account-deleted': renderMail('en', 'account-deleted', { displayName: 'Ada' }),
-} satisfies Record<MailKind, unknown>;
+} satisfies Record<NamedKind, unknown>;
 
-const expectedLinks: Record<MailKind, string[]> = {
+const expectedLinks: Record<NamedKind, string[]> = {
   'verify-email': [URL_ONE],
   'already-registered': [URL_ONE, URL_TWO],
   'reset-password': [URL_ONE],
@@ -33,7 +36,7 @@ const expectedLinks: Record<MailKind, string[]> = {
   'account-deleted': [],
 };
 
-describe.each(MAIL_KINDS)('%s template', (kind) => {
+describe.each(NAMED_KINDS)('%s template', (kind) => {
   const mail = rendered[kind];
 
   it('returns the links in order', () => {
@@ -90,5 +93,65 @@ describe('renderMail escaping', () => {
   it('escapes a single quote', () => {
     const quoted = renderMail('en', 'account-deleted', { displayName: "O'Neil" });
     expect(quoted.html).toContain('Hi O&#39;Neil,');
+  });
+});
+
+describe('workspace-invitation template', () => {
+  const url = 'http://localhost:3300/invite/abc';
+  const data = {
+    inviterName: 'Grace',
+    workspaceName: 'Training team',
+    role: 'editor',
+    url,
+    expiresAt: new Date('2026-12-29T10:00:00Z'),
+  };
+  const mail = renderMail('en', 'workspace-invitation', data);
+
+  it('is one of the mail kinds', () => {
+    expect(MAIL_KINDS).toContain('workspace-invitation');
+  });
+
+  it('puts the workspace name in the subject', () => {
+    expect(mail.subject).toBe("You're invited to join Training team on synapse");
+  });
+
+  it('names the inviter, the workspace and the role in text and html', () => {
+    for (const part of [mail.text, mail.html]) {
+      expect(part).toContain('Grace');
+      expect(part).toContain('Training team');
+      expect(part).toContain('editor');
+    }
+  });
+
+  it('states the expiry date in UTC', () => {
+    expect(mail.text).toContain('29 December 2026');
+    expect(mail.html).toContain('29 December 2026');
+  });
+
+  it('formats the date in UTC near midnight', () => {
+    expect(formatExpiryDate(new Date('2026-12-29T23:59:59Z'))).toBe('29 December 2026');
+    expect(formatExpiryDate(new Date('2027-01-01T00:00:00Z'))).toBe('1 January 2027');
+  });
+
+  it('has the url as its only link', () => {
+    expect(mail.links).toEqual([url]);
+    expect(mail.html.match(/href="/g)).toHaveLength(1);
+  });
+
+  it('greets without a name', () => {
+    expect(mail.text.startsWith('Hi,\n')).toBe(true);
+    expect(mail.html).toContain('<p>Hi,</p>');
+  });
+
+  it('escapes html values and leaves text unchanged', () => {
+    const escaped = renderMail('en', 'workspace-invitation', {
+      ...data,
+      inviterName: '<script>',
+      workspaceName: '<script>',
+    });
+
+    expect(escaped.html).toContain('&lt;script&gt;');
+    expect(escaped.html).not.toContain('<script>');
+    expect(escaped.text).toContain('<script>');
   });
 });

@@ -145,6 +145,52 @@ export class CannotModifySelfError extends AppError {
   }
 }
 
+/** One answer for every unknown, expired, replaced, revoked, used or malformed invitation. */
+export class InvitationNotFoundError extends AppError {
+  readonly status = 404;
+  readonly code = 'invitation_not_found';
+
+  constructor() {
+    super('Invitation not found.');
+  }
+}
+
+export class InvitationEmailMismatchError extends AppError {
+  readonly status = 403;
+  readonly code = 'invitation_email_mismatch';
+
+  constructor() {
+    super('This invitation was sent to a different email address.');
+  }
+}
+
+export class EmailNotVerifiedError extends AppError {
+  readonly status = 403;
+  readonly code = 'email_not_verified';
+
+  constructor() {
+    super('Email address not verified.');
+  }
+}
+
+export class AlreadyMemberError extends AppError {
+  readonly status = 409;
+  readonly code = 'already_member';
+
+  constructor() {
+    super('This person is already a member.');
+  }
+}
+
+export class TooManyInvitationsError extends AppError {
+  readonly status = 409;
+  readonly code = 'too_many_invitations';
+
+  constructor() {
+    super('Too many pending invitations.');
+  }
+}
+
 export class PayloadTooLargeError extends AppError {
   readonly status = 413;
   readonly code = 'payload_too_large';

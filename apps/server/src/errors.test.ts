@@ -6,6 +6,11 @@ import {
   CannotModifySelfError,
   ConfirmationMismatchError,
   ForbiddenError,
+  AlreadyMemberError,
+  EmailNotVerifiedError,
+  InvitationEmailMismatchError,
+  InvitationNotFoundError,
+  TooManyInvitationsError,
   MemberNotFoundError,
   OwnerCannotLeaveError,
   WorkspaceNotFoundError,
@@ -35,6 +40,16 @@ describe('mapError', () => {
     [new PayloadTooLargeError(), 413, 'payload_too_large', 'Payload too large.'],
     [new WorkspaceNotFoundError(), 404, 'workspace_not_found', 'Workspace not found.'],
     [new MemberNotFoundError(), 404, 'member_not_found', 'Member not found.'],
+    [new InvitationNotFoundError(), 404, 'invitation_not_found', 'Invitation not found.'],
+    [
+      new InvitationEmailMismatchError(),
+      403,
+      'invitation_email_mismatch',
+      'This invitation was sent to a different email address.',
+    ],
+    [new EmailNotVerifiedError(), 403, 'email_not_verified', 'Email address not verified.'],
+    [new AlreadyMemberError(), 409, 'already_member', 'This person is already a member.'],
+    [new TooManyInvitationsError(), 409, 'too_many_invitations', 'Too many pending invitations.'],
     [
       new ConfirmationMismatchError(),
       400,
@@ -74,8 +89,23 @@ describe('mapError', () => {
     new CannotModifyOwnerError(),
     new OwnerCannotLeaveError(),
     new CannotModifySelfError(),
+    new InvitationNotFoundError(),
+    new InvitationEmailMismatchError(),
+    new EmailNotVerifiedError(),
+    new AlreadyMemberError(),
+    new TooManyInvitationsError(),
   ])('gives %s a body with only code and message', (error) => {
     expect(Object.keys(mapError(error).body.error).sort()).toEqual(['code', 'message']);
+  });
+
+  it.each([
+    new InvitationNotFoundError(),
+    new InvitationEmailMismatchError(),
+    new EmailNotVerifiedError(),
+    new AlreadyMemberError(),
+    new TooManyInvitationsError(),
+  ])('gives %s a message without an address, id or token', (error) => {
+    expect(error.message).not.toMatch(/@|[0-9a-f]{8}-[0-9a-f]{4}|[A-Za-z0-9_-]{43}/);
   });
 
   it('maps a rate limit to 429 rate_limited and carries its Retry-After seconds', () => {
