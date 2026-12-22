@@ -2,7 +2,18 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
-import { JOIN, LANDING, NOT_FOUND, SIGN_IN, triggerJoinError } from './support/pages';
+import { isExpectedSessionProbe } from './support/console';
+import {
+  CHECK_EMAIL,
+  JOIN,
+  LANDING,
+  NOT_FOUND,
+  SIGN_IN,
+  SIGN_UP,
+  triggerJoinError,
+  VERIFY_EXPIRED,
+  VERIFY_INVALID,
+} from './support/pages';
 
 const DIST_INDEX = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -18,7 +29,9 @@ interface Problems {
 async function watchForProblems(page: Page): Promise<Problems> {
   const problems: Problems = { consoleErrors: [], pageErrors: [], failedRequests: [] };
   page.on('console', (message) => {
-    if (message.type() === 'error') problems.consoleErrors.push(message.text());
+    if (message.type() === 'error' && !isExpectedSessionProbe(message)) {
+      problems.consoleErrors.push(message.text());
+    }
   });
   page.on('pageerror', (error) => problems.pageErrors.push(error.message));
   page.on('requestfailed', (request) => problems.failedRequests.push(request.url()));
@@ -58,6 +71,16 @@ test.describe('Built app under the server Content Security Policy @TEST', () => 
       },
     },
     { name: 'sign-in page', run: async (page: Page) => page.goto(SIGN_IN.path) },
+    { name: 'sign-up page', run: async (page: Page) => page.goto(SIGN_UP.path) },
+    { name: 'check-email page', run: async (page: Page) => page.goto(CHECK_EMAIL.path) },
+    {
+      name: 'expired verification page',
+      run: async (page: Page) => page.goto(VERIFY_EXPIRED.path),
+    },
+    {
+      name: 'invalid verification page',
+      run: async (page: Page) => page.goto(VERIFY_INVALID.path),
+    },
     { name: 'not-found page', run: async (page: Page) => page.goto(NOT_FOUND.path) },
   ];
 

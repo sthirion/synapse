@@ -1,0 +1,362 @@
+import { screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, type Mock } from 'vitest';
+import {
+  apiErrorResponse,
+  bodiesSentTo,
+  installFetch,
+  jsonResponse,
+  ok,
+  requestsTo,
+  signedOut,
+  type Handler,
+} from '../test/fetchMock';
+import { renderApp } from '../test/renderApp';
+
+const SIGN_UP = 'POST /api/auth/sign-up/email';
+const VALID_PASSWORD = 'correct horse battery';
+
+let fetchMock: Mock<typeof fetch>;
+
+function install(signUpHandler: Handler) {
+  fetchMock = installFetch({ 'GET /api/me': signedOut, [SIGN_UP]: signUpHandler });
+}
+
+async function openSignUp() {
+  const user = userEvent.setup();
+  const rendered = renderApp('/signup');
+  await screen.findByLabelText('Email');
+  return { user, ...rendered };
+}
+
+async function fill(
+  user: ReturnType<typeof userEvent.setup>,
+  values: { email?: string; name?: string; password?: string },
+) {
+  if (values.email) await user.type(screen.getByLabelText('Email'), values.email);
+  if (values.name) await user.type(screen.getByLabelText('Display name'), values.name);
+  if (values.password) await user.type(screen.getByLabelText('Password'), values.password);
+}
+
+async function submit(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole('button', { name: 'Create account' }));
+}
+
+const VALID = { email: ' Ada@Example.com ', name: '  Ada  ', password: VALID_PASSWORD };
+
+beforeEach(() => {
+  install(ok);
+});
+
+describe('SignUpPage layout', () => {
+  it('has one h1, the title, and fields with the right types and autocomplete', async () => {
+    await openSignUp();
+
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(document.title).toBe('Create an account - Synapse');
+    expect(screen.getByLabelText('Email')).toHaveAttribute('type', 'email');
+    expect(screen.getByLabelText('Email')).toHaveAttribute('autocomplete', 'email');
+    expect(screen.getByLabelText('Display name')).toHaveAttribute('autocomplete', 'nickname');
+    expect(screen.getByLabelText('Password')).toHaveAttribute('autocomplete', 'new-password');
+    expect(screen.getByText('Use 15 to 128 characters.')).toBeVisible();
+  });
+
+  it('keeps the header Sign in link', async () => {
+    await openSignUp();
+
+    expect(await screen.findByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/signin');
+  });
+
+  it('redirects a signed-in presenter away from the form', async () => {
+    installFetch({
+      'GET /api/me': () =>
+        jsonResponse(200, {
+          user: { id: 'u', email: 'a@b.co', displayName: 'Ada', emailVerified: true },
+          sessionExpiresAt: '2030-01-01T00:00:00.000Z',
+        }),
+    });
+    const { router } = renderApp('/signup');
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/'));
+    expect(screen.queryByLabelText('Display name')).not.toBeInTheDocument();
+    expect(router.state.historyAction).toBe('REPLACE');
+  });
+});
+
+describe('SignUpPage client validation', () => {
+  it('sends nothing, links every error with aria-describedby and focuses the first invalid field', async () => {
+    const { user } = await openSignUp();
+
+    await fill(user, { email: 'not-an-email', password: 'a'.repeat(14) });
+    await submit(user);
+
+    const email = screen.getByLabelText('Email');
+    const name = screen.getByLabelText('Display name');
+    const password = screen.getByLabelText('Password');
+    expect(email).toHaveAccessibleDescription('Enter a valid email address.');
+    expect(name).toHaveAccessibleDescription('Enter a display name.');
+    expect(password).toHaveAccessibleDescription(
+      expect.stringContaining('Password must be at least 15 characters.'),
+    );
+    for (const field of [email, name, password]) {
+      expect(field).toHaveAttribute('aria-invalid', 'true');
+    }
+    expect(email).toHaveFocus();
+    expect(requestsTo(fetchMock, SIGN_UP)).toBe(0);
+  });
+
+  it('announces repeated field errors by replacing the alert elements', async () => {
+    const { user } = await openSignUp();
+    await submit(user);
+    const first = screen.getAllByRole('alert');
+
+    await submit(user);
+
+    const second = screen.getAllByRole('alert');
+    expect(first.length).toBeGreaterThan(0);
+    expect(second).toHaveLength(first.length);
+    for (const element of second) expect(first).not.toContain(element);
+  });
+
+  it('focuses the name field when only the name and password are invalid', async () => {
+    const { user } = await openSignUp();
+
+    await fill(user, { email: 'ada@example.com' });
+    await submit(user);
+
+    expect(screen.getByLabelText('Display name')).toHaveFocus();
+  });
+
+  it('shows the email length message for an address over 254 characters', async () => {
+    const { user } = await openSignUp();
+
+    await user.click(screen.getByLabelText('Email'));
+    await user.paste(`${'a'.repeat(250)}@example.com`);
+    await submit(user);
+
+    expect(screen.getByLabelText('Email')).toHaveAccessibleDescription(
+      'Email must be at most 254 characters.',
+    );
+  });
+
+  it.each([
+    ['51 emoji', '😀'.repeat(51), 'Display name must be at most 50 characters.'],
+    ['a control character', 'Ada\u0007', 'Display name cannot contain control characters.'],
+    ['only spaces', '   ', 'Enter a display name.'],
+  ])('rejects a display name with %s', async (_label, name, message) => {
+    const { user } = await openSignUp();
+
+    await user.click(screen.getByLabelText('Display name'));
+    await user.paste(name);
+    await submit(user);
+
+    expect(screen.getByLabelText('Display name')).toHaveAccessibleDescription(message);
+    expect(requestsTo(fetchMock, SIGN_UP)).toBe(0);
+  });
+
+  it('accepts a display name of 50 emoji', async () => {
+    const { user } = await openSignUp();
+    await fill(user, { email: 'ada@example.com', password: VALID_PASSWORD });
+    await user.click(screen.getByLabelText('Display name'));
+    await user.paste('😀'.repeat(50));
+
+    await submit(user);
+
+    await waitFor(() => expect(requestsTo(fetchMock, SIGN_UP)).toBe(1));
+  });
+
+  it('shows the length message for a password of 129 characters', async () => {
+    const { user } = await openSignUp();
+    await fill(user, { email: 'ada@example.com', name: 'Ada' });
+    await user.click(screen.getByLabelText('Password'));
+    await user.paste('a'.repeat(129));
+
+    await submit(user);
+
+    expect(screen.getByLabelText('Password')).toHaveAccessibleDescription(
+      expect.stringContaining('Password must be at most 128 characters.'),
+    );
+  });
+
+  it('clears an error once the value is corrected and submitted', async () => {
+    const { user } = await openSignUp();
+    await submit(user);
+    expect(screen.getByLabelText('Email')).toHaveAttribute('aria-invalid', 'true');
+
+    await fill(user, VALID);
+    await submit(user);
+
+    await waitFor(() => expect(requestsTo(fetchMock, SIGN_UP)).toBe(1));
+    expect(screen.queryByLabelText('Email')).not.toHaveAttribute('aria-invalid');
+  });
+});
+
+describe('SignUpPage submission', () => {
+  it('sends the normalized values once and opens the check-email page with the address in state', async () => {
+    const { user, router } = await openSignUp();
+
+    await fill(user, VALID);
+    await submit(user);
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/signup/check-email'));
+    expect(bodiesSentTo(fetchMock, SIGN_UP)).toEqual([
+      {
+        email: 'ada@example.com',
+        name: 'Ada',
+        password: VALID_PASSWORD,
+        callbackURL: '/verify-email',
+      },
+    ]);
+    expect(router.state.location.search).toBe('');
+    expect(router.state.location.state).toEqual({ email: 'ada@example.com' });
+    expect(await screen.findByLabelText('Email')).toHaveValue('ada@example.com');
+  });
+
+  it('sends one request for a double submit and shows a busy label', async () => {
+    let release: (response: Response) => void = () => undefined;
+    install(
+      () =>
+        new Promise<Response>((resolve) => {
+          release = resolve;
+        }),
+    );
+    const { user } = await openSignUp();
+    await fill(user, VALID);
+
+    await submit(user);
+    const busy = await screen.findByRole('button', { name: 'Creating account...' });
+    await user.click(busy);
+
+    expect(requestsTo(fetchMock, SIGN_UP)).toBe(1);
+    expect(busy).toHaveAttribute('aria-busy', 'true');
+    expect(busy).not.toBeDisabled();
+    expect(busy).toHaveFocus();
+    release(jsonResponse(200, {}));
+  });
+
+  it.each([
+    ['too_short', 'Password must be at least 15 characters.'],
+    ['too_long', 'Password must be at most 128 characters.'],
+    ['common', 'This password is too common or too close to your name or email. Choose another.'],
+    ['breached', 'This password appeared in a data breach. Choose another.'],
+    ['other', 'Choose a different password.'],
+  ])('maps the password_rejected reason %s onto the password field', async (reason, message) => {
+    install(() =>
+      apiErrorResponse(400, 'password_rejected', [{ path: 'password', message: reason }]),
+    );
+    const { user } = await openSignUp();
+    await fill(user, VALID);
+
+    await submit(user);
+
+    await waitFor(() =>
+      expect(screen.getByLabelText('Password')).toHaveAccessibleDescription(
+        expect.stringContaining(message),
+      ),
+    );
+    expect(screen.getByLabelText('Password')).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByLabelText('Password')).toHaveFocus();
+  });
+
+  it('shows the neutral password message when password_rejected has no details', async () => {
+    install(() => apiErrorResponse(400, 'password_rejected'));
+    const { user } = await openSignUp();
+    await fill(user, VALID);
+
+    await submit(user);
+
+    expect(await screen.findByText('Choose a different password.')).toBeVisible();
+  });
+
+  it('maps validation_failed details onto each named field', async () => {
+    install(() =>
+      apiErrorResponse(400, 'validation_failed', [
+        { path: 'email', message: 'x' },
+        { path: 'name', message: 'x' },
+        { path: 'password', message: 'x' },
+      ]),
+    );
+    const { user } = await openSignUp();
+    await fill(user, VALID);
+
+    await submit(user);
+
+    await waitFor(() =>
+      expect(screen.getByLabelText('Display name')).toHaveAccessibleDescription(
+        'Enter a display name.',
+      ),
+    );
+    expect(screen.getByLabelText('Email')).toHaveAccessibleDescription(
+      'Enter a valid email address.',
+    );
+    expect(screen.getByLabelText('Password')).toHaveAccessibleDescription(
+      expect.stringContaining('Enter a valid password.'),
+    );
+    expect(screen.getByLabelText('Email')).toHaveFocus();
+  });
+
+  it.each([
+    ['empty details', []],
+    ['an unknown field', [{ path: 'callbackURL', message: 'x' }]],
+  ])('shows a form-level message for validation_failed with %s', async (_label, details) => {
+    install(() => apiErrorResponse(400, 'validation_failed', details));
+    const { user } = await openSignUp();
+    await fill(user, VALID);
+
+    await submit(user);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Check your details and try again.');
+    expect(screen.getByLabelText('Email')).not.toHaveAttribute('aria-invalid');
+  });
+
+  it('shows the rate limit message for 429 and keeps the values', async () => {
+    install(() => apiErrorResponse(429, 'rate_limited'));
+    const { user } = await openSignUp();
+    await fill(user, VALID);
+
+    await submit(user);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Too many attempts. Wait a minute and try again.',
+    );
+    expect(screen.getByLabelText('Display name')).toHaveValue('  Ada  ');
+    expect(screen.getByLabelText('Password')).toHaveValue(VALID_PASSWORD);
+  });
+
+  it.each([
+    ['a 500', () => apiErrorResponse(500, 'internal_error')],
+    ['a forbidden origin', () => apiErrorResponse(403, 'origin_rejected')],
+    [
+      'a network failure',
+      () => {
+        throw new TypeError('network');
+      },
+    ],
+  ])('shows the generic message for %s and ends the busy state', async (_label, handler) => {
+    install(handler);
+    const { user } = await openSignUp();
+    await fill(user, VALID);
+
+    await submit(user);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Something went wrong. Try again.');
+    expect(screen.getByRole('button', { name: 'Create account' })).not.toHaveAttribute('aria-busy');
+    expect(screen.queryByText('Server text')).not.toBeInTheDocument();
+  });
+
+  it('allows a new request after a failure', async () => {
+    let attempts = 0;
+    install(() =>
+      attempts++ === 0 ? apiErrorResponse(500, 'internal_error') : jsonResponse(200, {}),
+    );
+    const { user, router } = await openSignUp();
+    await fill(user, VALID);
+
+    await submit(user);
+    await screen.findByRole('alert');
+    await submit(user);
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/signup/check-email'));
+    expect(requestsTo(fetchMock, SIGN_UP)).toBe(2);
+  });
+});
