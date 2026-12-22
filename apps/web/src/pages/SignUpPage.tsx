@@ -1,4 +1,4 @@
-import { passwordRejectionReason, type SignUpRequest } from '@synapse/shared';
+import type { SignUpRequest } from '@synapse/shared';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
@@ -8,34 +8,14 @@ import { RedirectIfSignedIn } from '../components/RedirectIfSignedIn';
 import { SubmitButton } from '../components/SubmitButton';
 import { TextField } from '../components/TextField';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
-import { useFormSubmit, type FormErrors } from '../hooks/useFormSubmit';
-import type { ApiRequestError } from '../services/api';
+import { useFormSubmit } from '../hooks/useFormSubmit';
 import { VERIFY_CALLBACK, signUp } from '../services/auth';
-import {
-  validateDisplayName,
-  validateEmail,
-  validateNewPassword,
-  type MessageKey,
-} from '../services/validation';
+import { mapPasswordRejection } from '../services/passwordRejection';
+import { validateDisplayName, validateEmail, validateNewPassword } from '../services/validation';
 
 type SignUpField = 'email' | 'name' | 'password';
 
 const FIELD_ORDER: readonly SignUpField[] = ['email', 'name', 'password'];
-
-const REJECTION_MESSAGES: Record<string, MessageKey> = {
-  too_short: 'authErrors.passwordTooShort',
-  too_long: 'authErrors.passwordTooLong',
-  common: 'authErrors.passwordCommon',
-  breached: 'authErrors.passwordBreached',
-};
-
-/** The server's rejection reason, shown in our words; an unknown reason gets a neutral message. */
-function mapSignUpError(error: ApiRequestError): FormErrors<SignUpField> | undefined {
-  if (error.code !== 'password_rejected') return undefined;
-  const reason = passwordRejectionReason.safeParse(error.details?.[0]?.message);
-  const message = reason.success ? REJECTION_MESSAGES[reason.data] : undefined;
-  return { fields: { password: message ?? 'authErrors.passwordOther' } };
-}
 
 function SignUpForm() {
   const { t } = useTranslation();
@@ -80,7 +60,7 @@ function SignUpForm() {
       // The address travels in navigation state only, never in the URL.
       await navigate('/signup/check-email', { state: { email: body.email } });
     },
-    mapError: mapSignUpError,
+    mapError: (error) => mapPasswordRejection(error, 'password'),
   });
   const { fields } = form.errors;
 

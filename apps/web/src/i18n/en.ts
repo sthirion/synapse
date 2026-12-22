@@ -101,6 +101,32 @@ export const en = {
     invalidCredentials: 'Email or password is incorrect.',
     notVerified: 'Verify your email before signing in. We sent you a new link.',
     sendAnother: 'Send another link',
+    forgotPassword: 'Forgot password?',
+    passwordReset: 'Your password has been changed. Sign in with your new password.',
+  },
+  forgotPassword: {
+    title: 'Reset your password - Synapse',
+    heading: 'Reset your password',
+    intro:
+      'Enter the email address of your account. We will send you a link to choose a new password. The link is valid for 30 minutes.',
+    emailLabel: 'Email',
+    submit: 'Send reset link',
+    submitting: 'Sending...',
+    sent: 'If an account exists for this address, we sent a link to reset your password.',
+    backToSignIn: 'Back to sign in',
+  },
+  resetPassword: {
+    title: 'Choose a new password - Synapse',
+    heading: 'Choose a new password',
+    passwordLabel: 'New password',
+    submit: 'Set new password',
+    submitting: 'Saving...',
+    invalidTitle: 'Reset link not valid - Synapse',
+    invalidHeading: 'Reset link not valid',
+    invalidMessage:
+      'This link has expired, was already used or is incomplete. Reset links work once and for 30 minutes.',
+    requestNewLink: 'Request a new link',
+    signIn: 'Go to sign in',
   },
   notFound: {
     title: 'Page not found - Synapse',

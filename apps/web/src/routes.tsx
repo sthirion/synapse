@@ -2,9 +2,11 @@ import type { RouteObject } from 'react-router';
 import { Layout } from './components/Layout';
 import { CheckEmailPage } from './pages/CheckEmailPage';
 import { ErrorPage } from './pages/ErrorPage';
+import { ForgotPasswordPage } from './pages/ForgotPasswordPage';
 import { JoinPage } from './pages/JoinPage';
 import { LandingPage } from './pages/LandingPage';
 import { NotFoundPage } from './pages/NotFoundPage';
+import { ResetPasswordPage } from './pages/ResetPasswordPage';
 import { SignInPage } from './pages/SignInPage';
 import { SignUpPage } from './pages/SignUpPage';
 import { VerifyEmailPage } from './pages/VerifyEmailPage';
@@ -16,6 +18,8 @@ const pageRoutes: RouteObject[] = [
   { path: '/signup', element: <SignUpPage /> },
   { path: '/signup/check-email', element: <CheckEmailPage /> },
   { path: '/verify-email', element: <VerifyEmailPage /> },
+  { path: '/forgot-password', element: <ForgotPasswordPage /> },
+  { path: '/reset-password', element: <ResetPasswordPage /> },
   { path: '*', element: <NotFoundPage /> },
 ];
 

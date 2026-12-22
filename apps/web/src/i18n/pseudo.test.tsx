@@ -2,7 +2,7 @@ import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createRoutes } from '../routes';
-import { apiErrorResponse, installFetch, signedInAs } from '../test/fetchMock';
+import { apiErrorResponse, installFetch, ok, signedInAs, signedOut } from '../test/fetchMock';
 import { renderApp } from '../test/renderApp';
 import { en, type Translation } from './en';
 import { i18n } from './index';
@@ -66,6 +66,9 @@ describe('shell strings come from the English file', () => {
     '/signup/check-email',
     '/verify-email?error=TOKEN_EXPIRED',
     '/verify-email?error=INVALID_TOKEN',
+    '/forgot-password',
+    '/reset-password?token=abc',
+    '/reset-password',
     '/nope',
   ])('wraps every text, aria-label and the title on %s', async (path) => {
     renderApp(path);
@@ -93,6 +96,50 @@ describe('shell strings come from the English file', () => {
     );
 
     expect(screen.getAllByRole('alert').length).toBeGreaterThan(0);
+    expect(unwrappedTexts()).toEqual([]);
+  });
+
+  it('wraps the forgot-password validation message and the neutral result', async () => {
+    const user = userEvent.setup();
+    installFetch({ 'GET /api/me': signedOut, 'POST /api/auth/request-password-reset': ok });
+    renderApp('/forgot-password');
+    const submit = await screen.findByRole('button', {
+      name: `${OPEN}${en.forgotPassword.submit}${CLOSE}`,
+    });
+
+    await user.click(submit);
+    expect(screen.getAllByRole('alert').length).toBeGreaterThan(0);
+    expect(unwrappedTexts()).toEqual([]);
+    await user.type(screen.getByRole('textbox'), 'ada@example.com');
+    await user.click(submit);
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      `${OPEN}${en.forgotPassword.sent}${CLOSE}`,
+    );
+    expect(unwrappedTexts()).toEqual([]);
+  });
+
+  it('wraps the reset-password validation message', async () => {
+    const user = userEvent.setup();
+    installFetch({ 'GET /api/me': signedOut });
+    renderApp('/reset-password?token=abc');
+
+    await user.click(
+      await screen.findByRole('button', { name: `${OPEN}${en.resetPassword.submit}${CLOSE}` }),
+    );
+
+    expect(screen.getAllByRole('alert').length).toBeGreaterThan(0);
+    expect(unwrappedTexts()).toEqual([]);
+  });
+
+  it('wraps the sign-in page with the password-reset message', async () => {
+    installFetch({ 'GET /api/me': signedOut });
+    renderApp({ pathname: '/signin', state: { passwordReset: true } });
+
+    await screen.findByRole('textbox');
+    expect(screen.getByRole('status')).toHaveTextContent(
+      `${OPEN}${en.signIn.passwordReset}${CLOSE}`,
+    );
     expect(unwrappedTexts()).toEqual([]);
   });
 

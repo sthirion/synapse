@@ -1,13 +1,16 @@
 import {
   meResponse,
   type MeResponse,
+  type RequestPasswordResetRequest,
   type ResendVerificationRequest,
+  type ResetPasswordRequest,
   type SignInRequest,
   type SignUpRequest,
 } from '@synapse/shared';
 import { ApiRequestError, apiRequest } from './api';
 
 export const VERIFY_CALLBACK = '/verify-email';
+export const RESET_CALLBACK = '/reset-password';
 
 /** The signed-in session, or `null` when the server answers `401` (signed out is not an error). */
 export async function fetchCurrentUser(signal?: AbortSignal): Promise<MeResponse | null> {
@@ -34,4 +37,12 @@ export function signOut(): Promise<unknown> {
 
 export function resendVerification(body: ResendVerificationRequest): Promise<unknown> {
   return apiRequest('/api/auth/send-verification-email', { body });
+}
+
+export function requestPasswordReset(body: RequestPasswordResetRequest): Promise<unknown> {
+  return apiRequest('/api/auth/request-password-reset', { body });
+}
+
+export function resetPassword(body: ResetPasswordRequest): Promise<unknown> {
+  return apiRequest('/api/auth/reset-password', { body });
 }
