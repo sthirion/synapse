@@ -48,7 +48,10 @@ const SHIPPED_TABLES = [
   'auth_rate_limits',
   'auth_sessions',
   'auth_verifications',
+  'invitations',
+  'memberships',
   'users',
+  'workspaces',
 ];
 
 /** One row per entry in the journal of the shipped migrations folder. */

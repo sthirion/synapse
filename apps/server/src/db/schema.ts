@@ -1,4 +1,13 @@
-import { index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import { sql } from 'drizzle-orm';
+import {
+  check,
+  index,
+  integer,
+  primaryKey,
+  sqliteTable,
+  text,
+  uniqueIndex,
+} from 'drizzle-orm/sqlite-core';
 
 const timestamp = (name: string) => integer(name, { mode: 'timestamp_ms' });
 
@@ -73,3 +82,69 @@ export const authRateLimits = sqliteTable('auth_rate_limits', {
   count: integer('count').notNull(),
   lastRequest: integer('last_request').notNull(),
 });
+
+export const workspaces = sqliteTable(
+  'workspaces',
+  {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    kind: text('kind', { enum: ['personal', 'organization'] }).notNull(),
+    ownerUserId: text('owner_user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    createdAt: timestamp('created_at').notNull(),
+    updatedAt: timestamp('updated_at').notNull(),
+  },
+  (table) => [
+    check('workspaces_kind_check', sql`${table.kind} IN ('personal', 'organization')`),
+    uniqueIndex('workspaces_personal_owner_unique')
+      .on(table.ownerUserId)
+      .where(sql`${table.kind} = 'personal'`),
+    index('workspaces_owner_user_id_idx').on(table.ownerUserId),
+  ],
+);
+
+export const memberships = sqliteTable(
+  'memberships',
+  {
+    workspaceId: text('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    role: text('role', { enum: ['owner', 'admin', 'editor', 'viewer'] }).notNull(),
+    createdAt: timestamp('created_at').notNull(),
+    updatedAt: timestamp('updated_at').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.workspaceId, table.userId] }),
+    check('memberships_role_check', sql`${table.role} IN ('owner', 'admin', 'editor', 'viewer')`),
+    index('memberships_user_id_idx').on(table.userId),
+    uniqueIndex('memberships_one_owner_unique')
+      .on(table.workspaceId)
+      .where(sql`${table.role} = 'owner'`),
+  ],
+);
+
+export const invitations = sqliteTable(
+  'invitations',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    email: text('email').notNull(),
+    role: text('role', { enum: ['admin', 'editor', 'viewer'] }).notNull(),
+    tokenHash: text('token_hash').notNull().unique(),
+    invitedByUserId: text('invited_by_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    expiresAt: timestamp('expires_at').notNull(),
+    createdAt: timestamp('created_at').notNull(),
+  },
+  (table) => [
+    check('invitations_role_check', sql`${table.role} IN ('admin', 'editor', 'viewer')`),
+    uniqueIndex('invitations_workspace_email_unique').on(table.workspaceId, table.email),
+  ],
+);

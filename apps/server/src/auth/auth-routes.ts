@@ -11,7 +11,6 @@ import {
   signUpRequest,
   updateDisplayNameRequest,
   type ApiError,
-  type ApiErrorDetail,
   type MeResponse,
 } from '@synapse/shared';
 import type { Config } from '../config.js';
@@ -21,6 +20,7 @@ import {
   PasswordRejectedError,
   UnauthenticatedError,
   ValidationError,
+  toDetails,
 } from '../errors.js';
 import type { Logger } from '../logger.js';
 import type { App } from '../app.js';
@@ -137,14 +137,6 @@ const LENGTH_MAPPED_FIELDS: ReadonlyMap<string, PasswordField> = new Map([
 function isJsonContentType(contentType: string | null | undefined): boolean {
   const mediaType = (contentType ?? '').split(';')[0]?.trim().toLowerCase();
   return mediaType === JSON_CONTENT_TYPE;
-}
-
-function toDetails(error: z.ZodError): ApiErrorDetail[] {
-  return error.issues.map((issue) => ({
-    path: issue.path.map(String).join('.'),
-    // The key name of an unknown field is client input, so it is not echoed.
-    message: issue.code === 'unrecognized_keys' ? 'Unrecognized field.' : issue.message,
-  }));
 }
 
 function wholeBodyFailure(message: string): ValidationError {

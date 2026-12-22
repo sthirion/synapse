@@ -135,12 +135,17 @@ function appliedMigrations(db: Database.Database): { id: number; hash: string }[
 
 function tableNames(db: Database.Database): string[] {
   return (
-    db
-      .prepare(
-        "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '\\_\\_%' ESCAPE '\\'",
-      )
-      .all() as { name: string }[]
-  ).map((row) => row.name);
+    (
+      db
+        .prepare(
+          "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '\\_\\_%' ESCAPE '\\'",
+        )
+        .all() as { name: string }[]
+    )
+      .map((row) => row.name)
+      // The workspace tables belong to the workspaces migration, not to the auth baseline.
+      .filter((name) => !['workspaces', 'memberships', 'invitations'].includes(name))
+  );
 }
 
 /** A migrations folder holding only the foundation baseline (journal entry 0 and its SQL). */
@@ -311,7 +316,7 @@ describe('auth migration on a baseline database (AC-007)', () => {
     // Then
     const after = appliedMigrations(db);
     expect(before).toHaveLength(1);
-    expect(after).toHaveLength(2);
+    expect(after).toHaveLength(3);
     expect(after[0]).toEqual(before[0]);
     expect(tableNames(db).sort()).toEqual([...Object.keys(COLUMNS)].sort());
   });

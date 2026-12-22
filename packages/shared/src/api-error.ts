@@ -14,6 +14,17 @@ export const ApiErrorCode = z.enum([
   'invalid_current_password',
   'invalid_token',
   'rate_limited',
+  'workspace_not_found',
+  'member_not_found',
+  'confirmation_mismatch',
+  'cannot_modify_owner',
+  'owner_cannot_leave',
+  'cannot_modify_self',
+  'invitation_not_found',
+  'invitation_email_mismatch',
+  'already_member',
+  'too_many_invitations',
+  'owns_shared_workspaces',
 ]);
 export type ApiErrorCode = z.infer<typeof ApiErrorCode>;
 

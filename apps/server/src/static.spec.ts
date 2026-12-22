@@ -817,7 +817,9 @@ describe('client_not_served startup check (AC-8)', () => {
     // Then
     expect(linesAtListen.length).toBeGreaterThan(0);
     for (const messages of linesAtListen) {
-      expect(messages).toEqual(['client_not_served']);
+      expect(messages.filter((message) => message !== 'personal_workspaces_backfilled')).toEqual([
+        'client_not_served',
+      ]);
     }
   });
 

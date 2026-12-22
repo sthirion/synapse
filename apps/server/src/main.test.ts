@@ -31,7 +31,7 @@ describe('main', () => {
     const codes: number[] = [];
     try {
       await main({
-        env: { PORT: String(port), HOST: '127.0.0.1', STATIC_DIR: tmpdir() },
+        env: { PORT: String(port), HOST: '127.0.0.1', STATIC_DIR: tmpdir(), LOG_LEVEL: 'error' },
         write: (line) => lines.push(line),
         setExitCode: (code) => codes.push(code),
       });

@@ -21,6 +21,10 @@ import type { Database } from './db/database.js';
 import type { OutboxStore } from './mail/outbox-transport.js';
 import type { MailService } from './mail/types.js';
 import { registerDevOutbox } from './routes/dev-outbox.js';
+import { CreateWorkspaceLimiter } from './workspaces/limits.js';
+import { createWorkspaceRepository } from './workspaces/workspace-repository.js';
+import { registerWorkspaceRoutes } from './workspaces/workspace-routes.js';
+import { WorkspaceService } from './workspaces/workspace-service.js';
 import { checkStaticDir, createStaticHandler } from './static.js';
 
 export type App = Hono<AppEnv>;
@@ -52,6 +56,10 @@ export interface CreateAppOptions {
    */
   emailSendLimiter?: EmailSendLimiter | false;
   signInThrottle?: SignInThrottle | false;
+  /** The per-user workspace create limit; default a new instance, `false` turns it off (tests). */
+  createWorkspaceLimiter?: CreateWorkspaceLimiter | false;
+  /** Replaces the sign-up hook step that creates the personal workspace (test seam). */
+  onUserCreated?: (userId: string) => void;
 }
 
 export function createApp({
@@ -65,6 +73,8 @@ export function createApp({
   passwordPolicy,
   emailSendLimiter = new EmailSendLimiter(),
   signInThrottle = new SignInThrottle(),
+  createWorkspaceLimiter = new CreateWorkspaceLimiter(),
+  onUserCreated,
 }: CreateAppOptions): App {
   const usesOutbox = config.mail.transport === 'outbox' && config.nodeEnv !== 'production';
   if (usesOutbox && !outbox) {
@@ -80,6 +90,9 @@ export function createApp({
         requestId: c.get('requestId'),
         error: describeUnexpected(error),
       });
+    }
+    if (mapped.retryAfterSeconds !== undefined) {
+      c.header('Retry-After', String(mapped.retryAfterSeconds));
     }
     return c.json(mapped.body, mapped.status);
   };
@@ -105,6 +118,7 @@ export function createApp({
 
   if (usesOutbox && outbox) registerDevOutbox(app, outbox);
 
+  const workspaceService = new WorkspaceService(createWorkspaceRepository(db));
   const gateway =
     auth ??
     createAuthGateway(
@@ -114,7 +128,11 @@ export function createApp({
         mail,
         logger,
         passwordPolicy ?? createConfiguredPasswordPolicy({ config, logger }),
-        { emailSendLimiter: emailSendLimiter === false ? undefined : emailSendLimiter },
+        {
+          emailSendLimiter: emailSendLimiter === false ? undefined : emailSendLimiter,
+          onUserCreated:
+            onUserCreated ?? ((userId) => void workspaceService.ensurePersonalWorkspace(userId)),
+        },
       ),
     );
   registerAuthRoutes(app, {
@@ -123,6 +141,13 @@ export function createApp({
     logger,
     emailSendLimiter: emailSendLimiter === false ? undefined : emailSendLimiter,
     signInThrottle: signInThrottle === false ? undefined : signInThrottle,
+  });
+
+  registerWorkspaceRoutes(app, {
+    auth: gateway,
+    service: workspaceService,
+    logger,
+    createLimiter: createWorkspaceLimiter === false ? undefined : createWorkspaceLimiter,
   });
 
   registerRoutes?.(app);

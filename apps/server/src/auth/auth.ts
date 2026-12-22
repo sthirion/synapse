@@ -247,6 +247,26 @@ export interface AuthLimitOptions {
   rateLimitEnabled?: boolean;
   /** The per-recipient limit of change-email mails; absent means no limit (test seam). */
   emailSendLimiter?: EmailSendLimiter | undefined;
+  /**
+   * Called with the new user's id once the sign-up has committed. A throw is logged (user id only)
+   * and never fails the sign-up; the personal workspace is then created on the first list call.
+   */
+  onUserCreated?: ((userId: string) => void) | undefined;
+}
+
+/** The `user.create.after` hook: runs the workspace step and swallows (and logs) its failure. */
+export function createUserCreatedHook(
+  logger: Logger,
+  onUserCreated: ((userId: string) => void) | undefined,
+): (user: { id: string }) => Promise<void> {
+  return (user) => {
+    try {
+      onUserCreated?.(user.id);
+    } catch {
+      logger.warn('personal_workspace_failed', { userId: user.id });
+    }
+    return Promise.resolve();
+  };
 }
 
 export function createAuthOptions(
@@ -321,6 +341,9 @@ export function createAuthOptions(
       defaultCookieAttributes: { httpOnly: true, sameSite: 'lax' },
       ipAddress: { ipAddressHeaders: ['x-forwarded-for'] },
       database: { generateId: 'uuid' },
+    },
+    databaseHooks: {
+      user: { create: { after: createUserCreatedHook(logger, limits.onUserCreated) } },
     },
     // Runs before the endpoint hashes or stores anything, on the routes that set a password.
     hooks: { before: createPasswordHook(passwordPolicy) },

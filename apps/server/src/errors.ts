@@ -5,9 +5,10 @@ import type {
   PasswordRejectionReason,
 } from '@synapse/shared';
 import { HTTPException } from 'hono/http-exception';
+import type { z } from 'zod';
 import type { PasswordField } from './auth/password-hook.js';
 
-export type ErrorStatus = 400 | 401 | 403 | 404 | 413 | 500;
+export type ErrorStatus = 400 | 401 | 403 | 404 | 413 | 429 | 500;
 
 export abstract class AppError extends Error {
   abstract readonly status: ErrorStatus;
@@ -29,6 +30,14 @@ export class ValidationError extends AppError {
     super('Request is invalid.');
     this.details = details;
   }
+}
+
+/** Maps Zod issues to API details without echoing client input (an unknown key's name). */
+export function toDetails(error: z.ZodError): ApiErrorDetail[] {
+  return error.issues.map((issue) => ({
+    path: issue.path.map(String).join('.'),
+    message: issue.code === 'unrecognized_keys' ? 'Unrecognized field.' : issue.message,
+  }));
 }
 
 export const PASSWORD_REJECTED_MESSAGE = 'Password is not allowed.';
@@ -90,9 +99,23 @@ export class PayloadTooLargeError extends AppError {
   }
 }
 
+/** A limit was reached; `retryAfterSeconds` goes into the `Retry-After` header. */
+export class RateLimitedError extends AppError {
+  readonly status = 429;
+  readonly code = 'rate_limited';
+  readonly retryAfterSeconds: number;
+
+  constructor(retryAfterSeconds: number) {
+    super('Too many requests.');
+    this.retryAfterSeconds = retryAfterSeconds;
+  }
+}
+
 export interface MappedError {
   status: ErrorStatus;
   body: ApiError;
+  /** Seconds for the `Retry-After` header, set for a rate-limited answer only. */
+  retryAfterSeconds?: number;
   /** True when the error was unexpected and must be logged. */
   unexpected: boolean;
 }
@@ -130,7 +153,16 @@ export function mapError(error: unknown): MappedError {
   if (error instanceof AppError) appError = error;
   else if (error instanceof HTTPException) appError = fromHttpStatus(error.status);
 
-  if (appError) return { status: appError.status, body: bodyFor(appError), unexpected: false };
+  if (appError) {
+    return {
+      status: appError.status,
+      body: bodyFor(appError),
+      unexpected: false,
+      ...(appError instanceof RateLimitedError
+        ? { retryAfterSeconds: appError.retryAfterSeconds }
+        : {}),
+    };
+  }
 
   return {
     status: 500,

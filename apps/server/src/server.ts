@@ -13,6 +13,9 @@ import { createDatabase } from './db/database.js';
 import { createMailService, createMailTransport } from './mail/mail-service.js';
 import { createOutboxStore } from './mail/outbox-transport.js';
 import type { Logger } from './logger.js';
+import { CreateWorkspaceLimiter } from './workspaces/limits.js';
+import { createWorkspaceRepository } from './workspaces/workspace-repository.js';
+import { WorkspaceService } from './workspaces/workspace-service.js';
 
 export interface StartServerOptions {
   env?: Record<string, string | undefined>;
@@ -40,6 +43,10 @@ export function startServer({
     try {
       sqlite = openSqlite(config.dbPath);
       runMigrations(sqlite, migrationsFolder);
+      const created = new WorkspaceService(
+        createWorkspaceRepository(createDatabase(sqlite)),
+      ).backfillPersonalWorkspaces();
+      logger.info('personal_workspaces_backfilled', { created });
     } catch (error) {
       sqlite?.close();
       reject(error);
@@ -67,6 +74,7 @@ export function startServer({
         // In memory, one of each for the process; a restart starts their counts from zero.
         emailSendLimiter: new EmailSendLimiter(),
         signInThrottle: new SignInThrottle(),
+        createWorkspaceLimiter: new CreateWorkspaceLimiter(),
       });
       server = serve({ fetch: app.fetch, hostname: config.host, port: config.port }, () => {
         server.off('error', onListenError);
