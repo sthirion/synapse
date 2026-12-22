@@ -135,11 +135,12 @@ describe('InvitationLimiter', () => {
     const limiter = new InvitationLimiter();
     limiter.record('w1', 'ada@example.com');
 
-    const keys = [...mapKeysOf(limiter, 'perAddress'), ...mapKeysOf(limiter, 'perWorkspace')];
+    const addressKeys = mapKeysOf(limiter, 'perAddress');
+    const workspaceKeys = mapKeysOf(limiter, 'perWorkspace');
 
-    expect(keys).toHaveLength(2);
-    expect(keys.join('|')).not.toContain('ada');
-    expect(keys.join('|')).not.toContain('@');
+    expect(addressKeys).toHaveLength(1);
+    expect(addressKeys[0]).toMatch(/^[0-9a-f]{64}$/);
+    expect([...addressKeys, ...workspaceKeys].join('|')).not.toContain('ada@example.com');
   });
 
   it('caps the address map at the entry limit', () => {
