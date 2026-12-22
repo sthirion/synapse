@@ -123,6 +123,49 @@ main:focus {
   background: var(--color-background);
 }
 
+.button--danger {
+  color: var(--color-danger-text);
+  background: var(--color-danger);
+  border-color: var(--color-danger);
+}
+
+.account-section {
+  margin-top: var(--space-3);
+}
+
+.account-section h2 {
+  margin: 0 0 var(--space-1);
+  font-size: 1.25rem;
+  line-height: 1.3;
+}
+
+.confirm-dialog {
+  width: min(100% - 2rem, 32rem);
+  max-height: calc(100vh - 2rem);
+  max-height: calc(100dvh - 2rem);
+  padding: var(--space-2);
+  overflow-y: auto;
+  color: var(--color-text);
+  background: var(--color-background);
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.confirm-dialog::backdrop {
+  background: rgb(0 0 0 / 60%);
+}
+
+.confirm-dialog h2 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+.confirm-dialog__actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
 .form {
   display: flex;
   flex-direction: column;
@@ -252,5 +295,10 @@ main:focus {
 @media (min-width: 40rem) {
   .actions {
     flex-direction: row;
+  }
+
+  .confirm-dialog__actions {
+    flex-direction: row;
+    justify-content: flex-end;
   }
 }

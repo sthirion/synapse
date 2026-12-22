@@ -1,16 +1,8 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
+import { DESKTOP, hasHorizontalOverflow, MIN_TAP_TARGET, PHONE } from './support/layout';
 import { openShellPage, SHELL_PAGES } from './support/pages';
 
-const PHONE = { width: 320, height: 568 };
-const DESKTOP = { width: 1280, height: 800 };
-const MIN_TAP_TARGET = 44;
 const MAX_COLUMN_WIDTH = 640;
-
-async function hasHorizontalOverflow(page: Page): Promise<boolean> {
-  return page.evaluate(
-    () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
-  );
-}
 
 for (const [label, viewport] of [
   ['320 px', PHONE],

@@ -1,16 +1,21 @@
 import {
   meResponse,
+  type ChangeEmailRequest,
+  type ChangePasswordRequest,
+  type DeleteAccountRequest,
   type MeResponse,
   type RequestPasswordResetRequest,
   type ResendVerificationRequest,
   type ResetPasswordRequest,
   type SignInRequest,
   type SignUpRequest,
+  type UpdateDisplayNameRequest,
 } from '@synapse/shared';
 import { ApiRequestError, apiRequest } from './api';
 
 export const VERIFY_CALLBACK = '/verify-email';
 export const RESET_CALLBACK = '/reset-password';
+export const EMAIL_CHANGE_CALLBACK = '/account?email=changed';
 
 /** The signed-in session, or `null` when the server answers `401` (signed out is not an error). */
 export async function fetchCurrentUser(signal?: AbortSignal): Promise<MeResponse | null> {
@@ -45,4 +50,20 @@ export function requestPasswordReset(body: RequestPasswordResetRequest): Promise
 
 export function resetPassword(body: ResetPasswordRequest): Promise<unknown> {
   return apiRequest('/api/auth/reset-password', { body });
+}
+
+export function updateDisplayName(body: UpdateDisplayNameRequest): Promise<unknown> {
+  return apiRequest('/api/auth/update-user', { body });
+}
+
+export function changePassword(body: ChangePasswordRequest): Promise<unknown> {
+  return apiRequest('/api/auth/change-password', { body });
+}
+
+export function changeEmail(body: ChangeEmailRequest): Promise<unknown> {
+  return apiRequest('/api/auth/change-email', { body });
+}
+
+export function deleteAccount(body: DeleteAccountRequest): Promise<unknown> {
+  return apiRequest('/api/auth/delete-user', { body });
 }

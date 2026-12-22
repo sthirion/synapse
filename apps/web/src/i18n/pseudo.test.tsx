@@ -143,6 +143,46 @@ describe('shell strings come from the English file', () => {
     expect(unwrappedTexts()).toEqual([]);
   });
 
+  it('wraps the account page with a link result and the delete dialog open', async () => {
+    const user = userEvent.setup();
+    installFetch({ 'GET /api/me': signedInAs('Ada') });
+    renderApp('/account?error=TOKEN_EXPIRED');
+    await screen.findByRole('heading', { level: 1 });
+
+    await user.click(
+      screen.getByRole('button', { name: `${OPEN}${en.account.delete.open}${CLOSE}` }),
+    );
+
+    expect(screen.getByRole('dialog')).toBeVisible();
+    expect(unwrappedTexts()).toEqual(['text: Ada']);
+  });
+
+  it('wraps the account validation and failure messages', async () => {
+    const user = userEvent.setup();
+    installFetch({ 'GET /api/me': signedInAs('Ada') });
+    renderApp('/account');
+    await screen.findByRole('heading', { level: 1 });
+
+    await user.click(
+      screen.getByRole('button', { name: `${OPEN}${en.account.password.submit}${CLOSE}` }),
+    );
+    await user.click(
+      screen.getByRole('button', { name: `${OPEN}${en.account.email.submit}${CLOSE}` }),
+    );
+
+    expect(screen.getAllByRole('alert').length).toBeGreaterThan(1);
+    expect(unwrappedTexts()).toEqual(['text: Ada']);
+  });
+
+  it('wraps the landing page with the deletion message', async () => {
+    renderApp({ pathname: '/', state: { accountDeleted: true } });
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      `${OPEN}${en.landing.accountDeleted}${CLOSE}`,
+    );
+    expect(unwrappedTexts()).toEqual([]);
+  });
+
   it('wraps the session error', async () => {
     installFetch({ 'GET /api/me': () => apiErrorResponse(500, 'internal_error') });
     renderApp('/verify-email');

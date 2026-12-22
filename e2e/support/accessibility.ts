@@ -35,24 +35,24 @@ export interface TabStop {
   readonly hasVisibleFocus: boolean;
 }
 
+/** The visible text, or the label text for a field, of the focused element. */
+export async function activeElementName(page: Page): Promise<string> {
+  return page.evaluate(() => {
+    const element = document.activeElement as HTMLInputElement;
+    return (element.textContent ?? '').trim() || (element.labels?.[0]?.textContent ?? '').trim();
+  });
+}
+
 /** Presses Tab `count` times from the start of the document and describes each stop. */
 export async function collectTabStops(page: Page, count: number): Promise<TabStop[]> {
   const stops: TabStop[] = [];
   for (let index = 0; index < count; index += 1) {
     await page.keyboard.press('Tab');
-    stops.push(
-      await page.evaluate(() => {
-        const element = document.activeElement as HTMLElement;
-        const labelled = element as HTMLInputElement;
-        const style = getComputedStyle(element);
-        return {
-          name:
-            (element.textContent ?? '').trim() || (labelled.labels?.[0]?.textContent ?? '').trim(),
-          hasVisibleFocus:
-            style.outlineStyle !== 'none' && Number.parseFloat(style.outlineWidth) > 0,
-        };
-      }),
-    );
+    const hasVisibleFocus = await page.evaluate(() => {
+      const style = getComputedStyle(document.activeElement as HTMLElement);
+      return style.outlineStyle !== 'none' && Number.parseFloat(style.outlineWidth) > 0;
+    });
+    stops.push({ name: await activeElementName(page), hasVisibleFocus });
   }
   return stops;
 }

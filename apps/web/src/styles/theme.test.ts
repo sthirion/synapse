@@ -51,6 +51,8 @@ const PAIRS: readonly (readonly [string, string, number])[] = [
   ['--color-primary-text', '--color-primary', TEXT_MINIMUM],
   ['--color-primary', '--color-background', TEXT_MINIMUM],
   ['--color-error', '--color-background', TEXT_MINIMUM],
+  ['--color-danger-text', '--color-danger', TEXT_MINIMUM],
+  ['--color-danger', '--color-background', NON_TEXT_MINIMUM],
   ['--color-border', '--color-background', NON_TEXT_MINIMUM],
   ['--color-focus', '--color-background', NON_TEXT_MINIMUM],
 ];

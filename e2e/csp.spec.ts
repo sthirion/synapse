@@ -90,6 +90,10 @@ test.describe('Built app under the server Content Security Policy @TEST', () => 
     { name: 'invalid reset link page', run: async (page: Page) => page.goto(RESET_INVALID.path) },
     { name: 'missing reset token page', run: async (page: Page) => page.goto(RESET_NO_TOKEN.path) },
     { name: 'not-found page', run: async (page: Page) => page.goto(NOT_FOUND.path) },
+    {
+      name: 'account page redirect for a visitor',
+      run: async (page: Page) => page.goto('/account'),
+    },
   ];
 
   for (const journey of journeys) {
