@@ -49,7 +49,7 @@ function createKeyer(): (email: string) => string {
  * Removes the entries that are no longer needed, then, when the map is still full, the one that is
  * cheapest to lose (lowest rank, then oldest update), so the map never passes the cap.
  */
-function makeRoom<Entry extends { updatedAt: number }>(
+export function makeRoom<Entry extends { updatedAt: number }>(
   map: Map<string, Entry>,
   isExpired: (entry: Entry) => boolean,
   rank: (entry: Entry) => number,

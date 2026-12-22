@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ApiError, ApiErrorCode, ApiErrorDetail } from './api-error.js';
 
 describe('ApiErrorCode', () => {
-  it('lists exactly the thirteen documented codes', () => {
+  it('lists the thirteen earlier codes unchanged, then the eleven workspace codes', () => {
     expect(ApiErrorCode.options).toEqual([
       'validation_failed',
       'unauthenticated',
@@ -17,7 +17,22 @@ describe('ApiErrorCode', () => {
       'invalid_current_password',
       'invalid_token',
       'rate_limited',
+      'workspace_not_found',
+      'member_not_found',
+      'confirmation_mismatch',
+      'cannot_modify_owner',
+      'owner_cannot_leave',
+      'cannot_modify_self',
+      'invitation_not_found',
+      'invitation_email_mismatch',
+      'already_member',
+      'too_many_invitations',
+      'owns_shared_workspaces',
     ]);
+  });
+
+  it('rejects a near-miss of a workspace code', () => {
+    expect(ApiErrorCode.safeParse('workspace_missing').success).toBe(false);
   });
 
   it.each([

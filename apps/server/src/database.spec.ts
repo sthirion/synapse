@@ -62,7 +62,12 @@ interface Started {
 
 const CREATE_ITEMS: FixtureMigration = {
   tag: '0000_items',
-  sql: 'CREATE TABLE items (id TEXT PRIMARY KEY);',
+  // The empty users and workspaces tables are what the personal-workspace backfill queries on startup.
+  sql: [
+    'CREATE TABLE items (id TEXT PRIMARY KEY);',
+    'CREATE TABLE users (id TEXT PRIMARY KEY);',
+    'CREATE TABLE workspaces (id TEXT PRIMARY KEY, owner_user_id TEXT, kind TEXT);',
+  ].join('\n--> statement-breakpoint\n'),
 };
 const CREATE_TAGS: FixtureMigration = {
   tag: '0001_tags',

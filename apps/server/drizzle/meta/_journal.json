@@ -15,6 +15,13 @@
       "when": 1797796471607,
       "tag": "0001_awesome_anita_blake",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1797957792276,
+      "tag": "0002_workspaces",
+      "breakpoints": true
     }
   ]
 }

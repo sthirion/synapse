@@ -8,6 +8,9 @@ import { createApp, type App } from './app.js';
 import { createAuth, createAuthGateway, type AuthGateway } from './auth/auth.js';
 import { EmailSendLimiter, SignInThrottle } from './auth/limits.js';
 import { createConfiguredPasswordPolicy } from './auth/password-policy.js';
+import { CreateWorkspaceLimiter } from './workspaces/limits.js';
+import { createWorkspaceRepository } from './workspaces/workspace-repository.js';
+import { WorkspaceService } from './workspaces/workspace-service.js';
 import { loadConfig, type Config } from './config.js';
 import { createDatabase, type Database } from './db/database.js';
 import { runMigrations } from './db/migrate.js';
@@ -257,6 +260,8 @@ export interface AuthHarnessOptions {
   database?: { db: Database; sqlite: SqliteConnection.Database };
   /** Awaited before every call into the library, so a test can hold requests inside it. */
   beforeLibrary?: (request: Request) => Promise<void> | void;
+  /** Replaces the personal-workspace step of the sign-up hook, for example one that throws. */
+  onUserCreated?: (userId: string) => void;
   /** Mounts extra routes, for example one protected with `requireUser`. */
   routes?: (app: App, auth: AuthGateway) => void;
   /** HIBP settings; the harness never reaches the network: its default fetch answers a miss. */
@@ -408,10 +413,17 @@ export function createAuthHarness(options: AuthHarnessOptions = {}) {
   const limitsOn = options.limits === 'on';
   const emailSendLimiter = new EmailSendLimiter(options.now ? { now: options.now } : {});
   const signInThrottle = new SignInThrottle(options.now ? { now: options.now } : {});
+  const createWorkspaceLimiter = new CreateWorkspaceLimiter(
+    options.now ? { now: options.now } : {},
+  );
+  const workspaceService = new WorkspaceService(createWorkspaceRepository(db));
   const realGateway = createAuthGateway(
     createAuth(config, db, mail, logger, passwordPolicy, {
       rateLimitEnabled: limitsOn,
       emailSendLimiter: limitsOn ? emailSendLimiter : undefined,
+      onUserCreated:
+        options.onUserCreated ??
+        ((userId) => void workspaceService.ensurePersonalWorkspace(userId)),
     }),
   );
   let libraryCallCount = 0;
@@ -427,6 +439,7 @@ export function createAuthHarness(options: AuthHarnessOptions = {}) {
   const app: App = createApp({
     emailSendLimiter: limitsOn ? emailSendLimiter : false,
     signInThrottle: limitsOn ? signInThrottle : false,
+    createWorkspaceLimiter: limitsOn ? createWorkspaceLimiter : false,
     config,
     logger,
     db,
@@ -527,6 +540,8 @@ export function createAuthHarness(options: AuthHarnessOptions = {}) {
     sessions,
     emailSendLimiter,
     signInThrottle,
+    createWorkspaceLimiter,
+    workspaceService,
     /** The number of calls that reached `AuthGateway.handler`. */
     get libraryCalls(): number {
       return libraryCallCount;

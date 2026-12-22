@@ -54,7 +54,13 @@ describe('bundled common-password list at startup (story 11 AC-012)', () => {
 
     // When
     await main({
-      env: { PORT: String(port), HOST, STATIC_DIR: 'static-test', DB_PATH: ':memory:' },
+      env: {
+        PORT: String(port),
+        HOST,
+        STATIC_DIR: 'static-test',
+        DB_PATH: ':memory:',
+        LOG_LEVEL: 'error',
+      },
       write: (line) => lines.push(line),
       setExitCode: (code) => codes.push(code),
     });

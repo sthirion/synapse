@@ -7,6 +7,7 @@ import {
   OriginRejectedError,
   PasswordRejectedError,
   PayloadTooLargeError,
+  RateLimitedError,
   UnauthenticatedError,
   ValidationError,
   describeUnexpected,
@@ -32,6 +33,19 @@ describe('mapError', () => {
     expect(mapped.unexpected).toBe(false);
     expect(mapped.body.error).toMatchObject({ code, message });
     expect(ApiError.safeParse(mapped.body).success).toBe(true);
+  });
+
+  it('maps a rate limit to 429 rate_limited and carries its Retry-After seconds', () => {
+    const mapped = mapError(new RateLimitedError(3000));
+
+    expect(mapped.status).toBe(429);
+    expect(mapped.body.error).toEqual({ code: 'rate_limited', message: 'Too many requests.' });
+    expect(mapped.retryAfterSeconds).toBe(3000);
+    expect(mapped.unexpected).toBe(false);
+  });
+
+  it('gives no Retry-After seconds for other errors', () => {
+    expect(mapError(new NotFoundError())).not.toHaveProperty('retryAfterSeconds');
   });
 
   it('maps a password rejection to 400 password_rejected with exactly one detail', () => {
