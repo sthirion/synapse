@@ -42,10 +42,14 @@ export async function submitSignIn(
 
 /**
  * Signs up a unique host, opens the verification link from the outbox and returns the host with
- * `page`'s browser context signed in. Sends one `verify-email` message.
+ * `page`'s browser context signed in. Sends one `verify-email` message. `host` is the identity to
+ * sign up with (default: a fresh one), for a caller that needs the address before the account exists.
  */
-export async function createSignedInHost(page: Page, request: APIRequestContext): Promise<Host> {
-  const host = newHostIdentity();
+export async function createSignedInHost(
+  page: Page,
+  request: APIRequestContext,
+  host: Host = newHostIdentity(),
+): Promise<Host> {
   await signUpThroughUi(page, host);
   const link = await waitForMailLink(request, host.email, 'verify-email');
   await page.goto(link);

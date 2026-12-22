@@ -2,6 +2,40 @@
 
 Decisions that shape the features and stories. Newest first. Dates in UTC.
 
+## 2026-12-22: Workspaces and members
+
+- **Schema refinements:** the draft schema below is updated in place. `workspaces` gains
+  `owner_user_id` (cascade on user delete) and `updated_at`, with at most one personal workspace per
+  owner. `memberships` gains `created_at` (shown as `joinedAt`) and `updated_at`, with primary key
+  (`workspace_id`, `user_id`) and one `owner` membership per workspace. `invitations` gains `id`,
+  `invited_by_user_id` (set to null when that user is deleted) and `created_at`, with a lowercased
+  `email`, unique (`workspace_id`, `email`) and a unique `token_hash`.
+- **Single transferable owner:** every workspace has exactly one owner, held by both `owner_user_id`
+  and the `owner` membership and changed only in one transaction. Transfer makes the previous owner an
+  admin. The owner cannot leave. Account deletion is refused while the user owns an organization
+  workspace with other members (pending invitations do not count); solo organization workspaces and the
+  personal workspace are deleted with the account.
+- **Role matrix:** the 9-action by 4-role table of the shared `can(role, action, kind)` for organization
+  workspaces. The personal workspace is an exception: `members.manage`, `workspace.rename`,
+  `workspace.transfer`, `workspace.delete` and `workspace.leave` are false for every role. Admins may
+  change and remove other admins. Members are hosts who collaborate on content; the audience joins
+  sessions without an account and is never a member. (The leave route itself is guarded by
+  `workspace.view`; the service enforces the owner and personal rules.)
+- **Workspace in the URL:** `/w/:workspaceId/...` in the web and `/api/workspaces/:workspaceId/...` in
+  the API; no active workspace in the session. The last-used workspace is kept per browser in
+  `localStorage` under `synapse.lastWorkspaceId` (like `synapse.theme`) and ignored when the user is no
+  longer a member. Non-members, unknown and malformed ids all get `404 workspace_not_found`.
+- **Invitations:** 256-bit tokens stored as SHA-256 hashes, valid 7 days, single use, replaced by a
+  re-invite or resend. The token is the credential for preview and decline. The invite verification
+  callback returns a new invitee to `/invite/<token>` in the browser that opens the link; the
+  verification mail sent on sign-in does not (known limitation). Tokens are redacted from request logs.
+- **Why not the auth library's organization plugin:** it allows several owners, keeps an active
+  organization in the session and has no personal workspace, which conflicts with a single transferable
+  owner, the workspace in the URL and a personal workspace for every user.
+- **Per-IP limits and the proxy:** the auth and invitation limits read the first `X-Forwarded-For`
+  value and rely on the deployment proxy overwriting it. Open: no answer to whether the proxy does so
+  is recorded in the repository (story 21, Non-blocking question 7); confirm at deployment.
+
 ## 2026-12-22: Accounts and sign-in
 
 - **Library:** better-auth with the Drizzle adapter on SQLite. Hosts sign in with email and password
@@ -76,9 +110,13 @@ auth_identities  id, user_id, provider_id, account_id, password (hash), token an
 auth_verifications  id, identifier, value, expires_at, created_at, updated_at
                  (one-time tokens: verify email, reset password, change email)
 auth_rate_limits    id, key, count, last_request (request counters per key)
-workspaces       id, name, kind (personal|organization), created_at
-memberships      workspace_id, user_id, role
-invitations      workspace_id, email, role, token_hash, expires_at
+workspaces       id, name, kind (personal|organization), owner_user_id (cascade on user delete),
+                 created_at, updated_at (at most one personal workspace per owner)
+memberships      workspace_id, user_id, role (owner|admin|editor|viewer), created_at, updated_at
+                 (primary key workspace_id + user_id; one owner membership per workspace)
+invitations      id, workspace_id, email (lowercased), role (admin|editor|viewer), token_hash (unique),
+                 invited_by_user_id (set null on user delete), expires_at, created_at
+                 (unique workspace_id + email)
 presentations    id, workspace_id, created_by, title, settings JSON, theme_id?, created_at, updated_at, archived_at
 slides           id, presentation_id, position, type, config JSON, config_version
 sessions         id, presentation_id, workspace_id, host_user_id, join_code, mode (live|self_paced),

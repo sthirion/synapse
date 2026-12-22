@@ -163,6 +163,22 @@ apps/web/src/
 - Authorization failures return `403`.
 - A non-member asking for a workspace gets `404 workspace_not_found`, the same answer as for an
   unknown id, so ids cannot be probed.
+- Every route under `/api/workspaces/:workspaceId` is registered on the workspace sub-router through its
+  registration hook and declares exactly one action with `requireWorkspace(action)`. The guard reads the
+  membership on every request; nothing about roles is stored in the session.
+- Order of checks: origin (state-changing methods), `401 unauthenticated`, `404 workspace_not_found`
+  (non-member, unknown or malformed id), `403 forbidden` (member whose role lacks the action), body
+  `400 validation_failed`, then the route's own rules.
+- `can(role, action, kind)` from `@synapse/shared` is the only permission source, on the server and in the
+  web (`useWorkspace().can()`). Code never compares role strings.
+- Rules `can()` does not express stay in the service: the leave route is guarded by `workspace.view`, and
+  the service answers `409 owner_cannot_leave` for the owner and `403 forbidden` for a personal workspace.
+  The owner's membership cannot be changed (`403 cannot_modify_owner`) and a caller cannot change their
+  own (`409 cannot_modify_self`).
+- The public invitation routes (`/api/invitations/...`) are the only workspace routes outside the guard.
+  The token is the credential, and accept also requires the session's verified email to match.
+- Later features declare `content.edit` or `session.run` (or `workspace.view` for reads) on their workspace
+  routes. Audience session routes are not workspace routes.
 
 ## Local Development
 
