@@ -21,6 +21,7 @@ import {
   signedOut,
   type Handler,
 } from '../test/fetchMock';
+import { listPath, pageResponse } from '../test/presentationFixtures';
 import { renderApp } from '../test/renderApp';
 import {
   ACME_ID,
@@ -104,6 +105,8 @@ function install(setup: Setup = {}) {
     'GET /api/me': sessionOf,
     'GET /api/workspaces': () => jsonResponse(200, { workspaces: [personal, state.workspace] }),
     [`GET /api/workspaces/${PERSONAL_ID}`]: () => jsonResponse(200, { workspace: personal }),
+    [`GET ${listPath(ACME_ID)}`]: pageResponse([]),
+    [`GET ${listPath(PERSONAL_ID)}`]: pageResponse([]),
     [ACME]: () => jsonResponse(200, { workspace: state.workspace }),
     [MEMBERS]: () => jsonResponse(200, { members: state.members }),
     [INVITATIONS]: () => jsonResponse(200, { invitations: state.invitations }),
@@ -183,7 +186,7 @@ beforeEach(() => {
 });
 
 describe('Members page: route and navigation (AC-1)', () => {
-  it('shows Home, Members, Settings with Members current, one h1 and the title', async () => {
+  it('shows Library, Archive, Members, Settings with Members current, one h1 and the title', async () => {
     await openMembers();
 
     const nav = screen.getByRole('navigation', { name: 'Workspace' });
@@ -191,7 +194,7 @@ describe('Members page: route and navigation (AC-1)', () => {
       within(nav)
         .getAllByRole('link')
         .map((link) => link.textContent),
-    ).toEqual(['Home', 'Members', 'Settings']);
+    ).toEqual(['Library', 'Archive', 'Members', 'Settings']);
     expect(within(nav).getByRole('link', { name: 'Members' })).toHaveAttribute(
       'aria-current',
       'page',
@@ -204,7 +207,7 @@ describe('Members page: route and navigation (AC-1)', () => {
     install();
     const rendered = renderApp(`/w/${PERSONAL_ID}/members`);
 
-    await screen.findByRole('heading', { level: 1, name: 'Personal' });
+    await screen.findByRole('heading', { level: 1, name: 'Presentations' });
 
     expect(rendered.router.state.location.pathname).toBe(`/w/${PERSONAL_ID}`);
     expect(rendered.router.state.historyAction).toBe('REPLACE');
@@ -1071,7 +1074,7 @@ describe('Members page: access changes (AC-10)', () => {
     await screen.findByText('We could not load the members.');
     failing = false;
 
-    await user.click(screen.getByRole('link', { name: 'Home' }));
+    await user.click(screen.getByRole('link', { name: 'Library' }));
     await user.click(await screen.findByRole('link', { name: 'Members' }));
 
     expect(await screen.findByText('dan@example.com')).toBeInTheDocument();

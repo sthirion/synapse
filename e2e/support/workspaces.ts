@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import type { APIRequestContext, BrowserContext, Page } from '@playwright/test';
+import { expect, type APIRequestContext, type BrowserContext, type Page } from '@playwright/test';
 import {
   acceptInvitationResponse,
   workspaceListResponse,
@@ -67,6 +67,20 @@ export function workspaceIdOf(page: Page): string {
   return id;
 }
 
+/** Opens the header's switcher, checks the role it shows for the current workspace and closes it. */
+export async function expectRoleInSwitcher(
+  page: Page,
+  workspaceName: string,
+  role: string,
+): Promise<void> {
+  const banner = page.getByRole('banner');
+  const button = banner.getByRole('button', { name: workspaceName, exact: true });
+  await button.click();
+  await expect(banner.getByRole('listitem').filter({ hasText: workspaceName })).toContainText(role);
+  await button.click();
+  await expect(button).toHaveAttribute('aria-expanded', 'false');
+}
+
 /** A workspace name with a random marker, so no test finds another test's workspace by name. */
 export function uniqueWorkspaceName(prefix = 'Team'): string {
   return `${prefix} ${randomBytes(4).toString('hex')}`;
@@ -77,15 +91,17 @@ export function neverIssuedToken(): string {
   return randomBytes(32).toString('base64url');
 }
 
-async function callApi(
+/** One API call as `actor`; a status outside 2xx throws `ApiCallError`. A `204` gives `undefined`. */
+export async function callApi(
   actor: ApiActor,
-  method: 'GET' | 'POST',
+  method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
   route: string,
   body?: unknown,
+  headers: Readonly<Record<string, string>> = {},
 ): Promise<unknown> {
   const response = await actor.request.fetch(route, {
     method,
-    headers: { Origin: actor.baseURL },
+    headers: { ...headers, Origin: actor.baseURL },
     ...(body === undefined ? {} : { data: body }),
   });
   const parsed: unknown = await response.json().catch(() => undefined);

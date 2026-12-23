@@ -13,6 +13,7 @@ import {
   signedOut,
   type Handler,
 } from '../test/fetchMock';
+import { listPath, pageResponse, summary } from '../test/presentationFixtures';
 import { renderApp } from '../test/renderApp';
 import {
   ACME_ID,
@@ -213,6 +214,7 @@ describe('shell strings come from the English file', () => {
     ) {
       installFetch({
         'GET /api/me': signedInAs('Ada'),
+        [`GET ${listPath(ACME_ID)}`]: pageResponse([]),
         'GET /api/workspaces': listResponse(
           personal,
           workspace({ role }),
@@ -225,11 +227,52 @@ describe('shell strings come from the English file', () => {
       });
     }
 
+    /** The edited line is split around `<time>`: it is checked as a whole. */
+    function unwrappedBesidesCards(): string[] {
+      const lines = [...document.querySelectorAll('.presentation-card__when')];
+      expect(lines.length).toBeGreaterThan(0);
+      const parts = new Set<string>();
+      for (const line of lines) {
+        const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          if (node.parentElement === line) parts.add(`text: ${(node.textContent ?? '').trim()}`);
+        }
+        expect(line.textContent.startsWith(OPEN) && line.textContent.endsWith(CLOSE)).toBe(true);
+      }
+      return unwrappedBesidesUserData().filter(
+        (entry) => !parts.has(entry) && entry !== 'text: Quiz',
+      );
+    }
+
+    const actionsLabel = () => wrapped(en.presentations.actions.label).replace('{{title}}', 'Quiz');
+
+    it.each([
+      ['library', '', 'sort=updated', ['rename', 'copy'] as const],
+      ['archive', '/archive', 'archived=true&sort=updated', ['delete'] as const],
+    ])('wraps the %s cards, actions and dialogs', async (_label, suffix, query, dialogs) => {
+      const user = userEvent.setup();
+      const card = summary({ archivedAt: suffix ? '2030-01-02T00:00:00.000Z' : null });
+      installWorkspaces({ [`GET ${listPath(ACME_ID, query)}`]: pageResponse([card], 'c1') });
+      renderApp(`/w/${ACME_ID}${suffix}`);
+      await screen.findByRole('link', { name: 'Quiz' });
+
+      for (const action of dialogs) {
+        await user.click(screen.getByRole('button', { name: actionsLabel() }));
+        await user.click(
+          screen.getByRole('button', { name: wrapped(en.presentations.actions[action]) }),
+        );
+        expect(screen.getByRole('dialog')).toBeVisible();
+        if (action === 'copy') await screen.findAllByRole('radio');
+        expect(unwrappedBesidesCards()).toEqual([]);
+        await user.keyboard('{Escape}');
+      }
+    });
+
     it('wraps the workspace home page and the open switcher', async () => {
       const user = userEvent.setup();
       installWorkspaces();
       renderApp(`/w/${ACME_ID}`);
-      await screen.findByRole('heading', { level: 1, name: 'Acme' });
+      await screen.findByText(wrapped(en.presentations.list.empty));
 
       await user.click(screen.getByRole('button', { name: 'Acme' }));
       await screen.findByRole('link', { name: new RegExp(`^${wrapped(en.workspace.personal)}`) });
@@ -332,7 +375,7 @@ describe('shell strings come from the English file', () => {
       const user = userEvent.setup();
       installWorkspaces({ 'GET /api/workspaces': pending });
       renderApp(`/w/${ACME_ID}`);
-      await screen.findByRole('heading', { level: 1, name: 'Acme' });
+      await screen.findByText(wrapped(en.presentations.list.empty));
 
       await user.click(screen.getByRole('button', { name: 'Acme' }));
 
@@ -344,7 +387,7 @@ describe('shell strings come from the English file', () => {
       const user = userEvent.setup();
       installWorkspaces({ 'GET /api/workspaces': () => apiErrorResponse(500, 'internal_error') });
       renderApp(`/w/${ACME_ID}`);
-      await screen.findByRole('heading', { level: 1, name: 'Acme' });
+      await screen.findByText(wrapped(en.presentations.list.empty));
 
       await user.click(screen.getByRole('button', { name: 'Acme' }));
 

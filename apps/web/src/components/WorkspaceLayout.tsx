@@ -106,7 +106,12 @@ export function WorkspaceLayout() {
             <ul className="workspace-nav__list">
               <li>
                 <NavLink end className="workspace-nav__link" to={`/w/${workspace.id}`}>
-                  {t('workspace.nav.home')}
+                  {t('workspace.nav.library')}
+                </NavLink>
+              </li>
+              <li>
+                <NavLink className="workspace-nav__link" to={`/w/${workspace.id}/archive`}>
+                  {t('workspace.nav.archive')}
                 </NavLink>
               </li>
               {workspace.kind === 'organization' ? (

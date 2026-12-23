@@ -16,7 +16,8 @@ import { ResetPasswordPage } from './pages/ResetPasswordPage';
 import { SignInPage } from './pages/SignInPage';
 import { SignUpPage } from './pages/SignUpPage';
 import { VerifyEmailPage } from './pages/VerifyEmailPage';
-import { WorkspaceHomePage } from './pages/WorkspaceHomePage';
+import { ArchivePage } from './pages/ArchivePage';
+import { LibraryPage } from './pages/LibraryPage';
 import { WorkspaceRedirectPage } from './pages/WorkspaceRedirectPage';
 import { WorkspaceSettingsPage } from './pages/WorkspaceSettingsPage';
 
@@ -54,7 +55,8 @@ const pageRoutes: RouteObject[] = [
       </RequireAuth>
     ),
     children: [
-      { index: true, element: <WorkspaceHomePage /> },
+      { index: true, element: <LibraryPage /> },
+      { path: 'archive', element: <ArchivePage /> },
       { path: 'members', element: <MembersPage /> },
       { path: 'settings', element: <WorkspaceSettingsPage /> },
       { path: '*', element: <NotFoundPage /> },

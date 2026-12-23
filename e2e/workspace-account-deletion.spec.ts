@@ -1,7 +1,7 @@
 import { expect, test } from './helpers/fixtures';
 import { createSignedInHost } from './helpers/host';
 import { waitForMessages } from './helpers/outbox';
-import { addMember, apiActorOf, createWorkspace } from './support/workspaces';
+import { addMember, apiActorOf, createWorkspace, expectRoleInSwitcher } from './support/workspaces';
 
 test.describe('Account deletion with a shared workspace @TEST', () => {
   test('is blocked while the owner has a member, then allowed after the ownership transfer', async ({
@@ -96,6 +96,6 @@ test.describe('Account deletion with a shared workspace @TEST', () => {
     await member.page.goto(`/w/${workspace.id}`);
 
     // Then
-    await expect(member.page.getByText('Your role: Owner')).toBeVisible();
+    await expectRoleInSwitcher(member.page, workspace.name, 'Owner');
   });
 });

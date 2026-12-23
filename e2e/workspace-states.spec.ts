@@ -53,6 +53,12 @@ async function show(page: Page, world: MockWorld, path: string): Promise<string[
   return unmocked;
 }
 
+/** The library of a workspace without presentations, under the long workspace name. */
+async function expectLibraryOf(page: Page): Promise<void> {
+  await expect(page.getByRole('main').getByText(LONG_WORKSPACE_NAME)).toBeVisible();
+  await expect(page.getByText('There are no presentations here yet.')).toBeVisible();
+}
+
 function headerState(open: boolean): PageState {
   return {
     id: 'S-1',
@@ -71,9 +77,7 @@ function headerState(open: boolean): PageState {
       });
       const org = mockWorkspace({ name: LONG_WORKSPACE_NAME, role: 'owner', owner: me });
       const unmocked = await show(page, { user: me, workspaces: [personal, org] }, `/w/${org.id}`);
-      await expect(
-        page.getByRole('heading', { level: 1, name: LONG_WORKSPACE_NAME }),
-      ).toBeVisible();
+      await expectLibraryOf(page);
       if (open) {
         await page
           .getByRole('banner')
@@ -97,7 +101,7 @@ const WORKSPACE_HOME: PageState = {
     const me = ada();
     const org = mockWorkspace({ name: LONG_WORKSPACE_NAME, role: 'owner', owner: me });
     const unmocked = await show(page, { user: me, workspaces: [org] }, `/w/${org.id}`);
-    await expect(page.getByRole('heading', { level: 1, name: LONG_WORKSPACE_NAME })).toBeVisible();
+    await expectLibraryOf(page);
     return unmocked;
   },
 };

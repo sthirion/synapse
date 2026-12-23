@@ -5,6 +5,7 @@ import { waitForMailLink } from './helpers/outbox';
 import {
   apiActorOf,
   createWorkspace,
+  expectRoleInSwitcher,
   inviteByApi,
   neverIssuedToken,
   uniqueWorkspaceName,
@@ -98,14 +99,8 @@ test.describe('Invitation journeys @TEST', () => {
 
     // Then
     await expect(inviteePage).toHaveURL(new URL(`/w/${workspaceId}`, baseURL).toString());
-    await expect(inviteePage.getByText('Your role: Editor')).toBeVisible();
-    await inviteePage
-      .getByRole('banner')
-      .getByRole('button', { name: workspaceName, exact: true })
-      .click();
-    await expect(
-      inviteePage.getByRole('banner').getByRole('listitem').filter({ hasText: workspaceName }),
-    ).toBeVisible();
+    await expect(inviteePage.getByRole('button', { name: 'New presentation' })).toBeVisible();
+    await expectRoleInSwitcher(inviteePage, workspaceName, 'Editor');
 
     // When
     await page.reload();

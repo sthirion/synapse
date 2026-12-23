@@ -22,9 +22,9 @@ test.describe('Workspaces after sign-up @TEST', () => {
     await expect(page).toHaveURL(WORKSPACE_HOME_URL);
     expect(visited).toContain('/w');
     await expect(
-      page.getByRole('heading', { level: 1, name: 'Personal', exact: true }),
+      page.getByRole('heading', { level: 1, name: 'Presentations', exact: true }),
     ).toBeVisible();
-    await expect(page.getByText('Your role: Owner')).toBeVisible();
+    await expect(page.getByRole('main').getByText('Personal', { exact: true })).toBeVisible();
 
     // When
     await page.getByRole('banner').getByRole('button', { name: 'Personal', exact: true }).click();
@@ -33,11 +33,12 @@ test.describe('Workspaces after sign-up @TEST', () => {
     const panelItems = page.getByRole('banner').getByRole('listitem');
     await expect(panelItems).toHaveCount(1);
     await expect(panelItems.first()).toContainText('Personal');
+    await expect(panelItems.first()).toContainText('Owner');
     await expect(
       page.getByRole('banner').getByRole('link', { name: 'Create workspace' }),
     ).toBeVisible();
     const subNavigation = page.getByRole('navigation', { name: 'Workspace' });
-    await expect(subNavigation.getByRole('link', { name: 'Home' })).toBeVisible();
+    await expect(subNavigation.getByRole('link')).toHaveText(['Library', 'Archive']);
     await expect(subNavigation.getByRole('link', { name: 'Members' })).toHaveCount(0);
     await expect(subNavigation.getByRole('link', { name: 'Settings' })).toHaveCount(0);
   });

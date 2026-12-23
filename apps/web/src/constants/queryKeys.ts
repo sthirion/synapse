@@ -1,4 +1,18 @@
+import type { PresentationSort } from '../services/presentations';
+
+export interface PresentationListKey {
+  readonly archived: boolean;
+  readonly q: string;
+  readonly sort: PresentationSort;
+}
+
 export const QUERY_KEYS = {
+  /** Prefix of every list of the workspace. */
+  presentations: (workspaceId: string) => ['presentations', workspaceId] as const,
+  presentationList: (workspaceId: string, list: PresentationListKey) =>
+    ['presentations', workspaceId, list] as const,
+  presentation: (workspaceId: string, presentationId: string) =>
+    ['presentation', workspaceId, presentationId] as const,
   me: ['me'],
   /** One key per dialog opening, so a check is never reused from an earlier opening. */
   deletionCheck: (opening: number) => ['deletion-check', opening] as const,
