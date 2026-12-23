@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, sql, type SQL } from 'drizzle-orm';
 import type { Database } from '../db/database.js';
 import { images, presentations, slides, users } from '../db/schema.js';
 import type { LibraryCursor, LibrarySort } from './library-cursor.js';
@@ -48,6 +48,28 @@ export interface NewSlide {
   ready: boolean;
 }
 
+/** A slide row to insert at a position (the caller has made room for it). */
+export interface NewSlideRow extends NewSlide {
+  position: number;
+  notes: string;
+  imageId: string | null;
+  imageAlt: string;
+  imageDecorative: boolean;
+  at: Date;
+}
+
+/** The whole mutable part of a slide: an update replaces every one of these columns. */
+export interface SlideChange {
+  config: unknown;
+  configVersion: number;
+  ready: boolean;
+  notes: string;
+  imageId: string | null;
+  imageAlt: string;
+  imageDecorative: boolean;
+  at: Date;
+}
+
 export interface ListQuery {
   workspaceId: string;
   archived: boolean;
@@ -86,6 +108,20 @@ export interface PresentationRepository {
   findTitleSearch(workspaceId: string, presentationId: string): string | undefined;
   /** Ordered by position. The caller has already scoped the presentation to its workspace. */
   listSlides(presentationId: string): SlideDbRow[];
+  countSlides(presentationId: string): number;
+  /** A slide of this presentation only, with its image size; `undefined` for any other id. */
+  findSlide(presentationId: string, slideId: string): SlideDbRow | undefined;
+  /** The size of an image of this workspace; `undefined` when unknown or of another workspace. */
+  findImageSize(
+    workspaceId: string,
+    imageId: string,
+  ): { width: number; height: number } | undefined;
+  /** Moves every slide at or after `fromPosition` by `delta` (positions are not unique-indexed). */
+  shiftSlides(presentationId: string, fromPosition: number, delta: number): void;
+  insertSlide(presentationId: string, slide: NewSlideRow): void;
+  updateSlide(presentationId: string, slideId: string, change: SlideChange): void;
+  deleteSlide(presentationId: string, slideId: string): void;
+  setSlidePosition(presentationId: string, slideId: string, position: number): void;
   /** Inserts the presentation (version 1, no settings) and its first slide. */
   insert(presentation: NewPresentation, slide: NewSlide): void;
   /** Number of rows changed: 0 when the row is missing here or the version condition fails. */
@@ -113,6 +149,25 @@ function build(db: Database): PresentationRepository {
       })
       .from(presentations)
       .leftJoin(users, eq(users.id, presentations.updatedBy))
+      .where(condition);
+
+  const slideQuery = (condition: SQL | undefined) =>
+    db
+      .select({
+        id: slides.id,
+        position: slides.position,
+        type: slides.type,
+        config: slides.config,
+        configVersion: slides.configVersion,
+        notes: slides.notes,
+        imageId: slides.imageId,
+        imageAlt: slides.imageAlt,
+        imageDecorative: slides.imageDecorative,
+        imageWidth: images.width,
+        imageHeight: images.height,
+      })
+      .from(slides)
+      .leftJoin(images, eq(images.id, slides.imageId))
       .where(condition);
 
   const keyset = (after: NonNullable<ListQuery['after']>): SQL | undefined => {
@@ -178,25 +233,88 @@ function build(db: Database): PresentationRepository {
     },
 
     listSlides(presentationId) {
-      return db
-        .select({
-          id: slides.id,
-          position: slides.position,
-          type: slides.type,
-          config: slides.config,
-          configVersion: slides.configVersion,
-          notes: slides.notes,
-          imageId: slides.imageId,
-          imageAlt: slides.imageAlt,
-          imageDecorative: slides.imageDecorative,
-          imageWidth: images.width,
-          imageHeight: images.height,
-        })
-        .from(slides)
-        .leftJoin(images, eq(images.id, slides.imageId))
-        .where(eq(slides.presentationId, presentationId))
+      return slideQuery(eq(slides.presentationId, presentationId))
         .orderBy(asc(slides.position))
         .all();
+    },
+
+    countSlides(presentationId) {
+      const row = db
+        .select({ total: sql<number>`count(*)` })
+        .from(slides)
+        .where(eq(slides.presentationId, presentationId))
+        .get();
+      return row?.total ?? 0;
+    },
+
+    findSlide(presentationId, slideId) {
+      return slideQuery(
+        and(eq(slides.presentationId, presentationId), eq(slides.id, slideId)),
+      ).get();
+    },
+
+    findImageSize(workspaceId, imageId) {
+      return db
+        .select({ width: images.width, height: images.height })
+        .from(images)
+        .where(and(eq(images.workspaceId, workspaceId), eq(images.id, imageId)))
+        .get();
+    },
+
+    shiftSlides(presentationId, fromPosition, delta) {
+      db.update(slides)
+        .set({ position: sql`${slides.position} + ${delta}` })
+        .where(and(eq(slides.presentationId, presentationId), gte(slides.position, fromPosition)))
+        .run();
+    },
+
+    insertSlide(presentationId, slide) {
+      db.insert(slides)
+        .values({
+          id: slide.id,
+          presentationId,
+          position: slide.position,
+          type: slide.type,
+          config: slide.config,
+          configVersion: slide.configVersion,
+          ready: slide.ready,
+          notes: slide.notes,
+          imageId: slide.imageId,
+          imageAlt: slide.imageAlt,
+          imageDecorative: slide.imageDecorative,
+          createdAt: slide.at,
+          updatedAt: slide.at,
+        })
+        .run();
+    },
+
+    updateSlide(presentationId, slideId, change) {
+      db.update(slides)
+        .set({
+          config: change.config,
+          configVersion: change.configVersion,
+          ready: change.ready,
+          notes: change.notes,
+          imageId: change.imageId,
+          imageAlt: change.imageAlt,
+          imageDecorative: change.imageDecorative,
+          updatedAt: change.at,
+        })
+        .where(and(eq(slides.presentationId, presentationId), eq(slides.id, slideId)))
+        .run();
+    },
+
+    deleteSlide(presentationId, slideId) {
+      db.delete(slides)
+        .where(and(eq(slides.presentationId, presentationId), eq(slides.id, slideId)))
+        .run();
+    },
+
+    setSlidePosition(presentationId, slideId, position) {
+      db.update(slides)
+        .set({ position })
+        .where(and(eq(slides.presentationId, presentationId), eq(slides.id, slideId)))
+        .run();
     },
 
     insert(presentation, slide) {

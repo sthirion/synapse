@@ -1,10 +1,15 @@
 import {
+  addSlideRequest,
   createPresentationRequest,
   listPresentationsQuery,
   renamePresentationRequest,
+  reorderSlidesRequest,
+  updateSlideRequest,
   type PresentationDetailResponse,
   type PresentationListResponse,
   type PresentationSummaryResponse,
+  type SlideMutationResponse,
+  type VersionResponse,
 } from '@synapse/shared';
 import type { Context } from 'hono';
 import { ValidationError, toDetails } from '../errors.js';
@@ -35,12 +40,18 @@ export function registerPresentationRoutes(
   router: WorkspaceRouter,
   { service, logger }: PresentationRoutesOptions,
 ): void {
-  const logSuccess = (c: Context<AppEnv>, event: string, presentationId: string): void => {
+  const logSuccess = (
+    c: Context<AppEnv>,
+    event: string,
+    presentationId: string,
+    slideId?: string,
+  ): void => {
     logger.info(event, {
       requestId: c.get('requestId'),
       userId: c.get('user').id,
       workspaceId: c.get('workspace').id,
       presentationId,
+      ...(slideId === undefined ? {} : { slideId }),
     });
   };
 
@@ -99,6 +110,100 @@ export function registerPresentationRoutes(
     const presentation = service.restore(c.get('workspace').id, c.get('user'), presentationId);
     logSuccess(c, 'presentation_restored', presentationId);
     const body: PresentationSummaryResponse = { presentation };
+    return c.json(body);
+  });
+
+  // Slide routes: body schema, then the add type check, then If-Match, then the service. Delete
+  // and duplicate read no body, so whatever is sent is ignored.
+  router.post(`${PRESENTATION_PATH}/slides`, requireWorkspace('content.edit'), async (c) => {
+    const request = await parseJsonBody(c, addSlideRequest);
+    service.assertSlideType(request.type);
+    const expectedVersion = parseIfMatch(c.req.header(IF_MATCH_HEADER));
+    const presentationId = c.req.param('presentationId');
+    const result = service.addSlide(
+      c.get('workspace').id,
+      c.get('user'),
+      presentationId,
+      expectedVersion,
+      request,
+    );
+    logSuccess(c, 'slide_added', presentationId, result.slide.id);
+    const body: SlideMutationResponse = result;
+    c.header('ETag', etag(result.version));
+    return c.json(body, 201);
+  });
+
+  router.patch(
+    `${PRESENTATION_PATH}/slides/:slideId`,
+    requireWorkspace('content.edit'),
+    async (c) => {
+      const request = await parseJsonBody(c, updateSlideRequest);
+      const expectedVersion = parseIfMatch(c.req.header(IF_MATCH_HEADER));
+      const presentationId = c.req.param('presentationId');
+      const result = service.updateSlide(
+        c.get('workspace').id,
+        c.get('user'),
+        presentationId,
+        expectedVersion,
+        c.req.param('slideId'),
+        request,
+      );
+      logSuccess(c, 'slide_updated', presentationId, result.slide.id);
+      const body: SlideMutationResponse = result;
+      c.header('ETag', etag(result.version));
+      return c.json(body);
+    },
+  );
+
+  router.delete(`${PRESENTATION_PATH}/slides/:slideId`, requireWorkspace('content.edit'), (c) => {
+    const expectedVersion = parseIfMatch(c.req.header(IF_MATCH_HEADER));
+    const presentationId = c.req.param('presentationId');
+    const slideId = c.req.param('slideId');
+    const body: VersionResponse = service.deleteSlide(
+      c.get('workspace').id,
+      c.get('user'),
+      presentationId,
+      expectedVersion,
+      slideId,
+    );
+    logSuccess(c, 'slide_deleted', presentationId, slideId);
+    c.header('ETag', etag(body.version));
+    return c.json(body);
+  });
+
+  router.post(
+    `${PRESENTATION_PATH}/slides/:slideId/duplicate`,
+    requireWorkspace('content.edit'),
+    (c) => {
+      const expectedVersion = parseIfMatch(c.req.header(IF_MATCH_HEADER));
+      const presentationId = c.req.param('presentationId');
+      const result = service.duplicateSlide(
+        c.get('workspace').id,
+        c.get('user'),
+        presentationId,
+        expectedVersion,
+        c.req.param('slideId'),
+      );
+      logSuccess(c, 'slide_duplicated', presentationId, result.slide.id);
+      const body: SlideMutationResponse = result;
+      c.header('ETag', etag(result.version));
+      return c.json(body, 201);
+    },
+  );
+
+  router.put(`${PRESENTATION_PATH}/slide-order`, requireWorkspace('content.edit'), async (c) => {
+    const { slideIds } = await parseJsonBody(c, reorderSlidesRequest);
+    const expectedVersion = parseIfMatch(c.req.header(IF_MATCH_HEADER));
+    const presentationId = c.req.param('presentationId');
+    const body: VersionResponse = service.reorderSlides(
+      c.get('workspace').id,
+      c.get('user'),
+      presentationId,
+      expectedVersion,
+      slideIds,
+    );
+    logSuccess(c, 'slides_reordered', presentationId);
+    c.header('ETag', etag(body.version));
     return c.json(body);
   });
 
