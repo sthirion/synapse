@@ -27,6 +27,8 @@ interface PageState {
   /** Values that must show in full in the page text. */
   readonly longValues: readonly string[];
   readonly dialogOpen: boolean;
+  /** Selectors an open popover covers, left out of the axe check (see `blockingAxeRules`). */
+  readonly coveredByPopover?: readonly string[];
   /** Mocks the API and reaches the state; returns the list of requests no mock answered. */
   readonly open: (page: Page) => Promise<string[]>;
 }
@@ -57,6 +59,7 @@ function headerState(open: boolean): PageState {
     name: open ? 'header with the switcher open' : 'header with the switcher closed',
     longValues: [LONG_WORKSPACE_NAME],
     dialogOpen: false,
+    coveredByPopover: open ? ['.workspace-nav'] : [],
     open: async (page) => {
       const me = ada();
       const personal = mockWorkspace({
@@ -471,7 +474,7 @@ for (const [label, viewport] of VIEWPORTS) {
           const unmocked = await state.open(page);
 
           // When
-          const rules = await blockingAxeRules(page);
+          const rules = await blockingAxeRules(page, state.coveredByPopover);
 
           // Then
           expect(rules).toEqual([]);

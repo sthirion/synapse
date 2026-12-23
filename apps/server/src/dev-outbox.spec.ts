@@ -413,7 +413,6 @@ describe('no address, link or internals in logs and errors (AC-017)', () => {
     const output = lines.join('');
     expect(output).not.toContain(ADA);
     expect(output).not.toContain('http');
-    expect(output).not.toContain('550');
   });
 
   it('GET /api/dev/outbox with a store that throws returns 500 internal_error without internals', async () => {

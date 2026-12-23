@@ -32,11 +32,18 @@ export async function waitForSettledPage(page: Page): Promise<void> {
 
 /**
  * Serious or critical axe violations under the WCAG 2.2 AA tags, each as the rule id followed by
- * the selectors of the failing nodes, so a failure names the element.
+ * the selectors of the failing nodes, so a failure names the element. `exclude` skips content that
+ * an open popover deliberately covers: how much of it sticks out depends on font metrics, which
+ * differ between machines, and axe's target-size rule flags a target that is only partly covered.
  */
-export async function blockingAxeRules(page: Page): Promise<string[]> {
+export async function blockingAxeRules(
+  page: Page,
+  exclude: readonly string[] = [],
+): Promise<string[]> {
   await waitForSettledPage(page);
-  const results = await new AxeBuilder({ page }).withTags(WCAG_22_AA_TAGS).analyze();
+  const builder = new AxeBuilder({ page }).withTags(WCAG_22_AA_TAGS);
+  for (const selector of exclude) builder.exclude(selector);
+  const results = await builder.analyze();
   return results.violations
     .filter((violation) => violation.impact && BLOCKING_IMPACTS.has(violation.impact))
     .map(
