@@ -128,11 +128,19 @@ export function originCheck(publicOrigin: string): MiddlewareHandler {
   };
 }
 
+/** `POST /api/workspaces/<id>/images` only: the upload route sets its own, larger body limit. */
+const IMAGE_UPLOAD_PATH = /^\/api\/workspaces\/[^/]+\/images$/;
+
+export function isImageUpload(method: string, path: string): boolean {
+  return method === 'POST' && IMAGE_UPLOAD_PATH.test(path);
+}
+
 export function limitBody(): MiddlewareHandler {
-  return bodyLimit({
+  const limit = bodyLimit({
     maxSize: MAX_BODY_BYTES,
     onError: () => {
       throw new PayloadTooLargeError();
     },
   });
+  return (c, next) => (isImageUpload(c.req.method, c.req.path) ? next() : limit(c, next));
 }

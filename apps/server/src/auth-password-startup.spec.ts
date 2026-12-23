@@ -1,4 +1,7 @@
+import { mkdtempSync, rmSync } from 'node:fs';
 import { Server as NetServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import type { Server } from 'node:http';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ServerType } from '@hono/node-server';
@@ -28,6 +31,7 @@ vi.mock('node:fs', async (importOriginal) => {
 
 const HOST = TEST_HOST;
 const started: ServerType[] = [];
+const dataDirs: string[] = [];
 
 /** Starts the server through `startServer` and closes it after the test, even when it fails. */
 async function start(options: Parameters<typeof startServer>[0]): Promise<void> {
@@ -41,6 +45,7 @@ afterEach(async () => {
   for (const server of started.splice(0)) {
     if (server.listening) await closeServer(server as Server);
   }
+  for (const dir of dataDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 describe('bundled common-password list at startup (story 11 AC-012)', () => {
@@ -98,6 +103,8 @@ describe('HIBP_ENABLED at startup (story 11 AC-008)', () => {
     // Given
     const port = await freePort();
     const lines: string[] = [];
+    const dataDir = mkdtempSync(path.join(tmpdir(), 'synapse-startup-'));
+    dataDirs.push(dataDir);
     const env = {
       NODE_ENV: 'production',
       PORT: String(port),
@@ -106,6 +113,7 @@ describe('HIBP_ENABLED at startup (story 11 AC-008)', () => {
       DB_PATH: ':memory:',
       AUTH_SECRET: TEST_AUTH_SECRET,
       HIBP_ENABLED: '',
+      DATA_DIR: dataDir,
       ...PRODUCTION_SMTP_ENV,
     };
 

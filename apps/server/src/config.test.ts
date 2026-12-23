@@ -65,6 +65,7 @@ describe('loadConfig valid values', () => {
       HOST: '0.0.0.0',
       PUBLIC_ORIGIN: 'https://synapse.example.com',
       DB_PATH: ':memory:',
+      DATA_DIR: 'uploads',
       STATIC_DIR: 'public',
       LOG_LEVEL: 'debug',
       MAIL_TRANSPORT: 'smtp',
@@ -81,6 +82,7 @@ describe('loadConfig valid values', () => {
       host: '0.0.0.0',
       publicOrigin: 'https://synapse.example.com',
       dbPath: ':memory:',
+      dataDir: path.resolve('uploads'),
       staticDir: path.resolve('public'),
       logLevel: 'debug',
       authSecret: AUTH_SECRET,
@@ -120,6 +122,43 @@ describe('loadConfig valid values', () => {
 
   it('resolves a relative DB_PATH to an absolute path', () => {
     expect(loadConfig({ DB_PATH: 'data/x.db' }).dbPath).toBe(path.resolve('data/x.db'));
+  });
+});
+
+describe('loadConfig DATA_DIR', () => {
+  it.each(['development', 'test'])('defaults to apps/server/data when %s and unset', (nodeEnv) => {
+    const { dataDir } = loadConfig({ NODE_ENV: nodeEnv });
+
+    expect(path.isAbsolute(dataDir)).toBe(true);
+    expect(dataDir.replace(/\\/g, '/')).toMatch(/apps\/server\/data$/);
+  });
+
+  it('treats an empty DATA_DIR as unset', () => {
+    expect(loadConfig({ DATA_DIR: '' }).dataDir.replace(/\\/g, '/')).toMatch(/apps\/server\/data$/);
+  });
+
+  it('resolves a relative DATA_DIR to an absolute path', () => {
+    expect(loadConfig({ DATA_DIR: 'uploads/here' }).dataDir).toBe(path.resolve('uploads/here'));
+  });
+
+  it('is required in production and the error names it', () => {
+    const error = catchConfigError({ NODE_ENV: 'production', ...PRODUCTION_ENV });
+
+    expect(error.variables).toEqual(['DATA_DIR']);
+    expect(error.message).toContain('DATA_DIR is required in production');
+  });
+
+  it('accepts a DATA_DIR in production', () => {
+    const config = loadConfig({ NODE_ENV: 'production', ...PRODUCTION_ENV, DATA_DIR: '/srv/data' });
+
+    expect(config.dataDir).toBe(path.resolve('/srv/data'));
+  });
+
+  it.each([' /srv/data', '/srv/data ', ' '])('refuses the padded value %j', (value) => {
+    const error = catchConfigError({ DATA_DIR: value });
+
+    expect(error.variables).toEqual(['DATA_DIR']);
+    expect(JSON.stringify(error)).not.toContain('srv');
   });
 });
 
@@ -201,7 +240,9 @@ describe('mail configuration', () => {
   });
 
   it('reads a complete smtp configuration', () => {
-    expect(loadConfig({ NODE_ENV: 'production', AUTH_SECRET, ...smtpEnv }).mail).toEqual({
+    expect(
+      loadConfig({ NODE_ENV: 'production', AUTH_SECRET, DATA_DIR: '/srv/data', ...smtpEnv }).mail,
+    ).toEqual({
       transport: 'smtp',
       from: 'Synapse <no-reply@example.com>',
       smtp: {
@@ -241,15 +282,16 @@ describe('mail configuration', () => {
   });
 
   it('requires MAIL_TRANSPORT in production', () => {
-    expect(catchConfigError({ NODE_ENV: 'production', AUTH_SECRET }).variables).toEqual([
-      'MAIL_TRANSPORT',
-    ]);
+    expect(
+      catchConfigError({ NODE_ENV: 'production', AUTH_SECRET, DATA_DIR: '/srv/data' }).variables,
+    ).toEqual(['MAIL_TRANSPORT']);
   });
 
   it('refuses the outbox in production', () => {
     const error = catchConfigError({
       NODE_ENV: 'production',
       AUTH_SECRET,
+      DATA_DIR: '/srv/data',
       MAIL_TRANSPORT: 'outbox',
     });
     expect(error.variables).toEqual(['MAIL_TRANSPORT']);
@@ -268,6 +310,7 @@ describe('mail configuration', () => {
     const error = catchConfigError({
       NODE_ENV: 'production',
       AUTH_SECRET,
+      DATA_DIR: '/srv/data',
       ...smtpEnv,
       SMTP_HOST: 'bad host!',
       SMTP_PORT: '70000',
@@ -332,8 +375,12 @@ const smtpOnly = {
   SMTP_PASSWORD: 'pw-9c1e',
 };
 
+/** Everything production requires except DATA_DIR. */
+const PRODUCTION_ENV = { AUTH_SECRET, ...smtpOnly };
+const DATA_DIR = '/srv/data';
+
 describe('HIBP_ENABLED', () => {
-  const productionEnv = { NODE_ENV: 'production', AUTH_SECRET, ...smtpOnly };
+  const productionEnv = { NODE_ENV: 'production', AUTH_SECRET, DATA_DIR, ...smtpOnly };
 
   it.each([
     ['unset in development', { NODE_ENV: 'development' }, true],
@@ -378,13 +425,18 @@ describe('AUTH_SECRET', () => {
   });
 
   it('is required in production and names the variable only', () => {
-    const error = catchConfigError({ NODE_ENV: 'production', ...smtpOnly });
+    const error = catchConfigError({ NODE_ENV: 'production', DATA_DIR, ...smtpOnly });
     expect(error.variables).toEqual(['AUTH_SECRET']);
     expect(error.message).toContain('AUTH_SECRET is required in production');
   });
 
   it('is required in production when it is set to an empty string', () => {
-    const error = catchConfigError({ NODE_ENV: 'production', AUTH_SECRET: '', ...smtpOnly });
+    const error = catchConfigError({
+      NODE_ENV: 'production',
+      AUTH_SECRET: '',
+      DATA_DIR,
+      ...smtpOnly,
+    });
     expect(error.variables).toEqual(['AUTH_SECRET']);
     expect(error.message).toContain('AUTH_SECRET is required in production');
   });
@@ -416,6 +468,7 @@ describe('AUTH_SECRET', () => {
     const error = catchConfigError({
       NODE_ENV: 'production',
       AUTH_SECRET: DEV_AUTH_SECRET,
+      DATA_DIR,
       ...smtpOnly,
     });
     expect(error.variables).toEqual(['AUTH_SECRET']);

@@ -73,6 +73,7 @@ function configFor(env: Record<string, string>): Config {
     PUBLIC_ORIGIN: ORIGIN,
     STATIC_DIR: 'static-test',
     AUTH_SECRET: AUTH_SECRET_FOR_TESTS,
+    DATA_DIR: '/srv/data',
     ...env,
   });
 }

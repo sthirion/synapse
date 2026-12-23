@@ -103,7 +103,13 @@ function capture(): { lines: Record<string, unknown>[]; write: (line: string) =>
 }
 
 function envFor(port: number, dbPath: string): Record<string, string> {
-  return { PORT: String(port), HOST, STATIC_DIR: 'static-test', DB_PATH: dbPath };
+  return {
+    PORT: String(port),
+    HOST,
+    STATIC_DIR: 'static-test',
+    DB_PATH: dbPath,
+    DATA_DIR: path.join(tempDir, 'data'),
+  };
 }
 
 /** Writes a Drizzle migrations folder (SQL files plus a valid journal). */

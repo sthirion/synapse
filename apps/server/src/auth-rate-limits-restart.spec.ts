@@ -160,6 +160,7 @@ describe('rate limits through the real server start (AC-013)', () => {
     // Given
     const port = await freePort();
     const origin = `http://${TEST_HOST}:${port}`;
+    const dataDir = mkdtempSync(path.join(tmpdir(), 'synapse-restart-data-'));
     const env = {
       NODE_ENV: 'test',
       PORT: String(port),
@@ -167,6 +168,7 @@ describe('rate limits through the real server start (AC-013)', () => {
       PUBLIC_ORIGIN: origin,
       STATIC_DIR: 'static-test',
       DB_PATH: ':memory:',
+      DATA_DIR: dataDir,
       AUTH_SECRET: TEST_AUTH_SECRET,
       MAIL_TRANSPORT: 'outbox',
     };
@@ -194,6 +196,7 @@ describe('rate limits through the real server start (AC-013)', () => {
       expectRetryAfterWithin(limited as Response);
     } finally {
       await closeServer(server as Server);
+      rmSync(dataDir, { recursive: true, force: true });
     }
   });
 });

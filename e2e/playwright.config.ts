@@ -66,6 +66,7 @@ export default defineConfig({
       PUBLIC_ORIGIN: baseURL,
       PORT: port,
       DB_PATH: path.join(process.env.E2E_DATA_DIR, 'synapse.db'),
+      DATA_DIR: process.env.E2E_DATA_DIR,
     },
   },
 });

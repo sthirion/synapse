@@ -28,8 +28,11 @@ import {
   OriginRejectedError,
   PasswordRejectedError,
   PayloadTooLargeError,
+  PreparedCopyStaleError,
   RateLimitedError,
+  StorageQuotaExceededError,
   UnauthenticatedError,
+  UnsupportedImageError,
   ValidationError,
   describeUnexpected,
   mapError,
@@ -48,6 +51,13 @@ describe('mapError', () => {
     [new OriginRejectedError(), 403, 'origin_rejected', 'Origin not allowed.'],
     [new NotFoundError(), 404, 'not_found', 'Not found.'],
     [new PayloadTooLargeError(), 413, 'payload_too_large', 'Payload too large.'],
+    [new UnsupportedImageError(), 415, 'unsupported_image', 'The image format is not supported.'],
+    [
+      new StorageQuotaExceededError(),
+      409,
+      'storage_quota_exceeded',
+      'The workspace image storage is full.',
+    ],
     [new WorkspaceNotFoundError(), 404, 'workspace_not_found', 'Workspace not found.'],
     [new MemberNotFoundError(), 404, 'member_not_found', 'Member not found.'],
     [new InvitationNotFoundError(), 404, 'invitation_not_found', 'Invitation not found.'],
@@ -156,6 +166,15 @@ describe('mapError', () => {
     expect(mapped.body.error).toEqual({ code: 'rate_limited', message: 'Too many requests.' });
     expect(mapped.retryAfterSeconds).toBe(3000);
     expect(mapped.unexpected).toBe(false);
+  });
+
+  it('maps a stale prepared copy to 500 internal_error as an unexpected error', () => {
+    const mapped = mapError(new PreparedCopyStaleError());
+
+    expect(mapped.status).toBe(500);
+    expect(mapped.unexpected).toBe(true);
+    expect(mapped.body.error.code).toBe('internal_error');
+    expect(JSON.stringify(mapped.body)).not.toContain('stale');
   });
 
   it('gives no Retry-After seconds for other errors', () => {

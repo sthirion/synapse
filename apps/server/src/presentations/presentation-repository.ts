@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, gte, sql, type SQL } from 'drizzle-orm';
 import type { Database } from '../db/database.js';
 import { images, presentations, slides, users } from '../db/schema.js';
+import { findImageSize } from '../images/image-repository.js';
 import type { LibraryCursor, LibrarySort } from './library-cursor.js';
 
 /** A presentation as the library shows it, with the slide count and the last editor joined in. */
@@ -253,13 +254,8 @@ function build(db: Database): PresentationRepository {
       ).get();
     },
 
-    findImageSize(workspaceId, imageId) {
-      return db
-        .select({ width: images.width, height: images.height })
-        .from(images)
-        .where(and(eq(images.workspaceId, workspaceId), eq(images.id, imageId)))
-        .get();
-    },
+    // Takes the handle this repository is bound to, so inside a transaction it stays in it.
+    findImageSize: (workspaceId, imageId) => findImageSize(db, workspaceId, imageId),
 
     shiftSlides(presentationId, fromPosition, delta) {
       db.update(slides)

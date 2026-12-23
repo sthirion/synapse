@@ -2,8 +2,11 @@ import { Hono } from 'hono';
 import { describe, expect, it } from 'vitest';
 import type { Logger } from './logger.js';
 import {
+  MAX_BODY_BYTES,
   isApiPath,
+  isImageUpload,
   isSafeRequestId,
+  limitBody,
   loggablePath,
   originCheck,
   requestId,
@@ -152,5 +155,52 @@ describe('loggablePath', () => {
     '/api/auth/reset-password',
   ])('leaves %s as it is', (path) => {
     expect(loggablePath(path)).toBe(path);
+  });
+});
+
+describe('isImageUpload', () => {
+  it('is true for POST to exactly /api/workspaces/<id>/images', () => {
+    expect(isImageUpload('POST', '/api/workspaces/abc-123/images')).toBe(true);
+  });
+
+  it.each([
+    ['GET', '/api/workspaces/abc/images'],
+    ['PUT', '/api/workspaces/abc/images'],
+    ['POST', '/api/workspaces/abc/images/'],
+    ['POST', '/api/workspaces/abc/images/extra'],
+    ['POST', '/api/workspaces/abc/presentations'],
+    ['POST', '/api/workspaces//images'],
+    ['POST', '/api/workspaces/a/b/images'],
+    ['POST', '/x/api/workspaces/abc/images'],
+    ['POST', '/api/workspaces/abc/images?x=1'],
+  ])('is false for %s %s', (method, path) => {
+    expect(isImageUpload(method, path)).toBe(false);
+  });
+});
+
+describe('limitBody', () => {
+  const build = () => {
+    const app = new Hono<AppEnv>();
+    app.use(limitBody());
+    app.onError((error, c) => c.text(error.constructor.name, 413));
+    app.post('/api/workspaces/:id/images', async (c) =>
+      c.text(String((await c.req.text()).length)),
+    );
+    app.post('/api/workspaces/:id/other', async (c) => c.text(String((await c.req.text()).length)));
+    return app;
+  };
+  const post = (path: string, size: number) =>
+    build().request(path, { method: 'POST', body: 'x'.repeat(size) });
+
+  it('refuses a body over 102,400 bytes on another path', async () => {
+    expect((await post('/api/workspaces/w/other', MAX_BODY_BYTES + 1)).status).toBe(413);
+  });
+
+  it('accepts exactly 102,400 bytes on another path', async () => {
+    expect((await post('/api/workspaces/w/other', MAX_BODY_BYTES)).status).toBe(200);
+  });
+
+  it('skips the limit for the upload route', async () => {
+    expect((await post('/api/workspaces/w/images', MAX_BODY_BYTES + 1)).status).toBe(200);
   });
 });

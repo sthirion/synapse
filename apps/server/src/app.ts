@@ -21,6 +21,13 @@ import type { Database } from './db/database.js';
 import type { OutboxStore } from './mail/outbox-transport.js';
 import type { MailService } from './mail/types.js';
 import { registerDevOutbox } from './routes/dev-outbox.js';
+import { registerImageRoutes } from './images/image-routes.js';
+import { createSharpPipeline, type ImagePipeline } from './images/image-pipeline.js';
+import { ImageReferenceRegistry } from './images/image-references.js';
+import { createImageRepository } from './images/image-repository.js';
+import { ImageService } from './images/image-service.js';
+import { createImageStore, type ImageStore } from './images/image-store.js';
+import { ImageUploadLimiter } from './images/image-upload-limiter.js';
 import { registerPresentationRoutes } from './presentations/presentation-routes.js';
 import { createPresentationRepository } from './presentations/presentation-repository.js';
 import { PresentationService } from './presentations/presentation-service.js';
@@ -87,7 +94,10 @@ export interface CreateAppOptions {
    * Adds routes to the `/api/workspaces/:workspaceId` sub-router (declare each with
    * `requireWorkspace(action)`); the hook for later features and tests.
    */
-  registerWorkspaceRoutes?: (router: WorkspaceRouter) => void;
+  registerWorkspaceRoutes?: (
+    router: WorkspaceRouter,
+    imageReferences: ImageReferenceRegistry,
+  ) => void;
   /** Replaces the workspace repository (test seam, for example one that fails mid-transfer). */
   workspaceRepository?: WorkspaceRepository;
   /** Replaces the invitation repository (test seam, for example one that fails mid-write). */
@@ -100,6 +110,19 @@ export interface CreateAppOptions {
   invitationIpLimiter?: InvitationIpLimiter | false;
   /** The clock of the invitation rules (test seam); default the system clock. */
   now?: () => Date;
+  /** The image upload limits; default a new instance, `false` turns them off (tests). */
+  imageUploadLimiter?: ImageUploadLimiter | false;
+  /**
+   * The registry of providers that keep images alive without a slide. `server.ts` builds the one
+   * of the process and passes it here and to the cleanup job; a feature registers its provider
+   * on that instance, never on a second one. The app hands it to the `registerWorkspaceRoutes` hook
+   * (second argument), where features register providers; tests pass their own and build the job on it.
+   */
+  imageReferences?: ImageReferenceRegistry;
+  /** Replaces the decoder (test seam, for example a stub that times out). */
+  imagePipeline?: ImagePipeline;
+  /** Replaces the file store (test seam); default the store under `config.dataDir`. */
+  imageStore?: ImageStore;
 }
 
 export function createApp({
@@ -121,6 +144,10 @@ export function createApp({
   invitationLimiter = new InvitationLimiter(),
   invitationIpLimiter = new InvitationIpLimiter(),
   now,
+  imageUploadLimiter = new ImageUploadLimiter(),
+  imageReferences = new ImageReferenceRegistry(),
+  imagePipeline = createSharpPipeline(),
+  imageStore = createImageStore(config.dataDir),
 }: CreateAppOptions): App {
   const usesOutbox = config.mail.transport === 'outbox' && config.nodeEnv !== 'production';
   if (usesOutbox && !outbox) {
@@ -215,7 +242,18 @@ export function createApp({
     service: new PresentationService(createPresentationRepository(db), now ? { now } : {}),
     logger,
   });
-  registerWorkspaceRouterRoutes?.(workspaceRouter);
+  registerImageRoutes(workspaceRouter, {
+    service: new ImageService(
+      createImageRepository(db),
+      imageStore,
+      imagePipeline,
+      logger,
+      now ? { now } : {},
+    ),
+    logger,
+    limiter: imageUploadLimiter === false ? undefined : imageUploadLimiter,
+  });
+  registerWorkspaceRouterRoutes?.(workspaceRouter, imageReferences);
   app.route(WORKSPACE_PATH, workspaceRouter);
   registerPublicInvitationRoutes(app, {
     auth: gateway,

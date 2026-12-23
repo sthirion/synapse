@@ -13,6 +13,11 @@ describe('.env.example', () => {
     expect(() => loadConfig({ NODE_ENV: 'development', AUTH_SECRET: '' })).not.toThrow();
   });
 
+  it('lists DATA_DIR as a commented line with an explanation', () => {
+    expect(example).toMatch(/^# DATA_DIR=\r?$/m);
+    expect(example).toMatch(/Folder for uploaded files/);
+  });
+
   it('lists HIBP_ENABLED as a live line without a value', () => {
     expect(example).toMatch(/^HIBP_ENABLED=\r?$/m);
   });
