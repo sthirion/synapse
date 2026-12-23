@@ -21,6 +21,9 @@ import type { Database } from './db/database.js';
 import type { OutboxStore } from './mail/outbox-transport.js';
 import type { MailService } from './mail/types.js';
 import { registerDevOutbox } from './routes/dev-outbox.js';
+import { registerPresentationRoutes } from './presentations/presentation-routes.js';
+import { createPresentationRepository } from './presentations/presentation-repository.js';
+import { PresentationService } from './presentations/presentation-service.js';
 import { CreateWorkspaceLimiter } from './workspaces/limits.js';
 import { createInvitationMailer } from './workspaces/invitation-mailer.js';
 import { InvitationIpLimiter, InvitationLimiter } from './workspaces/invitation-limits.js';
@@ -208,6 +211,10 @@ export function createApp({
     },
   );
   registerInvitationRoutes(workspaceRouter, { service: invitationService, logger });
+  registerPresentationRoutes(workspaceRouter, {
+    service: new PresentationService(createPresentationRepository(db), now ? { now } : {}),
+    logger,
+  });
   registerWorkspaceRouterRoutes?.(workspaceRouter);
   app.route(WORKSPACE_PATH, workspaceRouter);
   registerPublicInvitationRoutes(app, {
