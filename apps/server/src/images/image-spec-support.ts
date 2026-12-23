@@ -14,6 +14,7 @@ import {
   type Who,
   type World,
 } from '../presentations/presentation-http-test-support.js';
+import { PresentationCopyLimiter } from '../presentations/presentation-copy-limiter.js';
 import { TEST_ORIGIN } from '../test-support.js';
 import { createSharpPipeline, type ImagePipeline } from './image-pipeline.js';
 import { ImageReferenceRegistry } from './image-references.js';
@@ -132,17 +133,20 @@ export interface SwitchableStore extends ImageStore {
   readCalls: [string, string][];
   useWrite(write: ImageStore['write']): void;
   useRemove(remove: ImageStore['remove']): void;
+  useCopy(copy: ImageStore['copy']): void;
   reset(): void;
 }
 
 function switchableStore(real: ImageStore): SwitchableStore {
   let write = real.write;
   let remove = real.remove;
+  let copy = real.copy;
   const store: SwitchableStore = {
     ...real,
     readCalls: [],
     write: (...args) => write(...args),
     remove: (...args) => remove(...args),
+    copy: (...args) => copy(...args),
     read(workspaceId, imageId) {
       store.readCalls.push([workspaceId, imageId]);
       return real.read(workspaceId, imageId);
@@ -153,9 +157,13 @@ function switchableStore(real: ImageStore): SwitchableStore {
     useRemove(next) {
       remove = next;
     },
+    useCopy(next) {
+      copy = next;
+    },
     reset() {
       write = real.write;
       remove = real.remove;
+      copy = real.copy;
       store.readCalls.length = 0;
     },
   };
@@ -169,6 +177,8 @@ export interface ImageWorld {
   /** The limiter's clock; advance it to expire the rolling hour. */
   clock: { now: number };
   limiter: ImageUploadLimiter | false;
+  /** The duplicate and copy limiter on the same clock; `undefined` when off or the app default. */
+  copyLimiter: CountingCopyLimiter | undefined;
   pipeline: SwitchablePipeline;
   store: SwitchableStore;
   /** The registry given to `createApp`; the cleanup job of a test is built on the same one. */
@@ -203,12 +213,31 @@ export interface ImageRowSql {
   created_at: number;
 }
 
+/** The real copy limiter that also counts the requests it accepted (`counted`) and refused. */
+export class CountingCopyLimiter extends PresentationCopyLimiter {
+  counted = 0;
+  refused = 0;
+
+  override count(userId: string): void {
+    try {
+      super.count(userId);
+    } catch (error) {
+      this.refused += 1;
+      throw error;
+    }
+    this.counted += 1;
+  }
+}
+
 /** The real app with the real sharp pipeline, a limiter on a fake clock and its own `DATA_DIR`. */
 export async function createImageWorld(
-  options: { limiter?: boolean | 'app-default' } = {},
+  options: { limiter?: boolean | 'app-default'; copyLimiter?: 'off' | 'on' | 'app-default' } = {},
 ): Promise<ImageWorld> {
   const dataDir = mkdtempSync(path.join(tmpdir(), 'synapse-image-spec-'));
   const clock = { now: Date.now() };
+  const copyMode = options.copyLimiter ?? 'off';
+  const copyLimiter =
+    copyMode === 'on' ? new CountingCopyLimiter({ now: () => clock.now }) : undefined;
   // 'app-default' gives `createApp` no limiter option at all; its own default applies.
   const appDefault = options.limiter === 'app-default';
   const limiter =
@@ -221,6 +250,7 @@ export async function createImageWorld(
   const w = await createLibraryWorld({
     dataDir,
     imageUploadLimiter: appDefault ? 'app-default' : limiter,
+    presentationCopyLimiter: copyMode === 'app-default' ? 'app-default' : (copyLimiter ?? false),
     imagePipeline: pipeline,
     imageStore: store,
     imageReferences: registry,
@@ -259,6 +289,7 @@ export async function createImageWorld(
     dataDir,
     clock,
     limiter,
+    copyLimiter,
     pipeline,
     store,
     registry,
