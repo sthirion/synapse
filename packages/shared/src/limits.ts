@@ -1,0 +1,17 @@
+export const PRESENTATION_TITLE_MAX_LENGTH = 120;
+export const CONTENT_TITLE_MAX_LENGTH = 150;
+export const CONTENT_BODY_MAX_LENGTH = 1000;
+export const SLIDE_NOTES_MAX_LENGTH = 2000;
+export const IMAGE_ALT_MAX_LENGTH = 250;
+export const MAX_SLIDES_PER_PRESENTATION = 100;
+export const MAX_PRESENTATIONS_PER_WORKSPACE = 1000;
+export const LIBRARY_PAGE_SIZE = 50;
+export const IMAGE_MAX_BYTES = 5_242_880;
+export const WORKSPACE_IMAGE_QUOTA_BYTES = 209_715_200;
+export const IMAGE_MAX_DIMENSION = 1920;
+export const ACCEPTED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
+
+/** Maximum length of a slide type name in a request. */
+export const SLIDE_TYPE_MAX_LENGTH = 50;
+/** Maximum length of the opaque list cursor. */
+export const LIBRARY_CURSOR_MAX_LENGTH = 200;

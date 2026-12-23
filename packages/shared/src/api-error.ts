@@ -25,12 +25,24 @@ export const ApiErrorCode = z.enum([
   'already_member',
   'too_many_invitations',
   'owns_shared_workspaces',
+  'presentation_not_found',
+  'slide_not_found',
+  'image_not_found',
+  'version_required',
+  'version_conflict',
+  'unknown_slide_type',
+  'slide_limit_reached',
+  'presentation_limit_reached',
+  'not_archived',
+  'unsupported_image',
+  'storage_quota_exceeded',
 ]);
 export type ApiErrorCode = z.infer<typeof ApiErrorCode>;
 
 export const ApiErrorDetail = z.object({
   path: z.string(),
   message: z.string(),
+  meta: z.record(z.string(), z.unknown()).optional(),
 });
 export type ApiErrorDetail = z.infer<typeof ApiErrorDetail>;
 
