@@ -29,6 +29,8 @@ interface ConfirmDialogProps {
   readonly pending: boolean;
   /** The confirm button is natively disabled (the caller's submit handler must refuse as well). */
   readonly confirmDisabled?: boolean;
+  /** Look of the confirm button; `primary` for actions that destroy nothing. */
+  readonly variant?: 'primary' | 'danger';
   readonly onSubmit: (event: SubmitEvent<HTMLFormElement>) => void;
   /** Escape and Cancel; the caller sets `open` to false. The `open` prop is the only source of truth. */
   readonly onCancel: () => void;
@@ -36,7 +38,7 @@ interface ConfirmDialogProps {
   readonly returnFocusRef?: RefObject<HTMLElement | null>;
 }
 
-/** A modal confirmation for a destructive action: native `<dialog>`, own Tab trap, focus returns to the opener. */
+/** A modal confirmation or short form: native `<dialog>`, own Tab trap, focus returns to the opener. */
 export function ConfirmDialog({
   open,
   title,
@@ -47,6 +49,7 @@ export function ConfirmDialog({
   cancelLabel,
   pending,
   confirmDisabled = false,
+  variant = 'danger',
   onSubmit,
   onCancel,
   returnFocusRef,
@@ -127,7 +130,7 @@ export function ConfirmDialog({
             pending={pending}
             label={confirmLabel}
             busyLabel={busyConfirmLabel}
-            variant="danger"
+            variant={variant}
             disabled={confirmDisabled}
           />
           <button

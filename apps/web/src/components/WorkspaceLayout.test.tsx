@@ -12,6 +12,7 @@ import {
   signedInAs,
   signedOut,
 } from '../test/fetchMock';
+import { listPath, pageResponse } from '../test/presentationFixtures';
 import { renderApp } from '../test/renderApp';
 import { createRoutes } from '../routes';
 import { RequireAuth } from './RequireAuth';
@@ -33,6 +34,8 @@ function install(routes: Parameters<typeof installFetch>[0] = {}) {
     'GET /api/me': signedInAs('Ada'),
     [ACME]: workspaceResponse(workspace()),
     [`GET /api/workspaces/${PERSONAL_ID}`]: workspaceResponse(personal),
+    [`GET ${listPath(ACME_ID)}`]: pageResponse([]),
+    [`GET ${listPath(PERSONAL_ID)}`]: pageResponse([]),
     ...routes,
   });
 }
@@ -56,7 +59,7 @@ describe('WorkspaceLayout', () => {
 
     const home = await within(
       await screen.findByRole('navigation', { name: 'Workspace' }),
-    ).findByRole('link', { name: 'Home' });
+    ).findByRole('link', { name: 'Library' });
 
     expect(home).toHaveAttribute('aria-current', 'page');
     expect(home).toHaveAttribute('href', `/w/${ACME_ID}`);
@@ -64,7 +67,11 @@ describe('WorkspaceLayout', () => {
       within(nav())
         .getAllByRole('link')
         .map((link) => link.textContent),
-    ).toEqual(['Home', 'Members', 'Settings']);
+    ).toEqual(['Library', 'Archive', 'Members', 'Settings']);
+    expect(within(nav()).getByRole('link', { name: 'Archive' })).toHaveAttribute(
+      'href',
+      `/w/${ACME_ID}/archive`,
+    );
     expect(within(nav()).getByRole('link', { name: 'Members' })).toHaveAttribute(
       'href',
       `/w/${ACME_ID}/members`,
@@ -96,7 +103,9 @@ describe('WorkspaceLayout', () => {
     ).findByRole('link', { name: 'Settings' });
 
     expect(settings).toHaveAttribute('aria-current', 'page');
-    expect(within(nav()).getByRole('link', { name: 'Home' })).not.toHaveAttribute('aria-current');
+    expect(within(nav()).getByRole('link', { name: 'Library' })).not.toHaveAttribute(
+      'aria-current',
+    );
   });
 
   it('shows the translated Personal label, never the stored name, and no Settings entry', async () => {
@@ -109,7 +118,11 @@ describe('WorkspaceLayout', () => {
     expect(screen.queryByText('Ada personal')).not.toBeInTheDocument();
     expect(within(nav()).queryByRole('link', { name: 'Settings' })).not.toBeInTheDocument();
     expect(within(nav()).queryByRole('link', { name: 'Members' })).not.toBeInTheDocument();
-    expect(within(nav()).getAllByRole('link')).toHaveLength(1);
+    expect(
+      within(nav())
+        .getAllByRole('link')
+        .map((link) => link.textContent),
+    ).toEqual(['Library', 'Archive']);
   });
 
   it('keeps the full 80-character name in the DOM with the wrap class', async () => {
@@ -129,7 +142,8 @@ describe('WorkspaceLayout', () => {
     install({ [ACME]: workspaceResponse(workspace({ name })) });
     renderApp(`/w/${ACME_ID}`);
 
-    expect(await screen.findByRole('heading', { level: 1, name })).toBeInTheDocument();
+    await screen.findByRole('navigation', { name: 'Workspace' });
+    expect(screen.getByText(name, { selector: 'p' })).toBeInTheDocument();
     expect(document.querySelector('img')).toBeNull();
   });
 
@@ -265,39 +279,10 @@ describe('WorkspaceLayout not found', () => {
       within(nav())
         .getAllByRole('link')
         .map((link) => link.textContent),
-    ).toEqual(['Home', 'Members', 'Settings']);
+    ).toEqual(['Library', 'Archive', 'Members', 'Settings']);
     expect(within(nav()).queryByRole('link', { current: 'page' })).not.toBeInTheDocument();
     expect(requestsTo(fetchMock, ACME)).toBe(1);
     expect(screen.queryByText('Workspace not found')).not.toBeInTheDocument();
-  });
-});
-
-describe('WorkspaceHomePage', () => {
-  it('shows the name as h1, the translated role, the empty state and the title', async () => {
-    install({ [ACME]: workspaceResponse(workspace({ role: 'viewer' })) });
-    renderApp(`/w/${ACME_ID}`);
-
-    expect(await screen.findByRole('heading', { level: 1, name: 'Acme' })).toBeInTheDocument();
-    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
-    expect(screen.getByText('Your role: Viewer')).toBeInTheDocument();
-    expect(screen.getByText(/no presentations here yet/)).toBeInTheDocument();
-    expect(document.title).toBe('Acme - Synapse');
-  });
-
-  it('uses Personal in the h1 and title of a personal workspace', async () => {
-    install();
-    renderApp(`/w/${PERSONAL_ID}`);
-
-    expect(await screen.findByRole('heading', { level: 1, name: 'Personal' })).toBeInTheDocument();
-    expect(document.title).toBe('Personal - Synapse');
-  });
-
-  it('offers no create or edit action', async () => {
-    install();
-    renderApp(`/w/${ACME_ID}`);
-    await screen.findByRole('heading', { level: 1, name: 'Acme' });
-
-    expect(within(screen.getByRole('main')).queryByRole('button')).not.toBeInTheDocument();
   });
 });
 

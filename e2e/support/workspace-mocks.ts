@@ -9,6 +9,7 @@ import {
   memberListResponse,
   memberSummary,
   meResponse,
+  presentationListResponse,
   workspaceListResponse,
   workspaceResponse,
   workspaceSummary,
@@ -190,6 +191,18 @@ export async function installWorld(page: Page, world: MockWorld): Promise<string
     route.request().method() === 'GET'
       ? sendJson(route, 200, invitationListResponse.parse({ invitations: world.invitations ?? [] }))
       : route.fallback(),
+  );
+  // A predicate, not a glob: the list is requested with a query string.
+  await page.route(
+    (url) => /^\/api\/workspaces\/[^/]+\/presentations$/.test(url.pathname),
+    (route) =>
+      route.request().method() === 'GET'
+        ? sendJson(
+            route,
+            200,
+            presentationListResponse.parse({ presentations: [], nextCursor: null }),
+          )
+        : route.fallback(),
   );
   await page.route('**/api/invitations/*', (route) => {
     if (route.request().method() !== 'GET') return route.fallback();

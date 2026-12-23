@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './helpers/fixtures';
 import { createSignedInHost } from './helpers/host';
-import { addMember, apiActorOf, createWorkspace } from './support/workspaces';
+import { addMember, apiActorOf, createWorkspace, expectRoleInSwitcher } from './support/workspaces';
 
 async function expectNoManagementControls(page: Page): Promise<void> {
   const main = page.getByRole('main');
@@ -90,14 +90,8 @@ test.describe('Roles on the members page @TEST', () => {
     await viewer.page.goto(`/w/${workspace.id}`);
 
     // Then
-    await expect(viewer.page.getByText('Your role: Editor')).toBeVisible();
-    await viewer.page
-      .getByRole('banner')
-      .getByRole('button', { name: workspace.name, exact: true })
-      .click();
-    await expect(
-      viewer.page.getByRole('banner').getByRole('listitem').filter({ hasText: workspace.name }),
-    ).toContainText('Editor');
+    await expect(viewer.page.getByRole('button', { name: 'New presentation' })).toBeVisible();
+    await expectRoleInSwitcher(viewer.page, workspace.name, 'Editor');
 
     // When
     await viewer.page.goto(`/w/${workspace.id}/members`);

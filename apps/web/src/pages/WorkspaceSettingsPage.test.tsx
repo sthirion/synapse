@@ -14,6 +14,7 @@ import {
   signedInAs,
   type Handler,
 } from '../test/fetchMock';
+import { listPath, pageResponse } from '../test/presentationFixtures';
 import { renderApp } from '../test/renderApp';
 import {
   ACME_ID,
@@ -55,6 +56,8 @@ function install(setup: Setup = {}) {
     'GET /api/me': signedInAs('Ada'),
     'GET /api/workspaces': setup.list ?? listResponse(personal, current),
     [`GET /api/workspaces/${PERSONAL_ID}`]: () => jsonResponse(200, { workspace: personal }),
+    [`GET ${listPath(ACME_ID)}`]: pageResponse([]),
+    [`GET ${listPath(PERSONAL_ID)}`]: pageResponse([]),
     [ACME]: setup.acme ?? (() => jsonResponse(200, { workspace: current })),
     [MEMBERS]: setup.members ?? membersResponse(ada, member()),
     [RENAME]:
@@ -563,7 +566,9 @@ describe('Settings for other roles and personal workspaces', () => {
 
     await waitFor(() => expect(router.state.location.pathname).toBe(`/w/${PERSONAL_ID}`));
     expect(router.state.historyAction).toBe('REPLACE');
-    expect(await screen.findByRole('heading', { level: 1, name: 'Personal' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Presentations' }),
+    ).toBeInTheDocument();
   });
 });
 
@@ -657,12 +662,12 @@ describe('Settings when access changes', () => {
       expect(notice()).toHaveTextContent('Your access to this workspace changed.'),
     );
 
-    await user.click(screen.getByRole('link', { name: 'Home' }));
+    await user.click(screen.getByRole('link', { name: 'Library' }));
     expect(notice()).toHaveTextContent('Your access to this workspace changed.');
     await act(() => router.navigate(`/w/${PERSONAL_ID}`));
 
     await waitFor(() => expect(notice()).toBeEmptyDOMElement());
-    await screen.findByRole('heading', { level: 1, name: 'Personal' });
+    await screen.findByRole('heading', { level: 1, name: 'Presentations' });
     await act(() => router.navigate(SETTINGS));
 
     await screen.findByRole('heading', { level: 1, name: 'Settings' });

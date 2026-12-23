@@ -29,6 +29,37 @@ afterEach(() => {
 });
 
 describe('apiRequest', () => {
+  it('sends If-Match only when a version is given', async () => {
+    fetchMock.mockImplementation(() => Promise.resolve(jsonResponse({})));
+
+    await apiRequest('/api/x', { ifMatch: 7 });
+    await apiRequest('/api/x');
+
+    expect(fetchMock.mock.calls[0]?.[1]?.headers).toEqual({
+      Accept: 'application/json',
+      'If-Match': '7',
+    });
+    expect(fetchMock.mock.calls[1]?.[1]?.headers).toEqual({ Accept: 'application/json' });
+  });
+
+  it.each([
+    ['5', 5],
+    [null, null],
+    ['abc', null],
+    ['Wed, 23 Dec 2026 10:00:00 GMT', null],
+  ])('reads Retry-After %s as %s', async (header, expected) => {
+    fetchMock.mockResolvedValue(
+      new Response(JSON.stringify({ error: { code: 'rate_limited', message: 'x' } }), {
+        status: 429,
+        headers: header === null ? {} : { 'Retry-After': header },
+      }),
+    );
+
+    const error = await catchError(apiRequest('/api/x'));
+
+    expect((error as ApiRequestError).retryAfterSeconds).toBe(expected);
+  });
+
   it('sends a same-origin JSON request with headers, credentials and signal', async () => {
     fetchMock.mockResolvedValue(jsonResponse({ ok: true }));
     const controller = new AbortController();

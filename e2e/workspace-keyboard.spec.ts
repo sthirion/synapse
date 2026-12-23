@@ -8,6 +8,7 @@ import {
   addMember,
   apiActorOf,
   createWorkspace,
+  expectRoleInSwitcher,
   inviteByApi,
   personalWorkspaceId,
 } from './support/workspaces';
@@ -54,7 +55,7 @@ test.describe('Workspace keyboard journeys @TEST', () => {
     const workspace = await createWorkspace(api);
     const personalId = await personalWorkspaceId(api);
     await page.goto(`/w/${workspace.id}`);
-    await expect(page.getByRole('heading', { level: 1, name: workspace.name })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Presentations' })).toBeVisible();
     const banner = page.getByRole('banner');
     const button = banner.getByRole('button', { name: workspace.name, exact: true });
 
@@ -196,6 +197,6 @@ test.describe('Workspace keyboard journeys @TEST', () => {
 
     // Then
     await expect(inviteePage).toHaveURL(new URL(`/w/${workspace.id}`, baseURL).toString());
-    await expect(inviteePage.getByText('Your role: Viewer')).toBeVisible();
+    await expectRoleInSwitcher(inviteePage, workspace.name, 'Viewer');
   });
 });

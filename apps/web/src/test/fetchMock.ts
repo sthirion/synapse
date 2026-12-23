@@ -2,21 +2,28 @@ import { vi, type Mock } from 'vitest';
 
 export type Handler = (init: RequestInit | undefined) => Response | Promise<Response>;
 
-export function jsonResponse(status: number, body: unknown): Response {
+export function jsonResponse(
+  status: number,
+  body: unknown,
+  headers: Readonly<Record<string, string>> = {},
+): Response {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...headers },
   });
 }
 
 export function apiErrorResponse(
   status: number,
   code: string,
-  details?: readonly { path: string; message: string }[],
+  details?: readonly { path: string; message: string; meta?: Record<string, unknown> }[],
+  headers?: Readonly<Record<string, string>>,
 ): Response {
-  return jsonResponse(status, {
-    error: { code, message: 'Server text', ...(details ? { details } : {}) },
-  });
+  return jsonResponse(
+    status,
+    { error: { code, message: 'Server text', ...(details ? { details } : {}) } },
+    headers,
+  );
 }
 
 export function meResponseBody(displayName = 'Ada') {
