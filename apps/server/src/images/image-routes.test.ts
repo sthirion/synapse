@@ -523,15 +523,21 @@ describe('POST /images: rate limits', () => {
       // A fresh in-flight count per user: earlier tests may have used up admin's hour.
       return uploadFile(who);
     });
-    for (let attempt = 0; attempt < 50 && pipeline.held.length < 2; attempt += 1) {
-      await new Promise<void>((resolve) => setImmediate(resolve));
-    }
+    // Wait on the condition (two held), not on a fixed number of ticks: parsing speed varies.
+    await vi.waitFor(() => expect(pipeline.held.length).toBe(2), { timeout: 10_000 });
     const heldWhileWaiting = pipeline.held.length;
     pipeline.mode = 'echo';
-    while (pipeline.held.length > 0) pipeline.held.shift()?.();
-    await new Promise<void>((resolve) => setImmediate(resolve));
-    while (pipeline.held.length > 0) pipeline.held.shift()?.();
-    await Promise.all(calls);
+    // Release until every call has settled: the third upload only starts once a slot frees up.
+    const settled = Promise.all(calls);
+    let done = false;
+    void settled.then(() => {
+      done = true;
+    });
+    while (!done) {
+      while (pipeline.held.length > 0) pipeline.held.shift()?.();
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    }
+    await settled;
 
     expect(heldWhileWaiting).toBe(2);
     expect(pipeline.peak).toBeLessThanOrEqual(2);
