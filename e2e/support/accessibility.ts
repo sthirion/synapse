@@ -1,16 +1,55 @@
 import AxeBuilder from '@axe-core/playwright';
-import type { Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 
 const WCAG_22_AA_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 const BLOCKING_IMPACTS = new Set(['serious', 'critical']);
 const MIN_ZOOM_LIMIT = 2;
 
-/** Rule ids of serious or critical axe violations under the WCAG 2.2 AA tags. */
-export async function blockingAxeRules(page: Page): Promise<string[]> {
-  const results = await new AxeBuilder({ page }).withTags(WCAG_22_AA_TAGS).analyze();
+/**
+ * Waits until the page has stopped changing: fonts loaded, no running animation or transition,
+ * and two animation frames in a row with the same document height. Axe reads computed colours and
+ * positions, so a page that is still settling gives results that differ from run to run.
+ */
+export async function waitForSettledPage(page: Page): Promise<void> {
+  await page.evaluate(() => document.fonts.ready);
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          new Promise<string>((resolve) => {
+            const height = () => String(document.documentElement.scrollHeight);
+            const before = height();
+            requestAnimationFrame(() =>
+              requestAnimationFrame(() =>
+                resolve(`${document.getAnimations().length}:${before === height()}`),
+              ),
+            );
+          }),
+      ),
+    )
+    .toBe('0:true');
+}
+
+/**
+ * Serious or critical axe violations under the WCAG 2.2 AA tags, each as the rule id followed by
+ * the selectors of the failing nodes, so a failure names the element. `exclude` skips content that
+ * an open popover deliberately covers: how much of it sticks out depends on font metrics, which
+ * differ between machines, and axe's target-size rule flags a target that is only partly covered.
+ */
+export async function blockingAxeRules(
+  page: Page,
+  exclude: readonly string[] = [],
+): Promise<string[]> {
+  await waitForSettledPage(page);
+  const builder = new AxeBuilder({ page }).withTags(WCAG_22_AA_TAGS);
+  for (const selector of exclude) builder.exclude(selector);
+  const results = await builder.analyze();
   return results.violations
     .filter((violation) => violation.impact && BLOCKING_IMPACTS.has(violation.impact))
-    .map((violation) => violation.id);
+    .map(
+      (violation) =>
+        `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`,
+    );
 }
 
 /** Problems with the document language and the viewport meta that block zoom. */

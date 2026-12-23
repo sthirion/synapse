@@ -88,7 +88,7 @@ test.describe('Accessibility of the shell @TEST', () => {
     const problems = await documentProblems(page);
 
     // Then
-    expect(rules).toContain('button-name');
+    expect(rules).toContain('button-name: button');
     expect(problems).toContain('viewport sets user-scalable=no');
   });
 });

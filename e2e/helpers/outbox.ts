@@ -5,7 +5,8 @@ export type MailKind =
   | 'reset-password'
   | 'change-email-approve'
   | 'change-email-verify'
-  | 'account-deleted';
+  | 'account-deleted'
+  | 'workspace-invitation';
 
 export interface OutboxMessage {
   readonly kind: string;
