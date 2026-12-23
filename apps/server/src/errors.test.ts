@@ -1,7 +1,11 @@
-import { ApiError, passwordRejectedError } from '@synapse/shared';
+import { ApiError, UnknownSlideTypeError, passwordRejectedError } from '@synapse/shared';
 import { HTTPException } from 'hono/http-exception';
 import { describe, expect, it } from 'vitest';
 import {
+  ImageNotFoundError,
+  SlideLimitReachedError,
+  SlideNotFoundError,
+  UnknownSlideTypeRequestError,
   CannotModifyOwnerError,
   CannotModifySelfError,
   ConfirmationMismatchError,
@@ -197,6 +201,27 @@ describe('mapError', () => {
     expect(mapped.unexpected).toBe(false);
   });
 
+  it.each([
+    [new SlideNotFoundError(), 404, 'slide_not_found', 'Slide not found.'],
+    [new ImageNotFoundError(), 404, 'image_not_found', 'Image not found.'],
+    [new UnknownSlideTypeRequestError(), 400, 'unknown_slide_type', 'Unknown slide type.'],
+    [new SlideLimitReachedError(), 409, 'slide_limit_reached', 'Slide limit reached.'],
+  ])('maps %o to its fixed answer', (error, status, code, message) => {
+    expect(mapError(error)).toEqual({
+      status,
+      unexpected: false,
+      body: { error: { code, message } },
+    });
+  });
+
+  it('keeps a stored unknown slide type an unexpected 500 that never names the type', () => {
+    const mapped = mapError(new UnknownSlideTypeError('secret-type'));
+
+    expect(mapped.status).toBe(500);
+    expect(mapped.unexpected).toBe(true);
+    expect(JSON.stringify(mapped.body)).not.toContain('secret-type');
+  });
+
   it('maps an HTTPException with another status to a generic 500', () => {
     const mapped = mapError(new HTTPException(418));
     expect(mapped.status).toBe(500);
@@ -248,6 +273,12 @@ describe('describeUnexpected', () => {
       name: 'NonError',
       type: 'object',
     });
+  });
+
+  it('describes the shared unknown slide type error by name only, never its type', () => {
+    const described = describeUnexpected(new UnknownSlideTypeError('secret-type'));
+
+    expect(described).toEqual({ name: 'UnknownSlideTypeError' });
   });
 
   it('keeps the details of an Error whose cause is an Error', () => {

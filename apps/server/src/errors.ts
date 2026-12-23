@@ -1,8 +1,9 @@
-import type {
-  ApiError,
-  ApiErrorCode,
-  ApiErrorDetail,
-  PasswordRejectionReason,
+import {
+  UnknownSlideTypeError,
+  type ApiError,
+  type ApiErrorCode,
+  type ApiErrorDetail,
+  type PasswordRejectionReason,
 } from '@synapse/shared';
 import { HTTPException } from 'hono/http-exception';
 import type { z } from 'zod';
@@ -241,6 +242,45 @@ export class PresentationLimitReachedError extends AppError {
   }
 }
 
+/** The slide is not in this presentation (unknown, malformed or another presentation's id). */
+export class SlideNotFoundError extends AppError {
+  readonly status = 404;
+  readonly code = 'slide_not_found';
+
+  constructor() {
+    super('Slide not found.');
+  }
+}
+
+/** The image is unknown or belongs to another workspace; one answer for both. */
+export class ImageNotFoundError extends AppError {
+  readonly status = 404;
+  readonly code = 'image_not_found';
+
+  constructor() {
+    super('Image not found.');
+  }
+}
+
+/** The add route's answer for a type the registry does not know; the message never names it. */
+export class UnknownSlideTypeRequestError extends AppError {
+  readonly status = 400;
+  readonly code = 'unknown_slide_type';
+
+  constructor() {
+    super('Unknown slide type.');
+  }
+}
+
+export class SlideLimitReachedError extends AppError {
+  readonly status = 409;
+  readonly code = 'slide_limit_reached';
+
+  constructor() {
+    super('Slide limit reached.');
+  }
+}
+
 export class NotArchivedError extends AppError {
   readonly status = 409;
   readonly code = 'not_archived';
@@ -342,6 +382,8 @@ export function mapError(error: unknown): MappedError {
  * the type of its cause instead.
  */
 export function describeUnexpected(error: unknown): Record<string, unknown> {
+  // Its message names the stored slide type, which must stay out of the log.
+  if (error instanceof UnknownSlideTypeError) return { name: error.name };
   if (error instanceof Error && error.cause !== undefined && !(error.cause instanceof Error)) {
     return { name: 'NonError', type: typeof error.cause };
   }
