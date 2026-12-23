@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ValidationError, VersionRequiredError } from '../errors.js';
-import { escapeLike, parseIfMatch, toTitleSearch } from './presentation-text.js';
+import { duplicateTitle, escapeLike, parseIfMatch, toTitleSearch } from './presentation-text.js';
 
 describe('toTitleSearch', () => {
   it.each([
@@ -16,6 +16,50 @@ describe('toTitleSearch', () => {
 
   it('is the same for the composed and the decomposed form of a title', () => {
     expect(toTitleSearch('Caf\u00e9')).toBe(toTitleSearch('Cafe\u0301'));
+  });
+});
+
+describe('duplicateTitle', () => {
+  const lastOf = (value: string) => Array.from(value).at(-1);
+
+  it('prefixes the title', () => {
+    expect(duplicateTitle('Quiz')).toBe('Copy of Quiz');
+  });
+
+  it('prefixes again for a copy of a copy', () => {
+    expect(duplicateTitle('Copy of Quiz')).toBe('Copy of Copy of Quiz');
+  });
+
+  it('keeps the last code point of a 112-code-point title', () => {
+    const result = duplicateTitle(`${'a'.repeat(111)}z`);
+
+    expect(Array.from(result)).toHaveLength(120);
+    expect(lastOf(result)).toBe('z');
+  });
+
+  it('drops the last code point of a 113-code-point title', () => {
+    const result = duplicateTitle(`${'a'.repeat(112)}z`);
+
+    expect(Array.from(result)).toHaveLength(120);
+    expect(lastOf(result)).toBe('a');
+  });
+
+  it('removes a trailing space left by the cut', () => {
+    const result = duplicateTitle(`${'a'.repeat(111)} bcd`);
+
+    expect(result).toBe(`Copy of ${'a'.repeat(111)}`);
+    expect(Array.from(result)).toHaveLength(119);
+  });
+
+  it('cuts 120 emoji by code points without breaking a surrogate', () => {
+    const result = duplicateTitle('😀'.repeat(120));
+
+    expect(result).toBe(`Copy of ${'😀'.repeat(112)}`);
+    expect(Array.from(result)).toHaveLength(120);
+  });
+
+  it('gives 120 code points for a title of 120 code points', () => {
+    expect(Array.from(duplicateTitle('b'.repeat(120)))).toHaveLength(120);
   });
 });
 

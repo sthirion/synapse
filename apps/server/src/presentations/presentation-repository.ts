@@ -1,7 +1,15 @@
 import { and, asc, desc, eq, gte, sql, type SQL } from 'drizzle-orm';
 import type { Database } from '../db/database.js';
 import { images, presentations, slides, users } from '../db/schema.js';
-import { findImageSize } from '../images/image-repository.js';
+import {
+  createImageRepository,
+  findImageSize,
+  type ImageRepository,
+} from '../images/image-repository.js';
+import {
+  createWorkspaceRepository,
+  type WorkspaceRepository,
+} from '../workspaces/workspace-repository.js';
 import type { LibraryCursor, LibrarySort } from './library-cursor.js';
 
 /** A presentation as the library shows it, with the slide count and the last editor joined in. */
@@ -39,6 +47,31 @@ export interface NewPresentation {
   titleSearch: string;
   userId: string;
   at: Date;
+}
+
+/** A presentation row to insert with the given settings (a duplicate or a copy). */
+export interface NewPresentationCopy extends NewPresentation {
+  settings: unknown;
+}
+
+/** The stored columns of a slide a copy carries over (the image size is not needed). */
+export interface CopySlideRow {
+  position: number;
+  type: string;
+  config: unknown;
+  configVersion: number;
+  ready: boolean;
+  notes: string;
+  imageId: string | null;
+  imageAlt: string;
+  imageDecorative: boolean;
+}
+
+/** The repositories of one synchronous transaction, for the copy that spans three tables. */
+export interface CopyTransaction {
+  presentations: PresentationRepository;
+  images: ImageRepository;
+  memberships: Pick<WorkspaceRepository, 'findMembership'>;
 }
 
 export interface NewSlide {
@@ -125,6 +158,20 @@ export interface PresentationRepository {
   setSlidePosition(presentationId: string, slideId: string, position: number): void;
   /** Inserts the presentation (version 1, no settings) and its first slide. */
   insert(presentation: NewPresentation, slide: NewSlide): void;
+  /** The title and settings of a presentation of the workspace, archived or not. */
+  findForCopy(
+    workspaceId: string,
+    presentationId: string,
+  ): { title: string; settings: unknown } | undefined;
+  /** Ordered by position; the stored columns, `ready` included. */
+  listSlidesForCopy(presentationId: string): CopySlideRow[];
+  /** Inserts an active presentation (version 1) and all its slides; `slides[].at` is the time. */
+  insertCopy(presentation: NewPresentationCopy, slides: NewSlideRow[]): void;
+  /**
+   * Runs `work` on repositories of presentations, images and memberships bound to one synchronous
+   * transaction: all of it or none.
+   */
+  copyTransaction<Result>(work: (tx: CopyTransaction) => Result): Result;
   /** Number of rows changed: 0 when the row is missing here or the version condition fails. */
   bumpVersion(bump: VersionBump): number;
   findConflict(workspaceId: string, presentationId: string): ConflictRow | undefined;
@@ -346,6 +393,83 @@ function build(db: Database): PresentationRepository {
           updatedAt: presentation.at,
         })
         .run();
+    },
+
+    findForCopy(workspaceId, presentationId) {
+      return db
+        .select({ title: presentations.title, settings: presentations.settings })
+        .from(presentations)
+        .where(
+          and(eq(presentations.workspaceId, workspaceId), eq(presentations.id, presentationId)),
+        )
+        .get();
+    },
+
+    listSlidesForCopy(presentationId) {
+      return db
+        .select({
+          position: slides.position,
+          type: slides.type,
+          config: slides.config,
+          configVersion: slides.configVersion,
+          ready: slides.ready,
+          notes: slides.notes,
+          imageId: slides.imageId,
+          imageAlt: slides.imageAlt,
+          imageDecorative: slides.imageDecorative,
+        })
+        .from(slides)
+        .where(eq(slides.presentationId, presentationId))
+        .orderBy(asc(slides.position))
+        .all();
+    },
+
+    insertCopy(presentation, slideRows) {
+      db.insert(presentations)
+        .values({
+          id: presentation.id,
+          workspaceId: presentation.workspaceId,
+          title: presentation.title,
+          titleSearch: presentation.titleSearch,
+          settings: presentation.settings,
+          version: 1,
+          createdBy: presentation.userId,
+          updatedBy: presentation.userId,
+          createdAt: presentation.at,
+          updatedAt: presentation.at,
+          archivedAt: null,
+        })
+        .run();
+      for (const slide of slideRows) {
+        db.insert(slides)
+          .values({
+            id: slide.id,
+            presentationId: presentation.id,
+            position: slide.position,
+            type: slide.type,
+            config: slide.config,
+            configVersion: slide.configVersion,
+            ready: slide.ready,
+            notes: slide.notes,
+            imageId: slide.imageId,
+            imageAlt: slide.imageAlt,
+            imageDecorative: slide.imageDecorative,
+            createdAt: slide.at,
+            updatedAt: slide.at,
+          })
+          .run();
+      }
+    },
+
+    copyTransaction(work) {
+      // better-sqlite3 transactions are synchronous: no await inside.
+      return db.transaction((tx) =>
+        work({
+          presentations: build(tx),
+          images: createImageRepository(tx),
+          memberships: createWorkspaceRepository(tx),
+        }),
+      );
     },
 
     bumpVersion(bump) {

@@ -28,6 +28,8 @@ import { createImageRepository } from './images/image-repository.js';
 import { ImageService } from './images/image-service.js';
 import { createImageStore, type ImageStore } from './images/image-store.js';
 import { ImageUploadLimiter } from './images/image-upload-limiter.js';
+import { PresentationCopyLimiter } from './presentations/presentation-copy-limiter.js';
+import { PresentationCopyService } from './presentations/presentation-copy-service.js';
 import { registerPresentationRoutes } from './presentations/presentation-routes.js';
 import { createPresentationRepository } from './presentations/presentation-repository.js';
 import { PresentationService } from './presentations/presentation-service.js';
@@ -112,6 +114,8 @@ export interface CreateAppOptions {
   now?: () => Date;
   /** The image upload limits; default a new instance, `false` turns them off (tests). */
   imageUploadLimiter?: ImageUploadLimiter | false;
+  /** The duplicate and copy rate limit; default a new instance, `false` turns it off (tests). */
+  presentationCopyLimiter?: PresentationCopyLimiter | false;
   /**
    * The registry of providers that keep images alive without a slide. `server.ts` builds the one
    * of the process and passes it here and to the cleanup job; a feature registers its provider
@@ -145,6 +149,7 @@ export function createApp({
   invitationIpLimiter = new InvitationIpLimiter(),
   now,
   imageUploadLimiter = new ImageUploadLimiter(),
+  presentationCopyLimiter = new PresentationCopyLimiter(),
   imageReferences = new ImageReferenceRegistry(),
   imagePipeline = createSharpPipeline(),
   imageStore = createImageStore(config.dataDir),
@@ -238,18 +243,28 @@ export function createApp({
     },
   );
   registerInvitationRoutes(workspaceRouter, { service: invitationService, logger });
+  const imageService = new ImageService(
+    createImageRepository(db),
+    imageStore,
+    imagePipeline,
+    logger,
+    now ? { now } : {},
+  );
+  const presentationRepository = createPresentationRepository(db);
   registerPresentationRoutes(workspaceRouter, {
-    service: new PresentationService(createPresentationRepository(db), now ? { now } : {}),
+    service: new PresentationService(presentationRepository, now ? { now } : {}),
+    copyService: new PresentationCopyService({
+      repository: presentationRepository,
+      workspaces: workspaceRepository,
+      images: imageService,
+      limiter: presentationCopyLimiter === false ? undefined : presentationCopyLimiter,
+      logger,
+      ...(now ? { now } : {}),
+    }),
     logger,
   });
   registerImageRoutes(workspaceRouter, {
-    service: new ImageService(
-      createImageRepository(db),
-      imageStore,
-      imagePipeline,
-      logger,
-      now ? { now } : {},
-    ),
+    service: imageService,
     logger,
     limiter: imageUploadLimiter === false ? undefined : imageUploadLimiter,
   });

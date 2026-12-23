@@ -42,7 +42,7 @@ export function createPresentationFixture() {
     },
     now: () => new Date((nextTime += 1000)),
   });
-  return { sqlite, repository, service };
+  return { db, sqlite, repository, service };
 }
 
 export type PresentationFixture = ReturnType<typeof createPresentationFixture>;

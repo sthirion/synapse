@@ -1,3 +1,4 @@
+import { PRESENTATION_TITLE_MAX_LENGTH } from '@synapse/shared';
 import { ValidationError, VersionRequiredError } from '../errors.js';
 
 const COMBINING_MARKS = /\p{M}/gu;
@@ -10,6 +11,16 @@ export const IF_MATCH_HEADER = 'If-Match';
 /** The search form of a title: NFKD, combining marks removed, lowercased. */
 export function toTitleSearch(title: string): string {
   return title.normalize('NFKD').replace(COMBINING_MARKS, '').toLowerCase();
+}
+
+const DUPLICATE_TITLE_PREFIX = 'Copy of ';
+
+/** `Copy of <title>` cut to the title limit by code points, then trimmed at the end. */
+export function duplicateTitle(title: string): string {
+  return Array.from(`${DUPLICATE_TITLE_PREFIX}${title}`)
+    .slice(0, PRESENTATION_TITLE_MAX_LENGTH)
+    .join('')
+    .trimEnd();
 }
 
 /** Escapes `%`, `_` and `\` for a `LIKE ? ESCAPE '\'` pattern. */

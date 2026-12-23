@@ -14,6 +14,7 @@ import { ImageReferenceRegistry } from './images/image-references.js';
 import { createImageRepository } from './images/image-repository.js';
 import { createImageStore } from './images/image-store.js';
 import { ImageUploadLimiter } from './images/image-upload-limiter.js';
+import { PresentationCopyLimiter } from './presentations/presentation-copy-limiter.js';
 import { createLogger } from './logger.js';
 import { createDatabase } from './db/database.js';
 import { createMailService, createMailTransport } from './mail/mail-service.js';
@@ -98,6 +99,7 @@ export function startServer({
         invitationLimiter: new InvitationLimiter(),
         invitationIpLimiter: new InvitationIpLimiter(),
         imageUploadLimiter: new ImageUploadLimiter(),
+        presentationCopyLimiter: new PresentationCopyLimiter(),
         imageReferences,
         imageStore,
       });

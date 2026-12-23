@@ -1,10 +1,12 @@
 import {
   addSlideRequest,
+  copyPresentationRequest,
   createPresentationRequest,
   listPresentationsQuery,
   renamePresentationRequest,
   reorderSlidesRequest,
   updateSlideRequest,
+  type CopyPresentationResponse,
   type PresentationDetailResponse,
   type PresentationListResponse,
   type PresentationSummaryResponse,
@@ -18,6 +20,7 @@ import type { AppEnv } from '../middleware.js';
 import { parseJsonBody } from '../workspaces/parse-body.js';
 import { requireWorkspace } from '../workspaces/require-workspace.js';
 import type { WorkspaceRouter } from '../workspaces/workspace-sub-routes.js';
+import type { PresentationCopyService } from './presentation-copy-service.js';
 import type { PresentationService } from './presentation-service.js';
 import { IF_MATCH_HEADER, parseIfMatch } from './presentation-text.js';
 
@@ -26,6 +29,7 @@ const PRESENTATION_PATH = `${PRESENTATIONS_PATH}/:presentationId`;
 
 export interface PresentationRoutesOptions {
   service: PresentationService;
+  copyService: PresentationCopyService;
   logger: Logger;
 }
 
@@ -38,7 +42,7 @@ const etag = (version: number) => `"${version}"`;
  */
 export function registerPresentationRoutes(
   router: WorkspaceRouter,
-  { service, logger }: PresentationRoutesOptions,
+  { service, copyService, logger }: PresentationRoutesOptions,
 ): void {
   const logSuccess = (
     c: Context<AppEnv>,
@@ -103,6 +107,28 @@ export function registerPresentationRoutes(
     logSuccess(c, 'presentation_archived', presentationId);
     const body: PresentationSummaryResponse = { presentation };
     return c.json(body);
+  });
+
+  // Duplicate reads no body and neither route reads If-Match. The service logs their outcomes.
+  router.post(`${PRESENTATION_PATH}/duplicate`, requireWorkspace('content.edit'), (c) => {
+    const presentation = copyService.duplicate(
+      { requestId: c.get('requestId'), userId: c.get('user').id },
+      c.get('workspace').id,
+      c.req.param('presentationId'),
+    );
+    const body: PresentationSummaryResponse = { presentation };
+    return c.json(body, 201);
+  });
+
+  router.post(`${PRESENTATION_PATH}/copy`, requireWorkspace('content.edit'), async (c) => {
+    const { targetWorkspaceId } = await parseJsonBody(c, copyPresentationRequest);
+    const body: CopyPresentationResponse = await copyService.copy(
+      { requestId: c.get('requestId'), userId: c.get('user').id },
+      c.get('workspace').id,
+      c.req.param('presentationId'),
+      targetWorkspaceId,
+    );
+    return c.json(body, 201);
   });
 
   router.post(`${PRESENTATION_PATH}/restore`, requireWorkspace('content.edit'), (c) => {

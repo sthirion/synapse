@@ -14,6 +14,7 @@ import type { ImagePipeline } from './images/image-pipeline.js';
 import type { ImageReferenceRegistry } from './images/image-references.js';
 import type { ImageStore } from './images/image-store.js';
 import { ImageUploadLimiter } from './images/image-upload-limiter.js';
+import { PresentationCopyLimiter } from './presentations/presentation-copy-limiter.js';
 import { CreateWorkspaceLimiter } from './workspaces/limits.js';
 import { InvitationIpLimiter, InvitationLimiter } from './workspaces/invitation-limits.js';
 import {
@@ -281,6 +282,8 @@ export interface AuthHarnessOptions {
   dataDir?: string;
   /** The image upload limits; default off, like the other limiters (`limits: 'on'` turns it on). */
   imageUploadLimiter?: ImageUploadLimiter | false | 'app-default';
+  /** The duplicate and copy rate limit; default off, like the other limiters. */
+  presentationCopyLimiter?: PresentationCopyLimiter | false | 'app-default';
   imagePipeline?: ImagePipeline;
   imageStore?: ImageStore;
   imageReferences?: ImageReferenceRegistry;
@@ -477,6 +480,12 @@ export function createAuthHarness(options: AuthHarnessOptions = {}) {
       : {
           imageUploadLimiter:
             options.imageUploadLimiter ?? (limitsOn ? new ImageUploadLimiter() : false),
+        }),
+    ...(options.presentationCopyLimiter === 'app-default'
+      ? {}
+      : {
+          presentationCopyLimiter:
+            options.presentationCopyLimiter ?? (limitsOn ? new PresentationCopyLimiter() : false),
         }),
     ...(options.imagePipeline ? { imagePipeline: options.imagePipeline } : {}),
     ...(options.imageStore ? { imageStore: options.imageStore } : {}),
