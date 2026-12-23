@@ -30,6 +30,8 @@ export interface Config {
   host: string;
   publicOrigin: string;
   dbPath: string;
+  /** The folder for uploaded files; images live under its `images` subfolder. */
+  dataDir: string;
   staticDir: string | undefined;
   logLevel: LogLevel;
   mail: MailConfig;
@@ -280,6 +282,14 @@ export function loadConfig(env: Env = process.env): Config {
     fail('DB_PATH', 'must be a path without leading or trailing whitespace');
   } else dbPath = rawDbPath === ':memory:' ? rawDbPath : path.resolve(rawDbPath);
 
+  const rawDataDir = readVariable(env, 'DATA_DIR');
+  let dataDir = path.join(SERVER_ROOT, 'data');
+  if (rawDataDir === undefined) {
+    if (nodeEnv === 'production') fail('DATA_DIR', 'is required in production');
+  } else if (isPadded(rawDataDir)) {
+    fail('DATA_DIR', 'must be a path without leading or trailing whitespace');
+  } else dataDir = path.resolve(rawDataDir);
+
   const rawStaticDir = readVariable(env, 'STATIC_DIR');
   let staticDir: string | undefined;
   if (rawStaticDir === undefined) staticDir = defaultStaticDir();
@@ -314,6 +324,7 @@ export function loadConfig(env: Env = process.env): Config {
     host,
     publicOrigin,
     dbPath,
+    dataDir,
     staticDir,
     logLevel,
     mail,

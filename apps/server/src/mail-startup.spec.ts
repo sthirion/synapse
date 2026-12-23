@@ -1,8 +1,10 @@
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { Server as NetServer } from 'node:net';
 import type { Server } from 'node:http';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import type { ServerType } from '@hono/node-server';
 import { main } from './main.js';
 import { startServer } from './server.js';
@@ -65,7 +67,14 @@ async function startThroughMain(env: Record<string, string>): Promise<StartupRes
   const listen = vi.spyOn(NetServer.prototype, 'listen');
 
   await main({
-    env: { PORT: String(port), HOST, STATIC_DIR: 'static-test', DB_PATH: ':memory:', ...env },
+    env: {
+      PORT: String(port),
+      HOST,
+      STATIC_DIR: 'static-test',
+      DB_PATH: ':memory:',
+      DATA_DIR: dataDir,
+      ...env,
+    },
     write: (line) => lines.push(line),
     setExitCode: (code) => codes.push(code),
   });
@@ -90,8 +99,15 @@ function expectStartupFailure(result: StartupResult, variables: string[]): void 
   expect(result.lines.join('')).not.toContain('server_started');
 }
 
+// Its own DATA_DIR: nothing may be written under apps/server/data.
+const dataDir = mkdtempSync(path.join(tmpdir(), 'synapse-mail-startup-'));
+
 afterEach(() => {
   vi.restoreAllMocks();
+});
+
+afterAll(() => {
+  rmSync(dataDir, { recursive: true, force: true });
 });
 
 describe('mail configuration startup failures through main (AC-013)', () => {
@@ -109,7 +125,7 @@ describe('mail configuration startup failures through main (AC-013)', () => {
 
   it('main in production without MAIL_TRANSPORT fails naming MAIL_TRANSPORT', async () => {
     // Given
-    const env = { NODE_ENV: 'production', AUTH_SECRET };
+    const env = { NODE_ENV: 'production', AUTH_SECRET, DATA_DIR: '/srv/data' };
 
     // When
     const result = await startThroughMain(env);
@@ -120,7 +136,12 @@ describe('mail configuration startup failures through main (AC-013)', () => {
 
   it('main in production with the outbox transport fails naming MAIL_TRANSPORT', async () => {
     // Given
-    const env = { NODE_ENV: 'production', AUTH_SECRET, MAIL_TRANSPORT: 'outbox' };
+    const env = {
+      NODE_ENV: 'production',
+      AUTH_SECRET,
+      DATA_DIR: '/srv/data',
+      MAIL_TRANSPORT: 'outbox',
+    };
 
     // When
     const result = await startThroughMain(env);
@@ -133,7 +154,7 @@ describe('mail configuration startup failures through main (AC-013)', () => {
     'main with smtp and %s missing fails naming only that variable',
     async (name) => {
       // Given
-      const env = { NODE_ENV: 'production', AUTH_SECRET, ...smtpEnv };
+      const env = { NODE_ENV: 'production', AUTH_SECRET, DATA_DIR: '/srv/data', ...smtpEnv };
       delete (env as Record<string, string | undefined>)[name];
 
       // When
@@ -166,6 +187,7 @@ describe('mail configuration startup failures through main (AC-013)', () => {
     const env = {
       NODE_ENV: 'production',
       AUTH_SECRET,
+      DATA_DIR: '/srv/data',
       ...smtpEnv,
       SMTP_HOST: BAD_HOST,
       SMTP_PORT: BAD_PORT,
@@ -203,6 +225,7 @@ describe('mail configuration startup failures through main (AC-013)', () => {
       HOST,
       STATIC_DIR: 'static-test',
       DB_PATH: ':memory:',
+      DATA_DIR: dataDir,
       LOG_LEVEL: 'debug',
       ...smtpEnv,
     };
@@ -225,7 +248,7 @@ describe('mail configuration startup failures through main (AC-013)', () => {
 describe('AUTH_SECRET and the shared outbox through the real server (AC-015, AC-018)', () => {
   it('main in production with valid smtp settings and no AUTH_SECRET fails naming AUTH_SECRET and never listens (AC-015)', async () => {
     // Given
-    const env = { NODE_ENV: 'production', ...smtpEnv };
+    const env = { NODE_ENV: 'production', DATA_DIR: '/srv/data', ...smtpEnv };
 
     // When
     const result = await startThroughMain(env);
@@ -245,6 +268,7 @@ describe('AUTH_SECRET and the shared outbox through the real server (AC-015, AC-
       PUBLIC_ORIGIN: origin,
       STATIC_DIR: 'static-test',
       DB_PATH: ':memory:',
+      DATA_DIR: dataDir,
       AUTH_SECRET,
       MAIL_TRANSPORT: 'outbox',
     };

@@ -47,7 +47,14 @@ function configFor(nodeEnv: 'development' | 'test' | 'production' = 'test') {
           SMTP_PASSWORD: 'p',
         }
       : {};
-  return loadConfig({ NODE_ENV: nodeEnv, PUBLIC_ORIGIN: ORIGIN, AUTH_SECRET: SECRET, ...smtp });
+  const dataDir = nodeEnv === 'production' ? { DATA_DIR: '/srv/data' } : {};
+  return loadConfig({
+    NODE_ENV: nodeEnv,
+    PUBLIC_ORIGIN: ORIGIN,
+    AUTH_SECRET: SECRET,
+    ...smtp,
+    ...dataDir,
+  });
 }
 
 const stubPolicy: PasswordPolicy = { check: () => Promise.resolve(undefined) };

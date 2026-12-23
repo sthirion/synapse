@@ -77,6 +77,9 @@ beforeAll(() => {
   appWithoutIndex = buildApp(emptyRoot);
 });
 
+/** Inside the file's own temp folder (removed afterwards), never under apps/server/data. */
+const dataDir = (): string => path.join(tmp, 'data');
+
 afterEach(async () => {
   vi.restoreAllMocks();
   for (const server of startedServers.splice(0)) {
@@ -110,7 +113,7 @@ async function startOnFreePort(
     currentLines = lines;
     try {
       const server = await startServer({
-        env: { PORT: String(port), HOST, DB_PATH: ':memory:', ...env },
+        env: { PORT: String(port), HOST, DB_PATH: ':memory:', DATA_DIR: dataDir(), ...env },
         write: (line) => {
           lines.push(JSON.parse(line) as LogLine);
         },
@@ -856,7 +859,13 @@ describe('client_not_served startup check (AC-8)', () => {
 
         // When
         const attempt = startServer({
-          env: { PORT: String(port), HOST, DB_PATH: ':memory:', STATIC_DIR: target() },
+          env: {
+            PORT: String(port),
+            HOST,
+            DB_PATH: ':memory:',
+            DATA_DIR: dataDir(),
+            STATIC_DIR: target(),
+          },
           write: (line) => {
             lines.push(JSON.parse(line) as LogLine);
           },

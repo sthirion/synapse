@@ -8,6 +8,7 @@ import {
   logEntries,
   sessionCookiePair,
   type AuthHarness,
+  type AuthHarnessOptions,
 } from '../test-support.js';
 import { toTitleSearch } from './presentation-text.js';
 
@@ -52,9 +53,9 @@ const MEMBERSHIP_AT = 1_700_000_000_000;
  * (sign-up hashing is slow). The injected clock advances one second per use, so every write gets a
  * strictly newer `updatedAt`.
  */
-export async function createLibraryWorld(): Promise<World> {
+export async function createLibraryWorld(options: AuthHarnessOptions = {}): Promise<World> {
   let clock = Date.now();
-  const h = createAuthHarness({ now: () => (clock += 1000) });
+  const h = createAuthHarness({ ...options, now: () => (clock += 1000) });
   const people = {} as Record<Who, Person>;
   for (const [who, { email, name }] of Object.entries(PEOPLE) as [Who, (typeof PEOPLE)[Who]][]) {
     const cookie = sessionCookiePair(await h.createVerifiedUser(email, TEST_PASSWORD, name)) ?? '';

@@ -9,7 +9,7 @@ import { HTTPException } from 'hono/http-exception';
 import type { z } from 'zod';
 import type { PasswordField } from './auth/password-hook.js';
 
-export type ErrorStatus = 400 | 401 | 403 | 404 | 409 | 413 | 428 | 429 | 500;
+export type ErrorStatus = 400 | 401 | 403 | 404 | 409 | 413 | 415 | 428 | 429 | 500;
 
 export abstract class AppError extends Error {
   abstract readonly status: ErrorStatus;
@@ -259,6 +259,36 @@ export class ImageNotFoundError extends AppError {
 
   constructor() {
     super('Image not found.');
+  }
+}
+
+/** The file is no accepted image (or cannot be decoded in time); the message never says why. */
+export class UnsupportedImageError extends AppError {
+  readonly status = 415;
+  readonly code = 'unsupported_image';
+
+  constructor() {
+    super('The image format is not supported.');
+  }
+}
+
+export class StorageQuotaExceededError extends AppError {
+  readonly status = 409;
+  readonly code = 'storage_quota_exceeded';
+
+  constructor() {
+    super('The workspace image storage is full.');
+  }
+}
+
+/**
+ * A prepared image copy no longer matches the database (a planned reuse row vanished). A server
+ * error without an API code: it maps to `500 internal_error` if it ever escapes.
+ */
+export class PreparedCopyStaleError extends Error {
+  constructor() {
+    super('The prepared image copy is stale.');
+    this.name = 'PreparedCopyStaleError';
   }
 }
 

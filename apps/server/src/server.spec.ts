@@ -1,7 +1,9 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { afterAll, describe, expect, it } from 'vitest';
 import type { ServerType } from '@hono/node-server';
 import { HealthResponse } from '@synapse/shared';
 import { startServer } from './server.js';
@@ -11,6 +13,13 @@ const packageVersion = (
     version: string;
   }
 ).version;
+
+// Its own DATA_DIR: nothing may be written under apps/server/data.
+const dataDir = mkdtempSync(path.join(tmpdir(), 'synapse-server-spec-'));
+
+afterAll(() => {
+  rmSync(dataDir, { recursive: true, force: true });
+});
 
 function closeServer(server: Server): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -55,7 +64,13 @@ async function startOnFreePort(host: string): Promise<Started> {
     const { lines, write } = capture();
     try {
       const server = await startServer({
-        env: { PORT: String(port), HOST: host, STATIC_DIR: 'static-test', DB_PATH: ':memory:' },
+        env: {
+          PORT: String(port),
+          HOST: host,
+          STATIC_DIR: 'static-test',
+          DB_PATH: ':memory:',
+          DATA_DIR: dataDir,
+        },
         write,
       });
       return { server, port, lines };
@@ -123,6 +138,7 @@ describe('startServer', () => {
           HOST: '127.0.0.1',
           STATIC_DIR: 'static-test',
           DB_PATH: ':memory:',
+          DATA_DIR: dataDir,
         },
         write,
       });

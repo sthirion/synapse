@@ -25,7 +25,13 @@ function message(to: string, subject: string): OutboxMessage {
 
 function build(env: Record<string, string>, outbox: OutboxStore) {
   const logger = createLogger({ level: 'error', write: () => undefined });
-  const config = loadConfig({ STATIC_DIR: '', PUBLIC_ORIGIN: ORIGIN, AUTH_SECRET, ...env });
+  const config = loadConfig({
+    STATIC_DIR: '',
+    PUBLIC_ORIGIN: ORIGIN,
+    AUTH_SECRET,
+    DATA_DIR: '/srv/data',
+    ...env,
+  });
   const withoutStatic = { ...config, staticDir: undefined };
   return createApp({
     config: withoutStatic,

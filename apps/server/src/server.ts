@@ -8,6 +8,12 @@ import { runMigrations } from './db/migrate.js';
 import { openSqlite } from './db/sqlite.js';
 import { EmailSendLimiter, SignInThrottle } from './auth/limits.js';
 import { createConfiguredPasswordPolicy } from './auth/password-policy.js';
+import { createImageCleanupJob } from './images/image-cleanup-job.js';
+import { configureSharp } from './images/image-pipeline.js';
+import { ImageReferenceRegistry } from './images/image-references.js';
+import { createImageRepository } from './images/image-repository.js';
+import { createImageStore } from './images/image-store.js';
+import { ImageUploadLimiter } from './images/image-upload-limiter.js';
 import { createLogger } from './logger.js';
 import { createDatabase } from './db/database.js';
 import { createMailService, createMailTransport } from './mail/mail-service.js';
@@ -38,10 +44,14 @@ export function startServer({
 }: StartServerOptions = {}): Promise<ServerType> {
   const config = loadConfig(env);
   const logger: Logger = createLogger({ level: config.logLevel, ...(write ? { write } : {}) });
+  configureSharp();
+  const imageStore = createImageStore(config.dataDir);
 
   return new Promise((resolve, reject) => {
     let sqlite: Database.Database | undefined;
     try {
+      // Before the database and the port: an images folder that cannot be written stops startup.
+      imageStore.ensureReady();
       sqlite = openSqlite(config.dbPath);
       runMigrations(sqlite, migrationsFolder);
       const created = new WorkspaceService(
@@ -59,6 +69,15 @@ export function startServer({
       reject(error);
     }
     let server: ServerType;
+    // One registry for the process: the app and the cleanup job share it, and features register
+    // their image reference providers on it.
+    const imageReferences = new ImageReferenceRegistry();
+    const cleanupJob = createImageCleanupJob({
+      repository: createImageRepository(createDatabase(database)),
+      store: imageStore,
+      registry: imageReferences,
+      logger,
+    });
     try {
       // One store for the process: the mail transport writes to it and the dev route reads from it.
       const outbox = createOutboxStore();
@@ -78,9 +97,13 @@ export function startServer({
         createWorkspaceLimiter: new CreateWorkspaceLimiter(),
         invitationLimiter: new InvitationLimiter(),
         invitationIpLimiter: new InvitationIpLimiter(),
+        imageUploadLimiter: new ImageUploadLimiter(),
+        imageReferences,
+        imageStore,
       });
       server = serve({ fetch: app.fetch, hostname: config.host, port: config.port }, () => {
         server.off('error', onListenError);
+        cleanupJob.start();
         logger.info('server_started', {
           host: config.host,
           port: config.port,
@@ -96,7 +119,18 @@ export function startServer({
     }
     server.once('error', onListenError);
     server.once('close', () => {
-      if (database.open) database.close();
+      const closeDatabase = (): void => {
+        if (database.open) database.close();
+      };
+      const passInFlight = cleanupJob.isRunning();
+      const stopping = cleanupJob.stop();
+      if (!passInFlight) {
+        // Nothing to wait for: a caller awaiting server.close() finds the database closed.
+        closeDatabase();
+        return;
+      }
+      // A running pass returns first; it checks the stop flag between steps.
+      void stopping.then(closeDatabase);
     });
   });
 }

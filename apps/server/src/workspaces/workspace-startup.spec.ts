@@ -59,7 +59,13 @@ async function boot(): Promise<{ lines: Record<string, unknown>[] }> {
   const lines: Record<string, unknown>[] = [];
   const port = await freePort();
   const server = await startServer({
-    env: { PORT: String(port), HOST: TEST_HOST, STATIC_DIR: 'static-test', DB_PATH: dbPath },
+    env: {
+      PORT: String(port),
+      HOST: TEST_HOST,
+      STATIC_DIR: 'static-test',
+      DB_PATH: dbPath,
+      DATA_DIR: path.join(tempDir, 'data'),
+    },
     write: (line) => lines.push(JSON.parse(line) as Record<string, unknown>),
   });
   await closeServer(server);
@@ -124,7 +130,13 @@ describe('startup backfill (AC-10)', () => {
 
     // When
     const attempt = startServer({
-      env: { PORT: String(port), HOST: TEST_HOST, STATIC_DIR: 'static-test', DB_PATH: dbPath },
+      env: {
+        PORT: String(port),
+        HOST: TEST_HOST,
+        STATIC_DIR: 'static-test',
+        DB_PATH: dbPath,
+        DATA_DIR: path.join(tempDir, 'data'),
+      },
       write: (line) => lines.push(line),
     });
 

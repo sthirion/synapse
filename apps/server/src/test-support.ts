@@ -2,12 +2,18 @@ import { createHash, createHmac } from 'node:crypto';
 import type { Server } from 'node:http';
 import { createServer as createNetServer } from 'node:net';
 import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import type SqliteConnection from 'better-sqlite3';
 import { afterEach, expect } from 'vitest';
 import { createApp, type App } from './app.js';
 import { createAuth, createAuthGateway, type AuthGateway } from './auth/auth.js';
 import { EmailSendLimiter, SignInThrottle } from './auth/limits.js';
 import { createConfiguredPasswordPolicy } from './auth/password-policy.js';
+import type { ImagePipeline } from './images/image-pipeline.js';
+import type { ImageReferenceRegistry } from './images/image-references.js';
+import type { ImageStore } from './images/image-store.js';
+import { ImageUploadLimiter } from './images/image-upload-limiter.js';
 import { CreateWorkspaceLimiter } from './workspaces/limits.js';
 import { InvitationIpLimiter, InvitationLimiter } from './workspaces/invitation-limits.js';
 import {
@@ -271,6 +277,13 @@ export interface AuthHarnessOptions {
   onUserCreated?: (userId: string) => void;
   /** Mounts extra routes, for example one protected with `requireUser`. */
   routes?: (app: App, auth: AuthGateway) => void;
+  /** `DATA_DIR` of the config: give every test that stores a file its own `mkdtemp` folder. */
+  dataDir?: string;
+  /** The image upload limits; default off, like the other limiters (`limits: 'on'` turns it on). */
+  imageUploadLimiter?: ImageUploadLimiter | false | 'app-default';
+  imagePipeline?: ImagePipeline;
+  imageStore?: ImageStore;
+  imageReferences?: ImageReferenceRegistry;
   /** HIBP settings; the harness never reaches the network: its default fetch answers a miss. */
   hibp?: {
     /** Defaults to the config default (off when `NODE_ENV=test`). */
@@ -379,6 +392,10 @@ export function createAuthHarness(options: AuthHarnessOptions = {}) {
     PUBLIC_ORIGIN: TEST_ORIGIN,
     STATIC_DIR: 'static-test',
     AUTH_SECRET: TEST_AUTH_SECRET,
+    // Production requires it; nothing is written there unless a test uploads a file.
+    ...(options.dataDir === undefined && nodeEnv !== 'production'
+      ? {}
+      : { DATA_DIR: options.dataDir ?? path.join(tmpdir(), 'synapse-unused-data') }),
     ...(options.hibp?.enabled === undefined ? {} : { HIBP_ENABLED: String(options.hibp.enabled) }),
     ...(nodeEnv === 'production' ? PRODUCTION_SMTP_ENV : {}),
   });
@@ -454,6 +471,16 @@ export function createAuthHarness(options: AuthHarnessOptions = {}) {
     createWorkspaceLimiter: limitsOn ? createWorkspaceLimiter : false,
     invitationLimiter: limitsOn ? invitationLimiter : false,
     invitationIpLimiter: limitsOn ? invitationIpLimiter : false,
+    // 'app-default' leaves the option out, so `createApp` builds its own default limiter.
+    ...(options.imageUploadLimiter === 'app-default'
+      ? {}
+      : {
+          imageUploadLimiter:
+            options.imageUploadLimiter ?? (limitsOn ? new ImageUploadLimiter() : false),
+        }),
+    ...(options.imagePipeline ? { imagePipeline: options.imagePipeline } : {}),
+    ...(options.imageStore ? { imageStore: options.imageStore } : {}),
+    ...(options.imageReferences ? { imageReferences: options.imageReferences } : {}),
     invitationRepository:
       options.invitationRepository?.(realInvitationRepository) ?? realInvitationRepository,
     ...(clock ? { now: () => new Date(clock()) } : {}),
