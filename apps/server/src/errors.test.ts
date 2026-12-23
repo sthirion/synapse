@@ -15,6 +15,11 @@ import {
   OwnerCannotLeaveError,
   OwnsSharedWorkspacesError,
   WorkspaceNotFoundError,
+  NotArchivedError,
+  PresentationLimitReachedError,
+  PresentationNotFoundError,
+  VersionConflictError,
+  VersionRequiredError,
   NotFoundError,
   OriginRejectedError,
   PasswordRejectedError,
@@ -81,6 +86,15 @@ describe('mapError', () => {
       'cannot_modify_self',
       'You cannot change or remove yourself here.',
     ],
+    [new PresentationNotFoundError(), 404, 'presentation_not_found', 'Presentation not found.'],
+    [new VersionRequiredError(), 428, 'version_required', 'If-Match header required.'],
+    [
+      new PresentationLimitReachedError(),
+      409,
+      'presentation_limit_reached',
+      'Presentation limit reached.',
+    ],
+    [new NotArchivedError(), 409, 'not_archived', 'Archive the presentation before deleting it.'],
   ])('maps %s', (error, status, code, message) => {
     const mapped = mapError(error);
     expect(mapped.status).toBe(status);
@@ -115,6 +129,20 @@ describe('mapError', () => {
     new TooManyInvitationsError(),
   ])('gives %s a message without an address, id or token', (error) => {
     expect(error.message).not.toMatch(/@|[0-9a-f]{8}-[0-9a-f]{4}|[A-Za-z0-9_-]{43}/);
+  });
+
+  it('maps a version conflict to 409 with exactly one detail carrying the meta', () => {
+    const meta = { currentVersion: 4, updatedBy: 'Ada', updatedAt: '2026-12-23T10:42:00.000Z' };
+
+    const mapped = mapError(new VersionConflictError(meta));
+
+    expect(mapped.status).toBe(409);
+    expect(mapped.unexpected).toBe(false);
+    expect(mapped.body.error).toEqual({
+      code: 'version_conflict',
+      message: 'The presentation was changed by someone else.',
+      details: [{ path: 'version', message: 'conflict', meta }],
+    });
   });
 
   it('maps a rate limit to 429 rate_limited and carries its Retry-After seconds', () => {

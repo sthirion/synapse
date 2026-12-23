@@ -8,7 +8,7 @@ import { HTTPException } from 'hono/http-exception';
 import type { z } from 'zod';
 import type { PasswordField } from './auth/password-hook.js';
 
-export type ErrorStatus = 400 | 401 | 403 | 404 | 409 | 413 | 429 | 500;
+export type ErrorStatus = 400 | 401 | 403 | 404 | 409 | 413 | 428 | 429 | 500;
 
 export abstract class AppError extends Error {
   abstract readonly status: ErrorStatus;
@@ -201,6 +201,55 @@ export class TooManyInvitationsError extends AppError {
   }
 }
 
+/** The presentation does not exist in this workspace (unknown, malformed or another workspace's id). */
+export class PresentationNotFoundError extends AppError {
+  readonly status = 404;
+  readonly code = 'presentation_not_found';
+
+  constructor() {
+    super('Presentation not found.');
+  }
+}
+
+export class VersionRequiredError extends AppError {
+  readonly status = 428;
+  readonly code = 'version_required';
+
+  constructor() {
+    super('If-Match header required.');
+  }
+}
+
+/** The caller's version is stale; the one detail says who changed it last and when. */
+export class VersionConflictError extends AppError {
+  readonly status = 409;
+  readonly code = 'version_conflict';
+  override readonly details: ApiErrorDetail[];
+
+  constructor(meta: { currentVersion: number; updatedBy: string | null; updatedAt: string }) {
+    super('The presentation was changed by someone else.');
+    this.details = [{ path: 'version', message: 'conflict', meta }];
+  }
+}
+
+export class PresentationLimitReachedError extends AppError {
+  readonly status = 409;
+  readonly code = 'presentation_limit_reached';
+
+  constructor() {
+    super('Presentation limit reached.');
+  }
+}
+
+export class NotArchivedError extends AppError {
+  readonly status = 409;
+  readonly code = 'not_archived';
+
+  constructor() {
+    super('Archive the presentation before deleting it.');
+  }
+}
+
 export class PayloadTooLargeError extends AppError {
   readonly status = 413;
   readonly code = 'payload_too_large';
@@ -235,7 +284,11 @@ const INTERNAL_ERROR_MESSAGE = 'An unexpected error occurred.';
 
 function bodyFor(error: AppError): ApiError {
   const body: ApiError = { error: { code: error.code, message: error.message } };
-  if (error instanceof ValidationError || error instanceof PasswordRejectedError) {
+  if (
+    error instanceof ValidationError ||
+    error instanceof PasswordRejectedError ||
+    error instanceof VersionConflictError
+  ) {
     body.error.details = error.details;
   }
   return body;
