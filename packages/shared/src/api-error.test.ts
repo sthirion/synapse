@@ -28,6 +28,17 @@ describe('ApiErrorCode', () => {
       'already_member',
       'too_many_invitations',
       'owns_shared_workspaces',
+      'presentation_not_found',
+      'slide_not_found',
+      'image_not_found',
+      'version_required',
+      'version_conflict',
+      'unknown_slide_type',
+      'slide_limit_reached',
+      'presentation_limit_reached',
+      'not_archived',
+      'unsupported_image',
+      'storage_quota_exceeded',
     ]);
   });
 
@@ -58,6 +69,15 @@ describe('ApiErrorDetail', () => {
     expect(ApiErrorDetail.parse(detail)).toEqual(detail);
   });
 
+  it('keeps a meta object', () => {
+    const detail = { path: 'version', message: 'conflict', meta: { currentVersion: 2 } };
+    expect(ApiErrorDetail.parse(detail)).toEqual(detail);
+  });
+
+  it('rejects a meta that is not an object', () => {
+    expect(ApiErrorDetail.safeParse({ path: 'a', message: 'b', meta: 'x' }).success).toBe(false);
+  });
+
   it('rejects a detail without a path', () => {
     expect(ApiErrorDetail.safeParse({ message: 'y' }).success).toBe(false);
   });
@@ -70,6 +90,23 @@ describe('ApiError', () => {
         code: 'validation_failed',
         message: 'Request is invalid.',
         details: [{ path: 'nickname', message: 'Must be 1 to 24 characters.' }],
+      },
+    };
+    expect(ApiError.parse(error)).toEqual(error);
+  });
+
+  it('keeps the meta of a version conflict detail', () => {
+    const error = {
+      error: {
+        code: 'version_conflict',
+        message: 'The presentation was changed by someone else.',
+        details: [
+          {
+            path: 'version',
+            message: 'conflict',
+            meta: { currentVersion: 43, updatedBy: 'Ada', updatedAt: '2026-12-19T10:42:00.000Z' },
+          },
+        ],
       },
     };
     expect(ApiError.parse(error)).toEqual(error);

@@ -48,8 +48,11 @@ const SHIPPED_TABLES = [
   'auth_rate_limits',
   'auth_sessions',
   'auth_verifications',
+  'images',
   'invitations',
   'memberships',
+  'presentations',
+  'slides',
   'users',
   'workspaces',
 ];
@@ -90,7 +93,7 @@ describe('runMigrations', () => {
     expect(migrationRows()).toHaveLength(shippedMigrationCount());
   });
 
-  it('runMigrations with the shipped migrations creates only the auth tables', () => {
+  it('runMigrations with the shipped migrations creates exactly the shipped tables', () => {
     // When
     runMigrations(sqlite, DEFAULT_MIGRATIONS_FOLDER);
 

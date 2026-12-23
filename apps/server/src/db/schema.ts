@@ -148,3 +148,76 @@ export const invitations = sqliteTable(
     uniqueIndex('invitations_workspace_email_unique').on(table.workspaceId, table.email),
   ],
 );
+
+export const presentations = sqliteTable(
+  'presentations',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    title: text('title').notNull(),
+    titleSearch: text('title_search').notNull(),
+    settings: text('settings', { mode: 'json' })
+      .notNull()
+      .default(sql`'{}'`),
+    version: integer('version').notNull().default(1),
+    createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
+    updatedBy: text('updated_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at').notNull(),
+    updatedAt: timestamp('updated_at').notNull(),
+    archivedAt: timestamp('archived_at'),
+  },
+  (table) => [
+    index('presentations_workspace_archived_updated_idx').on(
+      table.workspaceId,
+      table.archivedAt,
+      table.updatedAt,
+    ),
+  ],
+);
+
+export const images = sqliteTable(
+  'images',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    sha256: text('sha256').notNull(),
+    width: integer('width').notNull(),
+    height: integer('height').notNull(),
+    bytes: integer('bytes').notNull(),
+    createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('images_workspace_sha256_unique').on(table.workspaceId, table.sha256),
+    index('images_workspace_id_idx').on(table.workspaceId),
+  ],
+);
+
+export const slides = sqliteTable(
+  'slides',
+  {
+    id: text('id').primaryKey(),
+    presentationId: text('presentation_id')
+      .notNull()
+      .references(() => presentations.id, { onDelete: 'cascade' }),
+    position: integer('position').notNull(),
+    type: text('type').notNull(),
+    config: text('config', { mode: 'json' }).notNull(),
+    configVersion: integer('config_version').notNull(),
+    ready: integer('ready', { mode: 'boolean' }).notNull(),
+    notes: text('notes').notNull().default(''),
+    imageId: text('image_id').references(() => images.id, { onDelete: 'set null' }),
+    imageAlt: text('image_alt').notNull().default(''),
+    imageDecorative: integer('image_decorative', { mode: 'boolean' }).notNull().default(false),
+    createdAt: timestamp('created_at').notNull(),
+    updatedAt: timestamp('updated_at').notNull(),
+  },
+  (table) => [
+    index('slides_presentation_position_idx').on(table.presentationId, table.position),
+    index('slides_image_id_idx').on(table.imageId),
+  ],
+);
