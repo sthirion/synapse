@@ -123,6 +123,17 @@ export async function createWorkspace(
   return { id: workspace.id, name: workspace.name };
 }
 
+/** A new host, signed in on `page`, with a new organization workspace. */
+export async function ownerWithWorkspace(
+  page: Page,
+  request: APIRequestContext,
+  baseURL: string | undefined,
+): Promise<{ readonly api: ApiActor; readonly workspace: WorkspaceRef }> {
+  await createSignedInHost(page, request);
+  const api = apiActorOf(page, baseURL);
+  return { api, workspace: await createWorkspace(api) };
+}
+
 /** `POST /api/workspaces/:id/invitations` as the owner or an admin. Sends one `workspace-invitation` mail. */
 export async function inviteByApi(
   owner: ApiActor,

@@ -52,6 +52,23 @@ export async function blockingAxeRules(
     );
 }
 
+const MIN_TARGET = 24;
+
+/** Every visible control of the main area (dialogs included) has a name and a 24 by 24 target. */
+export async function expectNamedAndLargeControls(page: Page): Promise<void> {
+  const controls = page.locator('main').locator('a[href], button, input, select, textarea');
+  let checked = 0;
+  for (const control of await controls.all()) {
+    if (!(await control.isVisible())) continue;
+    await expect(control).toHaveAccessibleName(/\S/);
+    const box = await control.boundingBox();
+    expect(box?.width ?? 0).toBeGreaterThanOrEqual(MIN_TARGET);
+    expect(box?.height ?? 0).toBeGreaterThanOrEqual(MIN_TARGET);
+    checked += 1;
+  }
+  expect(checked).toBeGreaterThan(0);
+}
+
 /** Problems with the document language and the viewport meta that block zoom. */
 export async function documentProblems(page: Page): Promise<string[]> {
   const { lang, viewport } = await page.evaluate(() => ({

@@ -64,21 +64,23 @@ async function toApiRequestError(response: Response): Promise<ApiRequestError> {
   return new ApiRequestError(response.status, code, message, details, retryAfter);
 }
 
-/** Sends a same-origin JSON request. Network failures and aborts propagate unchanged. */
+/** Sends a same-origin request, JSON or `FormData`. Network failures and aborts propagate unchanged. */
 export async function apiRequest<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
   if (!path.startsWith('/') || path.startsWith('//') || path.includes('\\')) {
     throw new TypeError('API paths must be same-origin and start with a single "/"');
   }
   const hasBody = options.body !== undefined;
   const headers: Record<string, string> = { Accept: 'application/json' };
-  if (hasBody) headers['Content-Type'] = 'application/json';
+  // A `FormData` body goes as it is: the browser sets the multipart boundary itself.
+  const form = options.body instanceof FormData ? options.body : null;
+  if (hasBody && !form) headers['Content-Type'] = 'application/json';
   if (options.ifMatch !== undefined) headers['If-Match'] = String(options.ifMatch);
 
   const response = await fetch(path, {
     method: options.method ?? (hasBody ? 'POST' : 'GET'),
     headers,
     credentials: 'same-origin',
-    ...(hasBody ? { body: JSON.stringify(options.body) } : {}),
+    ...(hasBody ? { body: form ?? JSON.stringify(options.body) } : {}),
     ...(options.signal ? { signal: options.signal } : {}),
   });
 

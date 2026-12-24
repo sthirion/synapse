@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
-import { isExpectedSessionProbe } from './support/console';
+import { cspViolations, watchForProblems } from './support/console';
 import {
   CHECK_EMAIL,
   FORGOT_PASSWORD,
@@ -23,35 +23,6 @@ const DIST_INDEX = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   '../apps/web/dist/index.html',
 );
-
-interface Problems {
-  readonly consoleErrors: string[];
-  readonly pageErrors: string[];
-  readonly failedRequests: string[];
-}
-
-async function watchForProblems(page: Page): Promise<Problems> {
-  const problems: Problems = { consoleErrors: [], pageErrors: [], failedRequests: [] };
-  page.on('console', (message) => {
-    if (message.type() === 'error' && !isExpectedSessionProbe(message)) {
-      problems.consoleErrors.push(message.text());
-    }
-  });
-  page.on('pageerror', (error) => problems.pageErrors.push(error.message));
-  page.on('requestfailed', (request) => problems.failedRequests.push(request.url()));
-  await page.addInitScript(() => {
-    const violations: string[] = [];
-    (window as unknown as { cspViolations: string[] }).cspViolations = violations;
-    document.addEventListener('securitypolicyviolation', (event) => {
-      violations.push(`${event.violatedDirective} ${event.blockedURI}`);
-    });
-  });
-  return problems;
-}
-
-async function cspViolations(page: Page): Promise<string[]> {
-  return page.evaluate(() => (window as unknown as { cspViolations: string[] }).cspViolations);
-}
 
 test.describe('Built app under the server Content Security Policy @TEST', () => {
   test('server sends a restrictive Content-Security-Policy with the page', async ({ page }) => {
