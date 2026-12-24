@@ -1,3 +1,4 @@
+import type { SessionContentSnapshot, SessionState } from '@synapse/shared';
 import { sql } from 'drizzle-orm';
 import {
   check,
@@ -219,5 +220,109 @@ export const slides = sqliteTable(
   (table) => [
     index('slides_presentation_position_idx').on(table.presentationId, table.position),
     index('slides_image_id_idx').on(table.imageId),
+  ],
+);
+
+export const sessions = sqliteTable(
+  'sessions',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    presentationId: text('presentation_id').references(() => presentations.id, {
+      onDelete: 'set null',
+    }),
+    hostUserId: text('host_user_id').references(() => users.id, { onDelete: 'set null' }),
+    mode: text('mode', { enum: ['live', 'self_paced'] }).notNull(),
+    status: text('status', { enum: ['lobby', 'live', 'ended'] }).notNull(),
+    joinCode: text('join_code'),
+    title: text('title').notNull(),
+    contentSnapshot: text('content_snapshot', { mode: 'json' })
+      .$type<SessionContentSnapshot>()
+      .notNull(),
+    state: text('state', { mode: 'json' }).$type<SessionState>().notNull(),
+    displayTokenHash: text('display_token_hash'),
+    startedAt: timestamp('started_at').notNull(),
+    endedAt: timestamp('ended_at'),
+    endedReason: text('ended_reason', { enum: ['host', 'host_absent', 'max_duration'] }),
+  },
+  (table) => [
+    check('sessions_mode_check', sql`${table.mode} IN ('live', 'self_paced')`),
+    check('sessions_status_check', sql`${table.status} IN ('lobby', 'live', 'ended')`),
+    check(
+      'sessions_ended_reason_check',
+      sql`${table.endedReason} IN ('host', 'host_absent', 'max_duration')`,
+    ),
+    uniqueIndex('sessions_active_join_code_unique')
+      .on(table.joinCode)
+      .where(sql`${table.status} != 'ended'`),
+    uniqueIndex('sessions_active_presentation_unique')
+      .on(table.presentationId)
+      .where(sql`${table.status} != 'ended'`),
+    index('sessions_workspace_status_idx').on(table.workspaceId, table.status),
+    index('sessions_presentation_id_idx').on(table.presentationId),
+    index('sessions_host_user_id_idx').on(table.hostUserId),
+  ],
+);
+
+export const participants = sqliteTable(
+  'participants',
+  {
+    id: text('id').primaryKey(),
+    sessionId: text('session_id')
+      .notNull()
+      .references(() => sessions.id, { onDelete: 'cascade' }),
+    nickname: text('nickname').notNull(),
+    nicknameKey: text('nickname_key').notNull(),
+    tokenHash: text('token_hash').notNull().unique(),
+    status: text('status', { enum: ['active', 'removed'] }).notNull(),
+    joinedAt: timestamp('joined_at').notNull(),
+    removedAt: timestamp('removed_at'),
+  },
+  (table) => [
+    check('participants_status_check', sql`${table.status} IN ('active', 'removed')`),
+    uniqueIndex('participants_session_nickname_unique').on(table.sessionId, table.nicknameKey),
+    index('participants_session_status_idx').on(table.sessionId, table.status),
+  ],
+);
+
+export const responses = sqliteTable(
+  'responses',
+  {
+    id: text('id').primaryKey(),
+    sessionId: text('session_id')
+      .notNull()
+      .references(() => sessions.id, { onDelete: 'cascade' }),
+    /** A slide id of the session's snapshot; the slide itself may be gone, so no foreign key. */
+    slideId: text('slide_id').notNull(),
+    participantId: text('participant_id')
+      .notNull()
+      .references(() => participants.id, { onDelete: 'cascade' }),
+    payload: text('payload', { mode: 'json' }).notNull(),
+    score: integer('score'),
+    submittedAt: timestamp('submitted_at').notNull(),
+    updatedAt: timestamp('updated_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('responses_participant_slide_unique').on(table.participantId, table.slideId),
+    index('responses_session_slide_idx').on(table.sessionId, table.slideId),
+  ],
+);
+
+/** The images a session's snapshot shows; a row keeps its image out of the cleanup. */
+export const sessionImages = sqliteTable(
+  'session_images',
+  {
+    sessionId: text('session_id')
+      .notNull()
+      .references(() => sessions.id, { onDelete: 'cascade' }),
+    imageId: text('image_id')
+      .notNull()
+      .references(() => images.id, { onDelete: 'cascade' }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.sessionId, table.imageId] }),
+    index('session_images_image_id_idx').on(table.imageId),
   ],
 );

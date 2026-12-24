@@ -2,6 +2,12 @@ export { ApiError, ApiErrorCode, ApiErrorDetail } from './api-error.js';
 export * from './auth/index.js';
 export { HealthResponse } from './health.js';
 export * from './limits.js';
+export * from './live/index.js';
+export type {
+  ResolvedSlideLiveDefinition,
+  SlideAggregator,
+  SlideLiveDefinition,
+} from './slides/live.js';
 export * from './presentations/index.js';
 export * from './workspaces/index.js';
 export { cleanText, cleanedTextSchema, codePointLength } from './text.js';

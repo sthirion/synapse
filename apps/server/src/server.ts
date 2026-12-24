@@ -14,6 +14,7 @@ import { ImageReferenceRegistry } from './images/image-references.js';
 import { createImageRepository } from './images/image-repository.js';
 import { createImageStore } from './images/image-store.js';
 import { ImageUploadLimiter } from './images/image-upload-limiter.js';
+import { createSessionImageReferenceProvider } from './live/image-references.js';
 import { PresentationCopyLimiter } from './presentations/presentation-copy-limiter.js';
 import { createLogger } from './logger.js';
 import { createDatabase } from './db/database.js';
@@ -73,6 +74,9 @@ export function startServer({
     // One registry for the process: the app and the cleanup job share it, and features register
     // their image reference providers on it.
     const imageReferences = new ImageReferenceRegistry();
+    imageReferences.registerImageReferenceProvider(
+      createSessionImageReferenceProvider(createDatabase(database)),
+    );
     const cleanupJob = createImageCleanupJob({
       repository: createImageRepository(createDatabase(database)),
       store: imageStore,

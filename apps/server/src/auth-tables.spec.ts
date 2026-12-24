@@ -143,7 +143,7 @@ function tableNames(db: Database.Database): string[] {
         .all() as { name: string }[]
     )
       .map((row) => row.name)
-      // Later migrations own the workspace and presentation tables, not the auth baseline.
+      // Later migrations own the workspace, presentation and session tables, not the auth baseline.
       .filter(
         (name) =>
           ![
@@ -153,6 +153,10 @@ function tableNames(db: Database.Database): string[] {
             'presentations',
             'slides',
             'images',
+            'sessions',
+            'participants',
+            'responses',
+            'session_images',
           ].includes(name),
       )
   );
@@ -326,7 +330,7 @@ describe('auth migration on a baseline database (AC-007)', () => {
     // Then
     const after = appliedMigrations(db);
     expect(before).toHaveLength(1);
-    expect(after).toHaveLength(4);
+    expect(after).toHaveLength(5);
     expect(after[0]).toEqual(before[0]);
     expect(tableNames(db).sort()).toEqual([...Object.keys(COLUMNS)].sort());
   });

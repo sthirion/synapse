@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ApiError, ApiErrorCode, ApiErrorDetail } from './api-error.js';
 
 describe('ApiErrorCode', () => {
-  it('lists the thirteen earlier codes unchanged, then the eleven workspace codes', () => {
+  it('lists the earlier codes unchanged, then the nine live session codes', () => {
     expect(ApiErrorCode.options).toEqual([
       'validation_failed',
       'unauthenticated',
@@ -39,6 +39,15 @@ describe('ApiErrorCode', () => {
       'not_archived',
       'unsupported_image',
       'storage_quota_exceeded',
+      'session_not_found',
+      'session_ended',
+      'session_full',
+      'joining_locked',
+      'nickname_taken',
+      'participant_removed',
+      'presentation_not_ready',
+      'presentation_empty',
+      'session_already_active',
     ]);
   });
 
