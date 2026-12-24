@@ -34,6 +34,15 @@ import {
   UnauthenticatedError,
   UnsupportedImageError,
   ValidationError,
+  JoiningLockedError,
+  NicknameTakenError,
+  ParticipantRemovedError,
+  PresentationEmptyError,
+  PresentationNotReadyError,
+  SessionAlreadyActiveError,
+  SessionEndedError,
+  SessionFullError,
+  SessionNotFoundError,
   describeUnexpected,
   mapError,
 } from './errors.js';
@@ -157,6 +166,39 @@ describe('mapError', () => {
       message: 'The presentation was changed by someone else.',
       details: [{ path: 'version', message: 'conflict', meta }],
     });
+  });
+
+  it.each([
+    [new SessionNotFoundError(), 404, 'session_not_found'],
+    [new SessionEndedError(), 409, 'session_ended'],
+    [new PresentationEmptyError(), 409, 'presentation_empty'],
+    [new SessionFullError(), 409, 'session_full'],
+    [new JoiningLockedError(), 409, 'joining_locked'],
+    [new NicknameTakenError(), 409, 'nickname_taken'],
+    [new ParticipantRemovedError(), 403, 'participant_removed'],
+  ])('maps %s to its status and code, without details', (error, status, code) => {
+    const mapped = mapError(error);
+
+    expect(mapped.status).toBe(status);
+    expect(mapped.body.error).toEqual({ code, message: error.message });
+    expect(ApiError.safeParse(mapped.body).success).toBe(true);
+  });
+
+  it('keeps the session id detail of an already active session', () => {
+    const mapped = mapError(new SessionAlreadyActiveError('s1'));
+
+    expect(mapped.status).toBe(409);
+    expect(mapped.body.error.details).toEqual([
+      { path: 'session', message: 'already_active', meta: { sessionId: 's1' } },
+    ]);
+  });
+
+  it('keeps one detail per slide that is not ready', () => {
+    const mapped = mapError(new PresentationNotReadyError([{ slideId: 'a', position: 2 }]));
+
+    expect(mapped.body.error.details).toEqual([
+      { path: 'slides', message: 'not_ready', meta: { slideId: 'a', position: 2 } },
+    ]);
   });
 
   it('maps a rate limit to 429 rate_limited and carries its Retry-After seconds', () => {

@@ -28,6 +28,14 @@ import { createImageRepository } from './images/image-repository.js';
 import { ImageService } from './images/image-service.js';
 import { createImageStore, type ImageStore } from './images/image-store.js';
 import { ImageUploadLimiter } from './images/image-upload-limiter.js';
+import type { JoinCodePicker } from './live/join-code.js';
+import { JoinService } from './live/join-service.js';
+import { FailedTryLimiter } from './live/limits.js';
+import { registerLiveRoutes } from './live/live-routes.js';
+import { SessionManager } from './live/session-manager.js';
+import { createSessionRepository } from './live/session-repository.js';
+import { registerSessionRoutes } from './live/session-routes.js';
+import { SessionService } from './live/session-service.js';
 import { PresentationCopyLimiter } from './presentations/presentation-copy-limiter.js';
 import { PresentationCopyService } from './presentations/presentation-copy-service.js';
 import { registerPresentationRoutes } from './presentations/presentation-routes.js';
@@ -127,6 +135,16 @@ export interface CreateAppOptions {
   imagePipeline?: ImagePipeline;
   /** Replaces the file store (test seam); default the store under `config.dataDir`. */
   imageStore?: ImageStore;
+  /** The active sessions of the process; default a new instance. */
+  sessionManager?: SessionManager;
+  /** Replaces the random join code (test seam). */
+  pickJoinCode?: JoinCodePicker;
+  /**
+   * The failed-try limits per IP, of lookups and joins together and of display exchanges; default a
+   * new instance each, `false` turns one off (tests).
+   */
+  joinFailureLimiter?: FailedTryLimiter | false;
+  displayFailureLimiter?: FailedTryLimiter | false;
 }
 
 export function createApp({
@@ -153,6 +171,10 @@ export function createApp({
   imageReferences = new ImageReferenceRegistry(),
   imagePipeline = createSharpPipeline(),
   imageStore = createImageStore(config.dataDir),
+  sessionManager = new SessionManager(),
+  pickJoinCode,
+  joinFailureLimiter = new FailedTryLimiter(),
+  displayFailureLimiter = new FailedTryLimiter(),
 }: CreateAppOptions): App {
   const usesOutbox = config.mail.transport === 'outbox' && config.nodeEnv !== 'production';
   if (usesOutbox && !outbox) {
@@ -251,8 +273,9 @@ export function createApp({
     now ? { now } : {},
   );
   const presentationRepository = createPresentationRepository(db);
+  const presentationService = new PresentationService(presentationRepository, now ? { now } : {});
   registerPresentationRoutes(workspaceRouter, {
-    service: new PresentationService(presentationRepository, now ? { now } : {}),
+    service: presentationService,
     copyService: new PresentationCopyService({
       repository: presentationRepository,
       workspaces: workspaceRepository,
@@ -268,6 +291,17 @@ export function createApp({
     logger,
     limiter: imageUploadLimiter === false ? undefined : imageUploadLimiter,
   });
+  const sessionRepository = createSessionRepository(db);
+  registerSessionRoutes(workspaceRouter, {
+    service: new SessionService({
+      repository: sessionRepository,
+      presentations: presentationService,
+      manager: sessionManager,
+      pickCode: pickJoinCode,
+      now,
+    }),
+    logger,
+  });
   registerWorkspaceRouterRoutes?.(workspaceRouter, imageReferences);
   app.route(WORKSPACE_PATH, workspaceRouter);
   registerPublicInvitationRoutes(app, {
@@ -275,6 +309,17 @@ export function createApp({
     service: invitationService,
     logger,
     ipLimiter: invitationIpLimiter === false ? undefined : invitationIpLimiter,
+  });
+  registerLiveRoutes(app, {
+    service: new JoinService({
+      repository: sessionRepository,
+      maxParticipants: config.maxParticipantsPerSession,
+      now,
+    }),
+    logger,
+    secureCookies: config.nodeEnv === 'production',
+    joinLimiter: joinFailureLimiter === false ? undefined : joinFailureLimiter,
+    displayLimiter: displayFailureLimiter === false ? undefined : displayFailureLimiter,
   });
 
   registerRoutes?.(app);

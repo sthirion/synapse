@@ -35,7 +35,7 @@ interface WindowEntry {
 }
 
 /** Rolling-window counts per key, with a check that records nothing and a separate record. */
-class SlidingWindows {
+export class SlidingWindows {
   private readonly entries = new Map<string, WindowEntry>();
 
   constructor(
@@ -77,7 +77,7 @@ class SlidingWindows {
   }
 }
 
-function toCheck(waitMs: number): LimitCheck {
+export function toCheck(waitMs: number): LimitCheck {
   return waitMs > 0
     ? { allowed: false, retryAfterSeconds: Math.max(1, Math.ceil(waitMs / 1000)) }
     : { allowed: true };

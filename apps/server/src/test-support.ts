@@ -14,6 +14,9 @@ import type { ImagePipeline } from './images/image-pipeline.js';
 import type { ImageReferenceRegistry } from './images/image-references.js';
 import type { ImageStore } from './images/image-store.js';
 import { ImageUploadLimiter } from './images/image-upload-limiter.js';
+import type { JoinCodePicker } from './live/join-code.js';
+import { FailedTryLimiter } from './live/limits.js';
+import { SessionManager } from './live/session-manager.js';
 import { PresentationCopyLimiter } from './presentations/presentation-copy-limiter.js';
 import { CreateWorkspaceLimiter } from './workspaces/limits.js';
 import { InvitationIpLimiter, InvitationLimiter } from './workspaces/invitation-limits.js';
@@ -287,6 +290,12 @@ export interface AuthHarnessOptions {
   imagePipeline?: ImagePipeline;
   imageStore?: ImageStore;
   imageReferences?: ImageReferenceRegistry;
+  /** `SESSION_MAX_PARTICIPANTS` of the config; default unset (500). */
+  maxParticipants?: number;
+  /** The active sessions, so a test can ask what it holds. */
+  sessionManager?: SessionManager;
+  /** Replaces the random join code. */
+  pickJoinCode?: JoinCodePicker;
   /** HIBP settings; the harness never reaches the network: its default fetch answers a miss. */
   hibp?: {
     /** Defaults to the config default (off when `NODE_ENV=test`). */
@@ -400,6 +409,9 @@ export function createAuthHarness(options: AuthHarnessOptions = {}) {
       ? {}
       : { DATA_DIR: options.dataDir ?? path.join(tmpdir(), 'synapse-unused-data') }),
     ...(options.hibp?.enabled === undefined ? {} : { HIBP_ENABLED: String(options.hibp.enabled) }),
+    ...(options.maxParticipants === undefined
+      ? {}
+      : { SESSION_MAX_PARTICIPANTS: String(options.maxParticipants) }),
     ...(nodeEnv === 'production' ? PRODUCTION_SMTP_ENV : {}),
   });
   const hibpCalls: HibpCall[] = [];
@@ -446,6 +458,9 @@ export function createAuthHarness(options: AuthHarnessOptions = {}) {
   const invitationLimiter = new InvitationLimiter(options.now ? { now: options.now } : {});
   const invitationIpLimiter = new InvitationIpLimiter(options.now ? { now: options.now } : {});
   const clock = options.now;
+  const joinFailureLimiter = new FailedTryLimiter(options.now ? { now: options.now } : {});
+  const displayFailureLimiter = new FailedTryLimiter(options.now ? { now: options.now } : {});
+  const sessionManager = options.sessionManager ?? new SessionManager();
   const realInvitationRepository = createInvitationRepository(db);
   const workspaceService = new WorkspaceService(createWorkspaceRepository(db));
   const realGateway = createAuthGateway(
@@ -474,6 +489,10 @@ export function createAuthHarness(options: AuthHarnessOptions = {}) {
     createWorkspaceLimiter: limitsOn ? createWorkspaceLimiter : false,
     invitationLimiter: limitsOn ? invitationLimiter : false,
     invitationIpLimiter: limitsOn ? invitationIpLimiter : false,
+    joinFailureLimiter: limitsOn ? joinFailureLimiter : false,
+    displayFailureLimiter: limitsOn ? displayFailureLimiter : false,
+    sessionManager,
+    ...(options.pickJoinCode ? { pickJoinCode: options.pickJoinCode } : {}),
     // 'app-default' leaves the option out, so `createApp` builds its own default limiter.
     ...(options.imageUploadLimiter === 'app-default'
       ? {}
@@ -596,6 +615,7 @@ export function createAuthHarness(options: AuthHarnessOptions = {}) {
     createWorkspaceLimiter,
     invitationLimiter,
     invitationIpLimiter,
+    sessionManager,
     workspaceService,
     /** The number of calls that reached `AuthGateway.handler`. */
     get libraryCalls(): number {

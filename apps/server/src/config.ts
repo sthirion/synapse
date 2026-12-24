@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { emailSchema } from '@synapse/shared';
+import { MAX_PARTICIPANTS_PER_SESSION, emailSchema } from '@synapse/shared';
 
 export const NODE_ENVS = ['development', 'test', 'production'] as const;
 export const LOG_LEVELS = ['debug', 'info', 'warn', 'error'] as const;
@@ -39,6 +39,8 @@ export interface Config {
   authSecret: string;
   /** Whether new passwords are checked against the HIBP range API. Off by default in tests. */
   hibpEnabled: boolean;
+  /** The cap on active participants of one session (`SESSION_MAX_PARTICIPANTS`). */
+  maxParticipantsPerSession: number;
 }
 
 /** Public on purpose: used outside production only, and refused in production. */
@@ -59,7 +61,7 @@ const MIN_PORT = 1;
 const MAX_PORT = 65535;
 const MAX_HOST_LENGTH = 253;
 const HOST_PATTERN = /^[A-Za-z0-9.:-]+$/;
-const PORT_PATTERN = /^[0-9]+$/;
+const DIGITS_PATTERN = /^[0-9]+$/;
 
 const SERVER_ROOT = fileURLToPath(new URL('..', import.meta.url));
 const REPO_ROOT = path.resolve(SERVER_ROOT, '..', '..');
@@ -91,10 +93,15 @@ function parseOneOf<T extends string>(value: string, allowed: readonly T[]): T |
   return allowed.find((candidate) => candidate === value);
 }
 
+/** Plain digits only, within the bounds. */
+function parseInteger(value: string, min: number, max: number): number | undefined {
+  if (!DIGITS_PATTERN.test(value)) return undefined;
+  const parsed = Number(value);
+  return parsed >= min && parsed <= max ? parsed : undefined;
+}
+
 function parsePort(value: string): number | undefined {
-  if (!PORT_PATTERN.test(value)) return undefined;
-  const port = Number(value);
-  return port >= MIN_PORT && port <= MAX_PORT ? port : undefined;
+  return parseInteger(value, MIN_PORT, MAX_PORT);
 }
 
 function parseHost(value: string): string | undefined {
@@ -316,6 +323,19 @@ export function loadConfig(env: Env = process.env): Config {
     else fail('HIBP_ENABLED', 'must be true or false');
   }
 
+  const rawMaxParticipants = readVariable(env, 'SESSION_MAX_PARTICIPANTS');
+  let maxParticipantsPerSession: number = MAX_PARTICIPANTS_PER_SESSION;
+  if (rawMaxParticipants !== undefined) {
+    const parsed = parseInteger(rawMaxParticipants, 1, MAX_PARTICIPANTS_PER_SESSION);
+    if (parsed !== undefined) maxParticipantsPerSession = parsed;
+    else {
+      fail(
+        'SESSION_MAX_PARTICIPANTS',
+        `must be an integer from 1 to ${MAX_PARTICIPANTS_PER_SESSION}`,
+      );
+    }
+  }
+
   if (variables.length > 0) throw new ConfigError(variables, problems);
 
   return {
@@ -330,5 +350,6 @@ export function loadConfig(env: Env = process.env): Config {
     mail,
     authSecret,
     hibpEnabled,
+    maxParticipantsPerSession,
   };
 }
