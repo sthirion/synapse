@@ -11,6 +11,11 @@ export const WORKSPACE_IMAGE_QUOTA_BYTES = 209_715_200;
 export const IMAGE_MAX_DIMENSION = 1920;
 export const ACCEPTED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
 
+export const JOIN_CODE_LENGTH = 6;
+/** In code points, after trimming. */
+export const NICKNAME_MAX_LENGTH = 24;
+export const MAX_PARTICIPANTS_PER_SESSION = 500;
+
 /** Maximum length of a slide type name in a request. */
 export const SLIDE_TYPE_MAX_LENGTH = 50;
 /** Maximum length of the opaque list cursor. */

@@ -23,4 +23,11 @@ export const content = defineSlideType({
   config,
   defaultConfig: () => ({ title: '', body: '' }),
   response: null,
+  live: {
+    acceptsResponses: false,
+    allowAnswerChange: false,
+    // The body is for the big screen only; phones get the title.
+    audienceConfig: ({ title }) => ({ title: title.trim() }),
+    displayConfig: ({ title, body }) => ({ title: title.trim(), body: body.trim() }),
+  },
 });

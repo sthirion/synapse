@@ -1,5 +1,10 @@
 import type { z } from 'zod';
 import type { ConfigIssue } from './config-issue.js';
+import {
+  resolveSlideLive,
+  type ResolvedSlideLiveDefinition,
+  type SlideLiveDefinition,
+} from './live.js';
 
 export interface SlideTypeDefinition<
   TType extends string,
@@ -23,6 +28,13 @@ export interface SlideTypeDefinition<
   migrateConfig?: (fromVersion: number, config: unknown) => unknown;
   /** Schema for responses.payload, or null for types without audience answers. */
   response: TResponse;
+  /** Behaviour in a live session; without it the slide takes no answers and shows phones nothing. */
+  live?: SlideLiveDefinition<
+    z.output<TConfig>,
+    TResponse extends z.ZodTypeAny ? z.output<TResponse> : never,
+    unknown,
+    unknown
+  >;
 }
 
 export type AnySlideTypeDefinition = SlideTypeDefinition<
@@ -68,6 +80,8 @@ export interface SlideRegistry {
   parseDraft(type: string, version: number, config: unknown): ParsedDraft;
   /** Throws on an unknown type, a type without responses or an invalid payload. */
   parseResponse(type: string, payload: unknown): unknown;
+  /** The live definition of a type, or the safe default; throws `UnknownSlideTypeError`. */
+  live(type: string): ResolvedSlideLiveDefinition;
 }
 
 function toIssue(issue: z.core.$ZodIssue): ConfigIssue {
@@ -89,6 +103,14 @@ export function createSlideRegistry(definitions: readonly AnySlideTypeDefinition
     }
     if (!definition.draftConfig.safeParse(definition.defaultConfig()).success) {
       throw new Error(`Slide type ${type} has a defaultConfig that fails its draftConfig.`);
+    }
+    if (
+      definition.live?.acceptsResponses &&
+      (definition.response === null || !definition.live.createAggregator)
+    ) {
+      throw new Error(
+        `Slide type ${type} accepts responses, so it needs a response schema and createAggregator.`,
+      );
     }
     byType.set(type, definition);
   }
@@ -137,5 +159,6 @@ export function createSlideRegistry(definitions: readonly AnySlideTypeDefinition
       }
       return response.parse(payload);
     },
+    live: (type) => resolveSlideLive(requireDefinition(type).live),
   };
 }

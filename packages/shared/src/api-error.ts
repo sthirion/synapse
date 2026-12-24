@@ -36,6 +36,15 @@ export const ApiErrorCode = z.enum([
   'not_archived',
   'unsupported_image',
   'storage_quota_exceeded',
+  'session_not_found',
+  'session_ended',
+  'session_full',
+  'joining_locked',
+  'nickname_taken',
+  'participant_removed',
+  'presentation_not_ready',
+  'presentation_empty',
+  'session_already_active',
 ]);
 export type ApiErrorCode = z.infer<typeof ApiErrorCode>;
 
