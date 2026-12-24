@@ -80,12 +80,21 @@ const INVITATION_BODY_PATHS: ReadonlySet<string> = new Set([
   '/api/invitations/decline',
 ]);
 
+/** Join codes and display tokens: everything below the prefix is secret, a raw `/` included. */
+const LIVE_SECRET_PATHS = [
+  ['/api/live/codes/', '/api/live/codes/:code'],
+  ['/j/', '/j/:code'],
+  ['/display/', '/display/:token'],
+] as const;
+
 /**
- * The reset link and the invitation links carry a secret token in their path, so they are logged
- * as their route patterns.
+ * The reset link, the invitation links, join codes and display links carry a secret in their path,
+ * so they are logged as their route patterns.
  */
 export function loggablePath(path: string): string {
   if (resetLinkToken(path) !== undefined) return RESET_LINK_ROUTE_PATH;
+  const live = LIVE_SECRET_PATHS.find(([prefix]) => path.startsWith(prefix));
+  if (live) return live[1];
   if (path.startsWith(INVITE_PAGE_PREFIX)) return INVITE_PAGE_LOGGED;
   if (path.startsWith(INVITATION_API_PREFIX) && !INVITATION_BODY_PATHS.has(path)) {
     return INVITATION_API_LOGGED;

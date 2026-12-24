@@ -87,6 +87,7 @@ describe('loadConfig valid values', () => {
       logLevel: 'debug',
       authSecret: AUTH_SECRET,
       hibpEnabled: true,
+      maxParticipantsPerSession: 500,
       mail: {
         transport: 'smtp',
         from: 'no-reply@example.com',
@@ -378,6 +379,25 @@ const smtpOnly = {
 /** Everything production requires except DATA_DIR. */
 const PRODUCTION_ENV = { AUTH_SECRET, ...smtpOnly };
 const DATA_DIR = '/srv/data';
+
+describe('SESSION_MAX_PARTICIPANTS', () => {
+  it.each([undefined, ''])('gives 500 when it is %j', (value) => {
+    expect(loadConfig({ SESSION_MAX_PARTICIPANTS: value }).maxParticipantsPerSession).toBe(500);
+  });
+
+  it.each(['1', '500'])('accepts the boundary %s', (value) => {
+    expect(loadConfig({ SESSION_MAX_PARTICIPANTS: value }).maxParticipantsPerSession).toBe(
+      Number(value),
+    );
+  });
+
+  it.each(['0', '501', '1.5', 'many', '-1', ' 5'])('refuses %j and names the variable', (value) => {
+    const error = catchConfigError({ SESSION_MAX_PARTICIPANTS: value });
+
+    expect(error.variables).toEqual(['SESSION_MAX_PARTICIPANTS']);
+    expect(error.message).toContain('SESSION_MAX_PARTICIPANTS must be an integer from 1 to 500');
+  });
+});
 
 describe('HIBP_ENABLED', () => {
   const productionEnv = { NODE_ENV: 'production', AUTH_SECRET, DATA_DIR, ...smtpOnly };

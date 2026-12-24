@@ -139,6 +139,12 @@ describe('loggablePath', () => {
     [`/api/invitations/${token}/x`, '/api/invitations/:token'],
     ['/api/invitations/accept/x', '/api/invitations/:token'],
     ['/api/auth/reset-password/tok3n', '/api/auth/reset-password/:token'],
+    ['/api/live/codes/048291', '/api/live/codes/:code'],
+    ['/api/live/codes/048/291', '/api/live/codes/:code'],
+    ['/j/048291', '/j/:code'],
+    ['/j/048/291', '/j/:code'],
+    [`/display/${token}`, '/display/:token'],
+    [`/display/${token}/x`, '/display/:token'],
   ])('logs %s as %s', (path, logged) => {
     expect(loggablePath(path)).toBe(logged);
   });
@@ -153,6 +159,9 @@ describe('loggablePath', () => {
     '/api/workspaces/6f1c2a7e-3b4d-4e5f-8a9b-0c1d2e3f4a5b/invitations/abc/resend',
     '/api/health',
     '/api/auth/reset-password',
+    '/api/live/join',
+    '/api/live/display',
+    '/join',
   ])('leaves %s as it is', (path) => {
     expect(loggablePath(path)).toBe(path);
   });

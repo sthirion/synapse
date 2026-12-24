@@ -15,6 +15,8 @@ import { createImageRepository } from './images/image-repository.js';
 import { createImageStore } from './images/image-store.js';
 import { ImageUploadLimiter } from './images/image-upload-limiter.js';
 import { createSessionImageReferenceProvider } from './live/image-references.js';
+import { FailedTryLimiter } from './live/limits.js';
+import { SessionManager } from './live/session-manager.js';
 import { PresentationCopyLimiter } from './presentations/presentation-copy-limiter.js';
 import { createLogger } from './logger.js';
 import { createDatabase } from './db/database.js';
@@ -106,6 +108,9 @@ export function startServer({
         presentationCopyLimiter: new PresentationCopyLimiter(),
         imageReferences,
         imageStore,
+        sessionManager: new SessionManager(),
+        joinFailureLimiter: new FailedTryLimiter(),
+        displayFailureLimiter: new FailedTryLimiter(),
       });
       server = serve({ fetch: app.fetch, hostname: config.host, port: config.port }, () => {
         server.off('error', onListenError);

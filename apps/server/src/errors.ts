@@ -4,6 +4,7 @@ import {
   type ApiErrorCode,
   type ApiErrorDetail,
   type PasswordRejectionReason,
+  type PresentationNotReadyMeta,
 } from '@synapse/shared';
 import { HTTPException } from 'hono/http-exception';
 import type { z } from 'zod';
@@ -329,6 +330,99 @@ export class PayloadTooLargeError extends AppError {
   }
 }
 
+/**
+ * No such session here, or no usable code or display token: one answer, so none can be probed.
+ */
+export class SessionNotFoundError extends AppError {
+  readonly status = 404;
+  readonly code = 'session_not_found';
+
+  constructor() {
+    super('Session not found.');
+  }
+}
+
+export class SessionEndedError extends AppError {
+  readonly status = 409;
+  readonly code = 'session_ended';
+
+  constructor() {
+    super('The session has ended.');
+  }
+}
+
+export class SessionAlreadyActiveError extends AppError {
+  readonly status = 409;
+  readonly code = 'session_already_active';
+  override readonly details: ApiErrorDetail[];
+
+  constructor(sessionId: string) {
+    super('The presentation already has an active session.');
+    this.details = [{ path: 'session', message: 'already_active', meta: { sessionId } }];
+  }
+}
+
+export class PresentationEmptyError extends AppError {
+  readonly status = 409;
+  readonly code = 'presentation_empty';
+
+  constructor() {
+    super('The presentation has no slides.');
+  }
+}
+
+/** One detail per slide that is not ready, in slide order. */
+export class PresentationNotReadyError extends AppError {
+  readonly status = 409;
+  readonly code = 'presentation_not_ready';
+  override readonly details: ApiErrorDetail[];
+
+  constructor(slides: PresentationNotReadyMeta[]) {
+    super('The presentation has slides that are not ready.');
+    this.details = slides.map(({ slideId, position }) => ({
+      path: 'slides',
+      message: 'not_ready',
+      meta: { slideId, position },
+    }));
+  }
+}
+
+export class SessionFullError extends AppError {
+  readonly status = 409;
+  readonly code = 'session_full';
+
+  constructor() {
+    super('The session is full.');
+  }
+}
+
+export class JoiningLockedError extends AppError {
+  readonly status = 409;
+  readonly code = 'joining_locked';
+
+  constructor() {
+    super('Joining is locked.');
+  }
+}
+
+export class NicknameTakenError extends AppError {
+  readonly status = 409;
+  readonly code = 'nickname_taken';
+
+  constructor() {
+    super('This nickname is already taken.');
+  }
+}
+
+export class ParticipantRemovedError extends AppError {
+  readonly status = 403;
+  readonly code = 'participant_removed';
+
+  constructor() {
+    super('You were removed from this session.');
+  }
+}
+
 /** A limit was reached; `retryAfterSeconds` goes into the `Retry-After` header. */
 export class RateLimitedError extends AppError {
   readonly status = 429;
@@ -357,7 +451,9 @@ function bodyFor(error: AppError): ApiError {
   if (
     error instanceof ValidationError ||
     error instanceof PasswordRejectedError ||
-    error instanceof VersionConflictError
+    error instanceof VersionConflictError ||
+    error instanceof SessionAlreadyActiveError ||
+    error instanceof PresentationNotReadyError
   ) {
     body.error.details = error.details;
   }
