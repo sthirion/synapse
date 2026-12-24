@@ -1,0 +1,381 @@
+/* The editor is wider than the other pages. */
+.content:has(.editor) {
+  max-width: 75rem;
+}
+
+/* A focused control is never scrolled under the sticky bar. */
+html:has(.editor) {
+  scroll-padding-top: 10rem;
+}
+
+.editor__bar {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  padding: var(--space-1) 0;
+  background: var(--color-background);
+  border-bottom: 1px solid var(--color-border);
+  margin-bottom: var(--space-2);
+}
+
+.editor__back {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap-target);
+  color: var(--color-primary);
+}
+
+.editor__heading {
+  flex: 1 1 12rem;
+  margin: 0;
+}
+
+.editor__title {
+  display: flex;
+  flex: 1 1 14rem;
+  flex-direction: column;
+}
+
+.editor__status {
+  margin: 0;
+}
+
+.editor label {
+  font-weight: 600;
+}
+
+.editor input[type='text'],
+.editor textarea,
+.confirm-dialog textarea {
+  width: 100%;
+  min-height: var(--tap-target);
+  padding: var(--space-1);
+  font: inherit;
+  color: var(--color-text);
+  background: var(--color-background);
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.editor [aria-invalid='true'] {
+  border-color: var(--color-error);
+}
+
+.editor input[type='file'] {
+  max-width: 100%;
+  min-height: var(--tap-target);
+}
+
+.editor__columns {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.editor__main,
+.slide-editor,
+.editor-field,
+.editor__alert,
+.unsaved {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.editor-field p,
+.editor__alert p {
+  margin: 0;
+}
+
+.editor-field__count,
+.editor-field__hint {
+  font-size: 0.875rem;
+}
+
+.editor-field__issue {
+  color: var(--color-error);
+}
+
+.editor__notes p {
+  white-space: pre-wrap;
+}
+
+.slide-list,
+.slide-add__types {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0 0 var(--space-1);
+  padding: 0;
+  list-style: none;
+}
+
+.slide-entry {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  background: var(--color-background);
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.slide-entry__select {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--tap-target);
+  padding: 0 var(--space-1);
+  font: inherit;
+  text-align: left;
+  color: var(--color-text);
+  background: transparent;
+  border: 2px solid transparent;
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.slide-entry__select[aria-current='true'] {
+  font-weight: 700;
+  border-color: var(--color-primary);
+}
+
+.slide-entry__label {
+  flex: 1;
+  min-width: 0;
+}
+
+.slide-entry__not-ready {
+  display: inline-flex;
+  color: var(--color-error);
+}
+
+.slide-entry__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.icon {
+  width: 1.25rem;
+  height: 1.25rem;
+  fill: currentcolor;
+}
+
+.icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--tap-target);
+  min-height: var(--tap-target);
+  color: var(--color-text);
+  background: var(--color-background);
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.icon-button:disabled,
+.editor .button:disabled,
+.editor [aria-disabled='true'] {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.slide-entry__handle {
+  touch-action: none;
+  cursor: grab;
+}
+
+.slide-entry__action {
+  padding: 0 var(--space-2);
+}
+
+.editor-image {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-1);
+  border: 2px dashed var(--color-border);
+  border-radius: var(--radius);
+}
+
+.editor-image .editor-field {
+  align-self: stretch;
+}
+
+.editor-image__thumbnail {
+  max-width: 10rem;
+  max-height: 10rem;
+}
+
+.editor-image__decorative {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--tap-target);
+}
+
+.editor-image__decorative input {
+  width: 1.5rem;
+  height: 1.5rem;
+}
+
+.slide-preview__tabs {
+  display: flex;
+  gap: var(--space-1);
+  margin-bottom: var(--space-1);
+}
+
+.slide-preview__tabs [aria-selected='true'] {
+  color: var(--color-primary-text);
+  background: var(--color-primary);
+}
+
+.preview-frame {
+  display: flex;
+  gap: var(--space-1);
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  padding: var(--space-2);
+  overflow: auto;
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.preview-frame--screen {
+  aspect-ratio: 16 / 9;
+}
+
+.preview-frame--phone {
+  flex-direction: column;
+  max-width: 18rem;
+  margin: 0 auto;
+  aspect-ratio: 9 / 16;
+}
+
+.preview-frame__text {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 100%;
+  max-height: 100%;
+}
+
+.preview-frame__title {
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.preview-frame__title,
+.preview-frame__body {
+  white-space: pre-wrap;
+}
+
+.preview-frame__image {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+/*
+ * The drag rules dnd-kit would inject as a `<style>` element, which the Content Security Policy
+ * refuses (see `components/editor/dndStyles.ts`).
+ */
+[data-dnd-dragging] {
+  position: fixed !important;
+  pointer-events: none !important;
+  touch-action: none;
+  z-index: 2147483647;
+  will-change: translate;
+  top: var(--dnd-top, 0) !important;
+  left: var(--dnd-left, 0) !important;
+  right: unset !important;
+  bottom: unset !important;
+  margin: 0 !important;
+  width: var(--dnd-width, auto);
+  max-width: var(--dnd-width, auto);
+  height: var(--dnd-height, auto);
+  max-height: var(--dnd-height, auto);
+  transform: var(--dnd-transform, none) !important;
+  transition: var(--dnd-transition) !important;
+}
+
+[data-dnd-dragging]:not([data-dnd-dropping]) {
+  translate: var(--dnd-translate) !important;
+}
+
+[data-dnd-dragging] * {
+  pointer-events: none !important;
+}
+
+html:has([data-dnd-dragging]),
+html:has([data-dnd-dragging]) * {
+  cursor: grabbing !important;
+  user-select: none !important;
+}
+
+[data-dnd-placeholder] {
+  transition: none;
+}
+
+[data-dnd-placeholder='hidden'] {
+  visibility: hidden;
+}
+
+[data-dnd-dragging][popover] {
+  overflow: visible;
+  color: inherit;
+}
+
+[data-dnd-dragging]::backdrop {
+  display: none;
+}
+
+@media (min-width: 768px) {
+  .editor__columns {
+    display: grid;
+    grid-template-columns: minmax(14rem, 1fr) minmax(0, 1.5fr);
+    align-items: start;
+  }
+
+  .editor__columns > .slide-preview {
+    grid-column: 2;
+  }
+
+  .editor__columns > .editor__list {
+    grid-row: span 2;
+  }
+}
+
+@media (min-width: 1100px) {
+  .editor__columns {
+    grid-template-columns: minmax(14rem, 1fr) minmax(0, 1.4fr) minmax(0, 1.4fr);
+  }
+
+  .editor__columns > .slide-preview {
+    grid-column: auto;
+  }
+
+  .editor__columns > .editor__list {
+    grid-row: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-dnd-dragging],
+  .slide-entry {
+    transition: none !important;
+    animation: none !important;
+  }
+}

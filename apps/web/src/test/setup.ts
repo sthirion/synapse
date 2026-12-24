@@ -16,6 +16,17 @@ if (typeof HTMLDialogElement.prototype.showModal !== 'function') {
   };
 }
 
+// jsdom has no `matchMedia`: a wide screen without a reduced-motion wish, which tests may override.
+if (typeof window.matchMedia !== 'function') {
+  window.matchMedia = (query: string) =>
+    ({
+      media: query,
+      matches: query === '(min-width: 768px)',
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }) as unknown as MediaQueryList;
+}
+
 beforeEach(() => {
   // The header asks `/api/me` on every page; by default nobody is signed in. Tests override it.
   installFetch({ 'GET /api/me': signedOut });

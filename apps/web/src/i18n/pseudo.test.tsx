@@ -13,7 +13,8 @@ import {
   signedOut,
   type Handler,
 } from '../test/fetchMock';
-import { listPath, pageResponse, summary } from '../test/presentationFixtures';
+import { SLIDE_A, fakeEditorApi, image, presentation, slide } from '../test/editorFixtures';
+import { QUIZ_ID, listPath, pageResponse, summary } from '../test/presentationFixtures';
 import { renderApp } from '../test/renderApp';
 import {
   ACME_ID,
@@ -574,6 +575,70 @@ describe('shell strings come from the English file', () => {
       await user.click(await screen.findByRole('button', { name: wrapped(en.invitation.join) }));
 
       await screen.findByText(wrapped(en.invitation.verifyFirst));
+      expect(unwrappedBesidesUserData()).toEqual([]);
+    });
+  });
+
+  describe('presentation editor', () => {
+    const wrapped = (text: string) => `${OPEN}${text}${CLOSE}`;
+    const EDITOR_PATH = `/w/${ACME_ID}/p/${QUIZ_ID}`;
+    /** Names, the presentation title and slide texts are user data; bare numbers are positions. */
+    const USER_DATA = new Set(['Acme', 'Ada', 'Quiz', 'Slide A', 'Slide B', 'Slide C', 'Draft']);
+    function unwrappedBesidesUserData(): string[] {
+      return unwrappedTexts().filter((entry) => {
+        const text = entry.replace(/^text: /, '');
+        return !USER_DATA.has(text) && !/^\d+$/.test(text);
+      });
+    }
+    const slidesList = () => screen.findByRole('region', { name: wrapped(en.editor.list.label) });
+
+    it('wraps the editor in edit mode, with an image upload error', async () => {
+      const api = fakeEditorApi(presentation([slide(SLIDE_A, { image: image() })]));
+      api.upload(() => apiErrorResponse(500, 'internal_error'));
+      const user = userEvent.setup();
+      renderApp(EDITOR_PATH);
+      await slidesList();
+      expect(unwrappedBesidesUserData()).toEqual([]);
+
+      await user.upload(
+        document.querySelector<HTMLInputElement>('input[type="file"]')!,
+        new File(['x'], 'a.png', { type: 'image/png' }),
+      );
+
+      await screen.findByText(wrapped(en.editor.image.failed));
+      expect(unwrappedBesidesUserData()).toEqual([]);
+    });
+
+    it('wraps the read-only editor', async () => {
+      fakeEditorApi(presentation(), { role: 'viewer' });
+      renderApp(EDITOR_PATH);
+
+      await screen.findByText(wrapped(en.editor.readOnly.viewer));
+
+      expect(unwrappedBesidesUserData()).toEqual([]);
+    });
+
+    it('wraps the conflict dialog', async () => {
+      const api = fakeEditorApi();
+      api.next(() =>
+        apiErrorResponse(409, 'version_conflict', [
+          {
+            path: '',
+            message: 'x',
+            meta: { currentVersion: 50, updatedBy: null, updatedAt: '2030-03-04T12:00:00.000Z' },
+          },
+        ]),
+      );
+      const user = userEvent.setup();
+      renderApp(EDITOR_PATH);
+      await slidesList();
+
+      await user.type(
+        screen.getByRole('textbox', { name: wrapped(en.editor.content.body) }),
+        'Draft',
+      );
+      await screen.findByRole('alertdialog', {}, { timeout: 3000 });
+
       expect(unwrappedBesidesUserData()).toEqual([]);
     });
   });

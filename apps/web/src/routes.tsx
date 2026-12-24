@@ -5,6 +5,7 @@ import { WorkspaceLayout } from './components/WorkspaceLayout';
 import { AccountPage } from './pages/AccountPage';
 import { CheckEmailPage } from './pages/CheckEmailPage';
 import { CreateWorkspacePage } from './pages/CreateWorkspacePage';
+import { EditorPage } from './pages/EditorPage';
 import { ErrorPage } from './pages/ErrorPage';
 import { ForgotPasswordPage } from './pages/ForgotPasswordPage';
 import { JoinPage } from './pages/JoinPage';
@@ -57,6 +58,7 @@ const pageRoutes: RouteObject[] = [
     children: [
       { index: true, element: <LibraryPage /> },
       { path: 'archive', element: <ArchivePage /> },
+      { path: 'p/:presentationId', element: <EditorPage /> },
       { path: 'members', element: <MembersPage /> },
       { path: 'settings', element: <WorkspaceSettingsPage /> },
       { path: '*', element: <NotFoundPage /> },

@@ -14,32 +14,9 @@ import {
   renameByApi,
   restoreByApi,
 } from './support/presentations';
-import {
-  addMember,
-  apiActorOf,
-  createWorkspace,
-  personalWorkspaceId,
-  type ApiActor,
-  type WorkspaceRef,
-} from './support/workspaces';
+import { addMember, ownerWithWorkspace, personalWorkspaceId } from './support/workspaces';
 
 const PAGE_SIZE = 50;
-
-interface Setup {
-  readonly api: ApiActor;
-  readonly workspace: WorkspaceRef;
-}
-
-/** A new host with a new organization workspace. */
-async function ownerWithWorkspace(
-  page: Page,
-  request: Parameters<typeof createSignedInHost>[1],
-  baseURL: string | undefined,
-): Promise<Setup> {
-  await createSignedInHost(page, request);
-  const api = apiActorOf(page, baseURL);
-  return { api, workspace: await createWorkspace(api) };
-}
 
 function workspaceNav(page: Page) {
   return page.getByRole('navigation', { name: 'Workspace' });

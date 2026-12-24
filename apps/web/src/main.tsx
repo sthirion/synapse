@@ -8,6 +8,7 @@ import { App } from './App';
 import { routes } from './routes';
 import './styles/theme.css';
 import './styles/global.css';
+import './styles/editor.css';
 
 const rootElement = document.getElementById('root');
 if (!rootElement) throw new Error('Missing #root element');

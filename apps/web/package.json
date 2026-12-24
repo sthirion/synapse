@@ -10,6 +10,8 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@dnd-kit/dom": "0.5.4",
+    "@dnd-kit/react": "0.5.4",
     "@synapse/shared": "0.1.0",
     "@tanstack/react-query": "^5.108.9",
     "i18next": "^27.2.16",

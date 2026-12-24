@@ -1,7 +1,8 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './helpers/fixtures';
 import { createSignedInHost } from './helpers/host';
-import { blockingAxeRules } from './support/accessibility';
+import { blockingAxeRules, expectNamedAndLargeControls } from './support/accessibility';
+import { expectVisibleFocus, tabTo } from './support/keyboard';
 import { DESKTOP, hasHorizontalOverflow, PHONE } from './support/layout';
 import {
   actionsButton,
@@ -17,50 +18,9 @@ import { apiActorOf, createWorkspace, uniqueWorkspaceName } from './support/work
 
 const LONG_TITLE = 'W'.repeat(120);
 const HTML_TITLE = '<b>x</b>';
-const MIN_TARGET = 24;
-const MAX_TABS = 30;
-
-/** The focused element draws an outline. */
-async function expectVisibleFocus(target: Locator): Promise<void> {
-  await expect(target).toBeFocused();
-  const outline = await target.evaluate((element) => {
-    const style = getComputedStyle(element);
-    return { style: style.outlineStyle, width: Number.parseFloat(style.outlineWidth) };
-  });
-  expect(outline.style).not.toBe('none');
-  expect(outline.width).toBeGreaterThan(0);
-}
-
-/** Presses Tab (or Shift+Tab) until `target` has the focus, which must be visible there. */
-async function tabTo(page: Page, target: Locator, key: 'Tab' | 'Shift+Tab' = 'Tab'): Promise<void> {
-  await expect(target).toBeVisible();
-  for (let index = 0; index < MAX_TABS; index += 1) {
-    await page.keyboard.press(key);
-    if (await target.evaluate((element) => element === document.activeElement)) {
-      await expectVisibleFocus(target);
-      return;
-    }
-  }
-  throw new Error(`${key} did not reach the target within ${MAX_TABS} presses.`);
-}
 
 async function focusIsInsideDialog(page: Page): Promise<boolean> {
   return page.evaluate(() => document.activeElement?.closest('dialog') != null);
-}
-
-/** Every visible control of the main area (dialogs included) has a name and a 24 by 24 target. */
-async function expectNamedAndLargeControls(page: Page): Promise<void> {
-  const controls = page.locator('main').locator('a[href], button, input, select');
-  let checked = 0;
-  for (const control of await controls.all()) {
-    if (!(await control.isVisible())) continue;
-    await expect(control).toHaveAccessibleName(/\S/);
-    const box = await control.boundingBox();
-    expect(box?.width ?? 0).toBeGreaterThanOrEqual(MIN_TARGET);
-    expect(box?.height ?? 0).toBeGreaterThanOrEqual(MIN_TARGET);
-    checked += 1;
-  }
-  expect(checked).toBeGreaterThan(0);
 }
 
 async function expectInsideViewportWidth(target: Locator, width: number): Promise<void> {
