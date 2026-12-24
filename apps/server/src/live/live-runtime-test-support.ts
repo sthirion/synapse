@@ -1,16 +1,11 @@
-import {
-  createSlideRegistry,
-  defineSlideType,
-  sessionContentSnapshot,
-  slideTypeDefinitions,
-  type SessionState,
-} from '@synapse/shared';
+import { sessionContentSnapshot, type SessionState, type SlideRegistry } from '@synapse/shared';
 import { vi } from 'vitest';
-import { z } from 'zod';
+import { fixtureRegistry, type FixtureType } from '../../test/fixtures/slide-types.js';
 import type { Logger } from '../logger.js';
 import { ADA, WORKSPACE_ID } from '../presentations/presentation-test-support.js';
 import { JoinService } from './join-service.js';
 import { createLiveFixture } from './live-test-support.js';
+import { createResponseRepository } from './response-repository.js';
 import {
   SessionRuntime,
   type ClientIdentity,
@@ -19,49 +14,8 @@ import {
 } from './session-runtime.js';
 
 /** Shared by the live engine tests only: a started session with fixture slide types. */
-const fixtureConfig = z.looseObject({
-  title: z.unknown().optional(),
-  limitMs: z.number().optional(),
-});
-
-const answering = defineSlideType({
-  type: 'answering',
-  configVersion: 1,
-  draftConfig: fixtureConfig,
-  config: fixtureConfig,
-  defaultConfig: () => ({}),
-  response: z.strictObject({ choice: z.number() }),
-  live: {
-    acceptsResponses: true,
-    allowAnswerChange: false,
-    timeLimitMs: ({ limitMs }) => limitMs ?? null,
-    // The secret of the config never appears in either copy.
-    audienceConfig: ({ title }, phase) => ({ title, phase }),
-    displayConfig: ({ title }, phase) => ({ title, phase, big: true }),
-    createAggregator: () => ({ add: () => {}, remove: () => {}, results: () => null }),
-  },
-});
-
-const broken = defineSlideType({
-  type: 'broken',
-  configVersion: 1,
-  draftConfig: fixtureConfig,
-  config: fixtureConfig,
-  defaultConfig: () => ({}),
-  response: null,
-  live: {
-    acceptsResponses: false,
-    allowAnswerChange: false,
-    audienceConfig: () => {
-      throw new Error('marker-slide-text');
-    },
-  },
-});
-
-export const fixtureRegistry = createSlideRegistry([...slideTypeDefinitions, answering, broken]);
-
 export interface FixtureSlide {
-  type: 'content' | 'answering' | 'broken';
+  type: FixtureType;
   config?: Record<string, unknown>;
   notes?: string;
 }
@@ -98,9 +52,13 @@ export const THREE_SLIDES: FixtureSlide[] = [
 ];
 
 /** Uses the real clock of the test, so call `vi.useFakeTimers` first where time matters. */
-export function createRuntimeFixture(slides: FixtureSlide[] = THREE_SLIDES) {
+export function createRuntimeFixture(
+  slides: FixtureSlide[] = THREE_SLIDES,
+  registry: SlideRegistry = fixtureRegistry,
+) {
   const live = createLiveFixture({ now: () => new Date() });
   const { sqlite, repository, manager, sessions } = live;
+  const responses = createResponseRepository(live.db);
   const presentationId = live.addPresentation(slides.map((_, index) => `Slide ${index}`));
   const session = sessions.start(WORKSPACE_ID, ADA, presentationId);
   const sessionId = session.id;
@@ -127,7 +85,8 @@ export function createRuntimeFixture(slides: FixtureSlide[] = THREE_SLIDES) {
     if (!current) throw new Error('no active session');
     return new SessionRuntime(current, {
       repository,
-      registry: fixtureRegistry,
+      responses,
+      registry,
       logger,
       now: () => Date.now(),
       onEnded,
@@ -170,6 +129,7 @@ export function createRuntimeFixture(slides: FixtureSlide[] = THREE_SLIDES) {
     ...live,
     session,
     sessionId,
+    responses,
     slideIds: content.slides.map((slide) => slide.id),
     runtime,
     createRuntime,

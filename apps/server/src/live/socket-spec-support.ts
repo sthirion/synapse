@@ -14,6 +14,7 @@ import {
 } from '@synapse/shared';
 import { io as connectClient, type Socket } from 'socket.io-client';
 import { afterEach, expect } from 'vitest';
+import { fixtureRegistry, type FixtureType } from '../../test/fixtures/slide-types.js';
 import { createAppContext, type CreateAppOptions } from '../app.js';
 import { loadConfig } from '../config.js';
 import { createLogger } from '../logger.js';
@@ -30,7 +31,6 @@ import {
   sessionCookiePair,
   waitForMails,
 } from '../test-support.js';
-import { fixtureRegistry } from './live-runtime-test-support.js';
 import { attachLiveServer, type LiveServerOptions } from './socket-server.js';
 
 /** Shared by the socket integration specs only (excluded from the build). */
@@ -46,7 +46,7 @@ export interface Received {
 type Payload = Record<string, unknown>;
 
 /** Shorter than the test timeout, so a missing event is named instead of a bare test timeout. */
-const WAIT_MS = 4000;
+export const WAIT_MS = 4000;
 
 /** Resolves once `done` holds; each call of a waiter checks again. */
 async function waitUntil(
@@ -135,6 +135,20 @@ export class TestClient {
     return this.send(command);
   }
 
+  /** Sends `respond` with any message; its ack is recorded as `ack`, like a command's. */
+  answer(message: unknown): Promise<LiveAck> {
+    return new Promise((resolve) => {
+      this.socket.emit('respond', message, (ack: LiveAck) => {
+        this.record('ack', ack);
+        resolve(ack);
+      });
+    });
+  }
+
+  respond(slideId: string, payload: unknown): Promise<LiveAck> {
+    return this.answer({ slideId, payload });
+  }
+
   /** Forgets what arrived so far, so later assertions see new events only. */
   clear(): void {
     this.log.length = 0;
@@ -152,7 +166,7 @@ export interface HostUser {
 }
 
 export interface SlideSeed {
-  type: 'content' | 'answering' | 'broken';
+  type: FixtureType;
   config?: Record<string, unknown>;
   notes?: string;
   imageId?: string;
@@ -369,6 +383,15 @@ export async function createLiveServer({
     }: { workspaceId?: string; slides?: SlideSeed[]; title?: string } = {},
   ): Promise<LiveSession> {
     const presentationId = seedPresentation(workspaceId, host.id, slides, title);
+    return launchSession(host, workspaceId, presentationId);
+  }
+
+  /** Starts a session of a presentation that exists, also one that had a session before. */
+  async function launchSession(
+    host: HostUser,
+    workspaceId: string,
+    presentationId: string,
+  ): Promise<LiveSession> {
     const response = await request(
       'POST',
       `/api/workspaces/${workspaceId}/presentations/${presentationId}/sessions`,
@@ -533,6 +556,7 @@ export async function createLiveServer({
     addMember,
     addImage,
     startSession,
+    launchSession,
     hostCall,
     join,
     joinResponse,

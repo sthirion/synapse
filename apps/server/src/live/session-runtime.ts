@@ -5,12 +5,15 @@ import type {
   HostParticipantsEvent,
   LiveAck,
   LiveRole,
+  RespondRequest,
   SessionContentSnapshot,
   SessionState,
   SlideRegistry,
 } from '@synapse/shared';
 import type { Logger } from '../logger.js';
+import type { ResponseRepository } from './response-repository.js';
 import { safeError } from './safe-error.js';
+import { SessionResponses, type CurrentSlide, type Reply } from './session-responses.js';
 import type { RuntimeSessionRow, SessionRepository } from './session-repository.js';
 import {
   expireDeadline,
@@ -20,6 +23,7 @@ import {
   type StateCommand,
   type Transition,
 } from './state-machine.js';
+import { Throttle } from './throttle.js';
 import { createViews, type Views } from './views.js';
 
 export const PARTICIPANTS_THROTTLE_MS = 250;
@@ -32,7 +36,8 @@ export type ClientIdentity =
   | { role: 'participant'; participantId: string; nickname: string }
   | { role: 'display' };
 
-export type ServerEvent = 'state' | 'participants' | 'removed' | 'ended';
+export type ServerEvent =
+  'state' | 'participants' | 'counts' | 'results' | 'feedback' | 'removed' | 'ended';
 
 /** One connected socket, as the runtime sees it. */
 export interface LiveClient {
@@ -43,6 +48,7 @@ export interface LiveClient {
 
 export interface RuntimeDeps {
   repository: SessionRepository;
+  responses: ResponseRepository;
   registry: SlideRegistry;
   logger: Logger;
   now: () => number;
@@ -73,8 +79,8 @@ export class SessionRuntime {
   private state: SessionState;
   private readonly clients = new Set<LiveClient>();
   private deadlineTimer: NodeJS.Timeout | undefined;
-  private participantsTimer: NodeJS.Timeout | undefined;
-  private participantsSentAt = Number.NEGATIVE_INFINITY;
+  private readonly participantsThrottle: Throttle;
+  private readonly answers: SessionResponses;
   private disposed = false;
 
   constructor(
@@ -87,20 +93,43 @@ export class SessionRuntime {
     this.content = row.contentSnapshot;
     this.status = row.status;
     this.state = row.state;
+    this.participantsThrottle = new Throttle(PARTICIPANTS_THROTTLE_MS, deps.now, () =>
+      this.broadcastParticipants(),
+    );
+    this.answers = new SessionResponses({
+      ...deps,
+      sessionId: this.sessionId,
+      current: () => this.currentSlide(),
+      clients: () => this.clients,
+    });
     this.scheduleDeadline();
   }
 
-  /** Sends the client its first `state` (and list), which changes nothing. Throws on a failed view. */
+  /**
+   * Sends the client its first `state` (and list), then what its role is missing. Changes nothing
+   * but storing the waiting answers. Throws on a failed view.
+   */
   join(client: LiveClient): void {
+    const { identity } = client;
+    if (identity.role === 'participant') this.answers.flush();
     const views = this.views({ status: this.status, state: this.state }, this.deps.now());
-    client.send('state', viewFor(views, client.identity));
-    if (client.identity.role !== 'participant') {
-      client.send(
-        'participants',
-        this.participantsFor(this.readParticipants(), client.identity.role),
-      );
+    const slideId = this.currentSlide()?.slide.id;
+    const response =
+      identity.role === 'participant' && slideId !== undefined
+        ? this.answers.answerOf(identity.participantId, slideId)
+        : null;
+    client.send('state', viewFor(views, identity, response));
+    if (identity.role !== 'participant') {
+      client.send('participants', this.participantsFor(this.readParticipants(), identity.role));
     }
     this.clients.add(client);
+    this.answers.connected(client);
+  }
+
+  /** A participant's answer; `reply` is not called for one that cannot be stored. */
+  respond(participantId: string, request: RespondRequest, reply: Reply): void {
+    if (this.disposed) return reply(ENDED);
+    this.answers.respond(participantId, request, reply);
   }
 
   leave(client: LiveClient): void {
@@ -110,6 +139,8 @@ export class SessionRuntime {
   /** Throws when a view or the write fails; nothing has changed or been sent then. */
   execute(command: ControlCommand): CommandOutcome {
     if (this.disposed) return { ack: ENDED };
+    // Whatever the command does, it sees every accepted answer.
+    this.answers.flush();
     switch (command.cmd) {
       case 'end':
         return this.endByCommand();
@@ -122,18 +153,11 @@ export class SessionRuntime {
     }
   }
 
-  /** Sends the list to hosts and displays, at most once per throttle window. */
+  /** Sends the list and the counts, each at most once per throttle window. */
   participantsChanged(): void {
-    if (this.disposed || this.participantsTimer) return;
-    const wait = this.participantsSentAt + PARTICIPANTS_THROTTLE_MS - this.deps.now();
-    if (wait <= 0) {
-      this.broadcastParticipants();
-      return;
-    }
-    this.participantsTimer = setTimeout(() => {
-      this.participantsTimer = undefined;
-      this.broadcastParticipants();
-    }, wait);
+    if (this.disposed) return;
+    this.participantsThrottle.request();
+    this.answers.countsChanged();
   }
 
   disconnectDisplays(): void {
@@ -145,6 +169,8 @@ export class SessionRuntime {
   /** Tells everyone the session is over and disconnects them. */
   end(reason: EndedReason): void {
     if (this.disposed) return;
+    // Their acks go out before `ended`.
+    this.answers.flush();
     this.dispose();
     for (const client of [...this.clients]) {
       client.send('ended', { reason });
@@ -154,12 +180,12 @@ export class SessionRuntime {
     this.deps.onEnded();
   }
 
-  /** Stops the timers; used when the server closes. */
+  /** Stops the timers and drops waiting answers; used when the server closes. */
   dispose(): void {
     this.disposed = true;
     clearTimeout(this.deadlineTimer);
-    clearTimeout(this.participantsTimer);
-    this.participantsTimer = undefined;
+    this.participantsThrottle.cancel();
+    this.answers.dispose();
   }
 
   private change(command: StateCommand): CommandOutcome {
@@ -181,18 +207,27 @@ export class SessionRuntime {
   private commit({ next }: Extract<Transition, { kind: 'change' }>, now: number): boolean {
     const state: SessionState = { ...next.state, seq: this.state.seq + 1 };
     const views = this.views({ status: next.status, state }, now);
-    const messages = [...this.clients].map(
-      (client) => [client, viewFor(views, client.identity)] as const,
-    );
+    const slideId = next.status === 'live' ? this.content.slides[state.slideIndex]?.id : undefined;
+    const responses =
+      slideId === undefined ? new Map<string, unknown>() : this.answers.answersOf(slideId);
+    const messages = [...this.clients].map((client) => {
+      const { identity } = client;
+      const response =
+        identity.role === 'participant' ? (responses.get(identity.participantId) ?? null) : null;
+      return [client, viewFor(views, identity, response)] as const;
+    });
     const written =
       next.status === this.status
         ? this.deps.repository.saveState(this.sessionId, state)
         : this.deps.repository.start(this.sessionId, state);
     if (!written) return false;
+    const slideChanged = next.status !== this.status || state.slideIndex !== this.state.slideIndex;
+    const revealed = state.phase === 'results' && (slideChanged || this.state.phase !== 'results');
     this.status = next.status;
     this.state = state;
     this.scheduleDeadline();
     for (const [client, view] of messages) client.send('state', view);
+    this.answers.changed({ slideChanged, revealed });
     return true;
   }
 
@@ -222,7 +257,15 @@ export class SessionRuntime {
       }
     }
     this.participantsChanged();
+    this.answers.statusChanged(participantId, status);
     return OK;
+  }
+
+  private currentSlide(): CurrentSlide | undefined {
+    if (this.status === 'lobby') return undefined;
+    const { slideIndex, phase, deadline } = this.state;
+    const slide = this.content.slides[slideIndex];
+    return slide ? { slide, phase, deadline } : undefined;
   }
 
   private clientsWhere(matches: (identity: ClientIdentity) => boolean): LiveClient[] {
@@ -250,7 +293,6 @@ export class SessionRuntime {
 
   private broadcastParticipants(): void {
     try {
-      this.participantsSentAt = this.deps.now();
       const rows = this.readParticipants();
       for (const client of this.clients) {
         const { role } = client.identity;
@@ -310,6 +352,7 @@ export class SessionRuntime {
   }
 
   private onDeadline(): void {
+    this.answers.flush();
     try {
       const now = this.deps.now();
       const result = expireDeadline({ status: this.status, state: this.state }, now);
@@ -326,8 +369,9 @@ export class SessionRuntime {
   }
 }
 
-function viewFor(views: Views, identity: ClientIdentity): object {
+function viewFor(views: Views, identity: ClientIdentity, response: unknown): object {
   if (identity.role === 'host') return views.host();
   if (identity.role === 'display') return views.display();
-  return views.participant({ id: identity.participantId, nickname: identity.nickname });
+  const { participantId: id, nickname } = identity;
+  return views.participant({ id, nickname, response });
 }

@@ -6,7 +6,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AuthGateway } from '../auth/auth.js';
 import { createAuthSessionRepository } from '../auth/auth-session-repository.js';
 import { createWorkspaceRepository } from '../workspaces/workspace-repository.js';
-import { createRuntimeFixture, fixtureRegistry } from './live-runtime-test-support.js';
+import { fixtureRegistry } from '../../test/fixtures/slide-types.js';
+import { createRuntimeFixture } from './live-runtime-test-support.js';
 import { SessionRuntime } from './session-runtime.js';
 import { attachLiveServer, type LiveServerOptions } from './socket-server.js';
 
@@ -37,6 +38,7 @@ async function serveLive(
       authSessions: createAuthSessionRepository(f.db),
       memberships: createWorkspaceRepository(f.db),
       repository: f.repository,
+      responses: f.responses,
       manager: f.manager,
       registry: fixtureRegistry,
       logger: f.logger,
