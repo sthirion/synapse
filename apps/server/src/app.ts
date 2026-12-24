@@ -1,6 +1,10 @@
 import { Hono } from 'hono';
 import type { Context } from 'hono';
-import type { HealthResponse } from '@synapse/shared';
+import type { HealthResponse, SlideRegistry } from '@synapse/shared';
+import { createAuthSessionRepository } from './auth/auth-session-repository.js';
+import { endSessionsOfDeletedUser } from './live/account-deletion.js';
+import type { LiveDeps } from './live/socket-server.js';
+import { slideRegistry as builtInSlideRegistry } from './slides/registry.js';
 import { getAppVersion } from './app-version.js';
 import type { Config } from './config.js';
 import { describeUnexpected, mapError } from './errors.js';
@@ -145,9 +149,21 @@ export interface CreateAppOptions {
    */
   joinFailureLimiter?: FailedTryLimiter | false;
   displayFailureLimiter?: FailedTryLimiter | false;
+  /** The slide types of the editor and the live engine (test seam); default the built-in ones. */
+  slideRegistry?: SlideRegistry;
 }
 
-export function createApp({
+export interface AppContext {
+  app: App;
+  /** What `attachLiveServer` needs to serve the sockets of this app. */
+  live: LiveDeps;
+}
+
+export function createApp(options: CreateAppOptions): App {
+  return createAppContext(options).app;
+}
+
+export function createAppContext({
   config,
   logger,
   db,
@@ -175,7 +191,8 @@ export function createApp({
   pickJoinCode,
   joinFailureLimiter = new FailedTryLimiter(),
   displayFailureLimiter = new FailedTryLimiter(),
-}: CreateAppOptions): App {
+  slideRegistry = builtInSlideRegistry,
+}: CreateAppOptions): AppContext {
   const usesOutbox = config.mail.transport === 'outbox' && config.nodeEnv !== 'production';
   if (usesOutbox && !outbox) {
     throw new Error('createApp needs the shared outbox store when the outbox transport is used.');
@@ -219,7 +236,11 @@ export function createApp({
   if (usesOutbox && outbox) registerDevOutbox(app, outbox);
 
   const workspaceRepository = workspaceRepositoryOverride ?? createWorkspaceRepository(db);
-  const workspaceService = new WorkspaceService(workspaceRepository);
+  const workspaceService = new WorkspaceService(workspaceRepository, {
+    onRemoved: (workspaceId) => sessionManager.endWorkspace(workspaceId),
+  });
+  const sessionRepository = createSessionRepository(db);
+  const clock = now ?? (() => new Date());
   const gateway =
     auth ??
     createAuthGateway(
@@ -234,6 +255,8 @@ export function createApp({
           emailSendLimiter: emailSendLimiter === false ? undefined : emailSendLimiter,
           onUserCreated:
             onUserCreated ?? ((userId) => void workspaceService.ensurePersonalWorkspace(userId)),
+          onUserDeleted: (userId) =>
+            endSessionsOfDeletedUser(sessionManager, sessionRepository, userId, clock()),
         },
       ),
     );
@@ -273,7 +296,10 @@ export function createApp({
     now ? { now } : {},
   );
   const presentationRepository = createPresentationRepository(db);
-  const presentationService = new PresentationService(presentationRepository, now ? { now } : {});
+  const presentationService = new PresentationService(presentationRepository, {
+    registry: slideRegistry,
+    ...(now ? { now } : {}),
+  });
   registerPresentationRoutes(workspaceRouter, {
     service: presentationService,
     copyService: new PresentationCopyService({
@@ -291,7 +317,6 @@ export function createApp({
     logger,
     limiter: imageUploadLimiter === false ? undefined : imageUploadLimiter,
   });
-  const sessionRepository = createSessionRepository(db);
   registerSessionRoutes(workspaceRouter, {
     service: new SessionService({
       repository: sessionRepository,
@@ -317,6 +342,7 @@ export function createApp({
       now,
     }),
     logger,
+    onParticipantJoined: (sessionId) => sessionManager.participantsChanged(sessionId),
     secureCookies: config.nodeEnv === 'production',
     joinLimiter: joinFailureLimiter === false ? undefined : joinFailureLimiter,
     displayLimiter: displayFailureLimiter === false ? undefined : displayFailureLimiter,
@@ -337,5 +363,16 @@ export function createApp({
   });
   app.onError(respondToError);
 
-  return app;
+  const live: LiveDeps = {
+    auth: gateway,
+    authSessions: createAuthSessionRepository(db),
+    memberships: workspaceRepository,
+    repository: sessionRepository,
+    manager: sessionManager,
+    registry: slideRegistry,
+    logger,
+    publicOrigin: config.publicOrigin,
+    now: () => clock().getTime(),
+  };
+  return { app, live };
 }

@@ -9,6 +9,7 @@ import {
   OwnerCannotLeaveError,
   WorkspaceNotFoundError,
 } from '../errors.js';
+import { createDatabase } from '../db/database.js';
 import { createTestDatabase } from '../test-support.js';
 import {
   createWorkspaceRepository,
@@ -464,6 +465,25 @@ describe('remove', () => {
     expect(count('workspaces', 'id = ?', summary.id)).toBe(0);
     expect(count('memberships', 'workspace_id = ?', summary.id)).toBe(0);
     expect(count('invitations')).toBe(0);
+  });
+
+  it.each([
+    ['Training team', 1],
+    ['wrong', 0],
+  ])('reports a removal to onRemoved only when it happens (%s)', (confirm, calls) => {
+    const { context } = organization();
+    const removed: string[] = [];
+    const notifying = new WorkspaceService(createWorkspaceRepository(createDatabase(sqlite)), {
+      onRemoved: (id) => removed.push(id),
+    });
+
+    try {
+      notifying.remove(context, confirm);
+    } catch (error) {
+      expect(error).toBeInstanceOf(ConfirmationMismatchError);
+    }
+
+    expect(removed).toHaveLength(calls);
   });
 
   it.each(['training team', 'Training team ', 'Training', ''])(

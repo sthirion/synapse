@@ -97,7 +97,10 @@ describe('POST .../presentations/:presentationId/sessions (AC-1)', () => {
         display_token_hash: null,
         ended_at: null,
       });
-      expect(manager.get(session.id)).toEqual({ sessionId: session.id, workspaceId: lib.id });
+      expect(manager.get(session.id)).toMatchObject({
+        sessionId: session.id,
+        workspaceId: lib.id,
+      });
     },
   );
 

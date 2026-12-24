@@ -45,6 +45,14 @@ const live = {
 const nextSlide = { id: ID, type: 'content', title: 'Next' };
 const me = { id: ID, nickname: 'Ada', response: null };
 
+describe('hostStateView next slide', () => {
+  it('accepts a next slide without a title', () => {
+    const view = { ...lobby, joinCode: '482913', nextSlide: { ...nextSlide, title: null } };
+
+    expect(hostStateView.safeParse(view).success).toBe(true);
+  });
+});
+
 const roles = {
   host: {
     schema: hostStateView,

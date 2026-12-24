@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { mapError } from '../errors.js';
 import { createLogger } from '../logger.js';
 import type { AppEnv } from '../middleware.js';
@@ -13,6 +13,7 @@ function setup({ secureCookies = false } = {}) {
   const f = createLiveFixture();
   const session = f.sessions.start(WORKSPACE_ID, ADA, f.addPresentation());
   const lines: string[] = [];
+  const onParticipantJoined = vi.fn();
   const app = new Hono<AppEnv>();
   app.onError((error, c) => {
     const mapped = mapError(error);
@@ -22,6 +23,7 @@ function setup({ secureCookies = false } = {}) {
     service: new JoinService({ repository: f.repository, maxParticipants: 500 }),
     logger: createLogger({ level: 'debug', write: (line) => lines.push(line) }),
     secureCookies,
+    onParticipantJoined,
     joinLimiter: new FailedTryLimiter(),
     displayLimiter: new FailedTryLimiter(),
   });
@@ -41,7 +43,17 @@ function setup({ secureCookies = false } = {}) {
   const failTimes = async (times: number, attempt: () => Response | Promise<Response>) => {
     for (let n = 0; n < times; n += 1) await attempt();
   };
-  return { session, lines, code, join, lookup, displayToken, exchange, failTimes };
+  return {
+    session,
+    lines,
+    code,
+    join,
+    lookup,
+    displayToken,
+    exchange,
+    failTimes,
+    onParticipantJoined,
+  };
 }
 
 const cookieOf = (response: Response): string => response.headers.getSetCookie()[0] ?? '';
@@ -65,6 +77,16 @@ describe('join route', () => {
 
     expect(response.status).toBe(200);
     expect(cookieOf(response)).toBe('');
+  });
+
+  it('reports a new participant once, not a return or a refusal', async () => {
+    const { session, join, code, onParticipantJoined } = setup();
+    const cookie = cookieOf(await join()).split(';')[0] ?? '';
+
+    await join({ code, nickname: 'Ada' }, cookie);
+    await join({ code, nickname: 'Ada' });
+
+    expect(onParticipantJoined.mock.calls).toEqual([[session.id]]);
   });
 
   it('logs ids only', async () => {

@@ -1,0 +1,333 @@
+import type {
+  ControlCommand,
+  DisplayParticipantsEvent,
+  EndedReason,
+  HostParticipantsEvent,
+  LiveAck,
+  LiveRole,
+  SessionContentSnapshot,
+  SessionState,
+  SlideRegistry,
+} from '@synapse/shared';
+import type { Logger } from '../logger.js';
+import { safeError } from './safe-error.js';
+import type { RuntimeSessionRow, SessionRepository } from './session-repository.js';
+import {
+  expireDeadline,
+  transition,
+  type LiveState,
+  type Slides,
+  type StateCommand,
+  type Transition,
+} from './state-machine.js';
+import { createViews, type Views } from './views.js';
+
+export const PARTICIPANTS_THROTTLE_MS = 250;
+export const DEADLINE_RETRY_MS = 1000;
+/** The longest delay a Node timer takes. */
+const MAX_TIMER_MS = 2_147_483_647;
+
+export type ClientIdentity =
+  | { role: 'host'; userId: string }
+  | { role: 'participant'; participantId: string; nickname: string }
+  | { role: 'display' };
+
+export type ServerEvent = 'state' | 'participants' | 'removed' | 'ended';
+
+/** One connected socket, as the runtime sees it. */
+export interface LiveClient {
+  readonly identity: ClientIdentity;
+  send(event: ServerEvent, payload: object): void;
+  disconnect(): void;
+}
+
+export interface RuntimeDeps {
+  repository: SessionRepository;
+  registry: SlideRegistry;
+  logger: Logger;
+  now: () => number;
+  /** Called once the session has ended, so the manager forgets it. */
+  onEnded: () => void;
+}
+
+export interface CommandOutcome {
+  ack: LiveAck;
+  /** What has to happen after the ack reaches the sender. */
+  finish?: () => void;
+}
+
+const OK: CommandOutcome = { ack: { ok: true } };
+const INVALID: CommandOutcome = { ack: { ok: false, error: 'invalid_command' } };
+const ENDED: LiveAck = { ok: false, error: 'session_ended' };
+
+/**
+ * One active session: its state, its connected clients and its timers. Everything is synchronous,
+ * so a command runs from its checks to its broadcast without anything in between.
+ */
+export class SessionRuntime {
+  private readonly sessionId: string;
+  private readonly title: string;
+  private readonly joinCode: string | null;
+  private readonly content: SessionContentSnapshot;
+  private status: LiveState['status'];
+  private state: SessionState;
+  private readonly clients = new Set<LiveClient>();
+  private deadlineTimer: NodeJS.Timeout | undefined;
+  private participantsTimer: NodeJS.Timeout | undefined;
+  private participantsSentAt = Number.NEGATIVE_INFINITY;
+  private disposed = false;
+
+  constructor(
+    row: RuntimeSessionRow,
+    private readonly deps: RuntimeDeps,
+  ) {
+    this.sessionId = row.id;
+    this.title = row.title;
+    this.joinCode = row.joinCode;
+    this.content = row.contentSnapshot;
+    this.status = row.status;
+    this.state = row.state;
+    this.scheduleDeadline();
+  }
+
+  /** Sends the client its first `state` (and list), which changes nothing. Throws on a failed view. */
+  join(client: LiveClient): void {
+    const views = this.views({ status: this.status, state: this.state }, this.deps.now());
+    client.send('state', viewFor(views, client.identity));
+    if (client.identity.role !== 'participant') {
+      client.send(
+        'participants',
+        this.participantsFor(this.readParticipants(), client.identity.role),
+      );
+    }
+    this.clients.add(client);
+  }
+
+  leave(client: LiveClient): void {
+    this.clients.delete(client);
+  }
+
+  /** Throws when a view or the write fails; nothing has changed or been sent then. */
+  execute(command: ControlCommand): CommandOutcome {
+    if (this.disposed) return { ack: ENDED };
+    switch (command.cmd) {
+      case 'end':
+        return this.endByCommand();
+      case 'removeParticipant':
+        return this.setParticipantStatus(command.participantId, 'removed');
+      case 'restoreParticipant':
+        return this.setParticipantStatus(command.participantId, 'active');
+      default:
+        return this.change(command);
+    }
+  }
+
+  /** Sends the list to hosts and displays, at most once per throttle window. */
+  participantsChanged(): void {
+    if (this.disposed || this.participantsTimer) return;
+    const wait = this.participantsSentAt + PARTICIPANTS_THROTTLE_MS - this.deps.now();
+    if (wait <= 0) {
+      this.broadcastParticipants();
+      return;
+    }
+    this.participantsTimer = setTimeout(() => {
+      this.participantsTimer = undefined;
+      this.broadcastParticipants();
+    }, wait);
+  }
+
+  disconnectDisplays(): void {
+    for (const client of this.clientsWhere((identity) => identity.role === 'display')) {
+      this.drop(client);
+    }
+  }
+
+  /** Tells everyone the session is over and disconnects them. */
+  end(reason: EndedReason): void {
+    if (this.disposed) return;
+    this.dispose();
+    for (const client of [...this.clients]) {
+      client.send('ended', { reason });
+      this.drop(client);
+    }
+    this.deps.logger.info('live_session_ended', { sessionId: this.sessionId, result: reason });
+    this.deps.onEnded();
+  }
+
+  /** Stops the timers; used when the server closes. */
+  dispose(): void {
+    this.disposed = true;
+    clearTimeout(this.deadlineTimer);
+    clearTimeout(this.participantsTimer);
+    this.participantsTimer = undefined;
+  }
+
+  private change(command: StateCommand): CommandOutcome {
+    // Read once, so a new deadline is exactly the limit after the `serverNow` sent with it.
+    const now = this.deps.now();
+    const result = transition(
+      { status: this.status, state: this.state },
+      command,
+      this.slides(),
+      now,
+    );
+    if (result.kind === 'invalid') return INVALID;
+    if (result.kind === 'noop') return OK;
+    if (this.commit(result, now)) return OK;
+    return { ack: ENDED, finish: () => this.end('host') };
+  }
+
+  /** Numbers, builds, writes and then sends a change. False when the session row is gone. */
+  private commit({ next }: Extract<Transition, { kind: 'change' }>, now: number): boolean {
+    const state: SessionState = { ...next.state, seq: this.state.seq + 1 };
+    const views = this.views({ status: next.status, state }, now);
+    const messages = [...this.clients].map(
+      (client) => [client, viewFor(views, client.identity)] as const,
+    );
+    const written =
+      next.status === this.status
+        ? this.deps.repository.saveState(this.sessionId, state)
+        : this.deps.repository.start(this.sessionId, state);
+    if (!written) return false;
+    this.status = next.status;
+    this.state = state;
+    this.scheduleDeadline();
+    for (const [client, view] of messages) client.send('state', view);
+    return true;
+  }
+
+  private endByCommand(): CommandOutcome {
+    this.deps.repository.end(this.sessionId, new Date(this.deps.now()), 'host');
+    return { ...OK, finish: () => this.end('host') };
+  }
+
+  private setParticipantStatus(
+    participantId: string,
+    status: 'active' | 'removed',
+  ): CommandOutcome {
+    const { repository } = this.deps;
+    if (!repository.exists(this.sessionId)) return { ack: ENDED, finish: () => this.end('host') };
+    const participant = repository.findParticipant(this.sessionId, participantId);
+    if (!participant) return INVALID;
+    if (participant.status === status) return OK;
+    const removedAt = status === 'removed' ? new Date(this.deps.now()) : null;
+    repository.setParticipantStatus(participantId, status, removedAt);
+    if (status === 'removed') {
+      const theirs = this.clientsWhere(
+        (identity) => identity.role === 'participant' && identity.participantId === participantId,
+      );
+      for (const client of theirs) {
+        client.send('removed', {});
+        this.drop(client);
+      }
+    }
+    this.participantsChanged();
+    return OK;
+  }
+
+  private clientsWhere(matches: (identity: ClientIdentity) => boolean): LiveClient[] {
+    return [...this.clients].filter((client) => matches(client.identity));
+  }
+
+  private drop(client: LiveClient): void {
+    this.clients.delete(client);
+    client.disconnect();
+  }
+
+  private readParticipants() {
+    return this.deps.repository.listParticipants(this.sessionId);
+  }
+
+  private participantsFor(
+    rows: ReturnType<SessionRepository['listParticipants']>,
+    role: Exclude<LiveRole, 'participant'>,
+  ): HostParticipantsEvent | DisplayParticipantsEvent {
+    const active = rows.filter((row) => row.status === 'active');
+    return role === 'host'
+      ? { count: active.length, list: rows }
+      : { count: active.length, list: active.map(({ nickname }) => ({ nickname })) };
+  }
+
+  private broadcastParticipants(): void {
+    try {
+      this.participantsSentAt = this.deps.now();
+      const rows = this.readParticipants();
+      for (const client of this.clients) {
+        const { role } = client.identity;
+        if (role !== 'participant') client.send('participants', this.participantsFor(rows, role));
+      }
+    } catch (error) {
+      this.deps.logger.error('live_participants_failed', {
+        sessionId: this.sessionId,
+        error: safeError(error),
+      });
+    }
+  }
+
+  private views(live: LiveState, serverNow: number): Views {
+    return createViews({
+      ...live,
+      sessionId: this.sessionId,
+      title: this.title,
+      joinCode: this.joinCode,
+      content: this.content,
+      serverNow,
+      registry: this.deps.registry,
+    });
+  }
+
+  private slides(): Slides {
+    const { slides } = this.content;
+    const slideAt = (index: number) => {
+      const slide = slides[index];
+      if (!slide) throw new Error('The slide is not in the snapshot.');
+      return slide;
+    };
+    return {
+      count: slides.length,
+      idAt: (index) => slideAt(index).id,
+      at: (index) => {
+        const { id, type, config } = slideAt(index);
+        const live = this.deps.registry.live(type);
+        return {
+          id,
+          acceptsResponses: live.acceptsResponses,
+          timeLimitMs: live.timeLimitMs?.(config) ?? null,
+        };
+      },
+    };
+  }
+
+  private scheduleDeadline(): void {
+    clearTimeout(this.deadlineTimer);
+    const { phase, deadline } = this.state;
+    if (this.status !== 'live' || phase !== 'open' || deadline === null) return;
+    this.armDeadline(Math.min(Math.max(0, deadline - this.deps.now()), MAX_TIMER_MS));
+  }
+
+  private armDeadline(delayMs: number): void {
+    this.deadlineTimer = setTimeout(() => this.onDeadline(), delayMs);
+  }
+
+  private onDeadline(): void {
+    try {
+      const now = this.deps.now();
+      const result = expireDeadline({ status: this.status, state: this.state }, now);
+      // A timer can fire a little early.
+      if (result.kind !== 'change') this.scheduleDeadline();
+      else if (!this.commit(result, now)) this.end('host');
+    } catch (error) {
+      this.deps.logger.error('live_deadline_failed', {
+        sessionId: this.sessionId,
+        error: safeError(error),
+      });
+      this.armDeadline(DEADLINE_RETRY_MS);
+    }
+  }
+}
+
+function viewFor(views: Views, identity: ClientIdentity): object {
+  if (identity.role === 'host') return views.host();
+  if (identity.role === 'display') return views.display();
+  return views.participant({ id: identity.participantId, nickname: identity.nickname });
+}

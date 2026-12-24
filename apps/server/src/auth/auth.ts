@@ -280,6 +280,24 @@ export interface AuthLimitOptions {
   onUserCreated?: ((userId: string) => void) | undefined;
   /** The deletion rule of the `beforeDelete` hook; absent means no workspace check (test seam). */
   deletionCheck?: DeletionCheckSource | undefined;
+  /** Called once an account is deleted. A throw is logged (user id only). */
+  onUserDeleted?: ((userId: string) => void) | undefined;
+}
+
+/** The `deleteUser.afterDelete` hook: runs the cleanup step, then sends the mail. */
+export function createUserDeletedHook(
+  logger: Logger,
+  onUserDeleted: ((userId: string) => void) | undefined,
+  sendMail: (user: LibraryUser) => Promise<void>,
+): (user: LibraryUser) => Promise<void> {
+  return (user) => {
+    try {
+      onUserDeleted?.(user.id);
+    } catch {
+      logger.warn('account_cleanup_failed', { userId: user.id });
+    }
+    return sendMail(user);
+  };
 }
 
 /** The `user.create.after` hook: runs the workspace step and swallows (and logs) its failure. */
@@ -339,7 +357,7 @@ export function createAuthOptions(
       // No `sendDeleteAccountVerification`: the library then deletes at once when the password is right.
       deleteUser: {
         enabled: true,
-        afterDelete: callbacks.afterDelete,
+        afterDelete: createUserDeletedHook(logger, limits.onUserDeleted, callbacks.afterDelete),
         ...(limits.deletionCheck
           ? { beforeDelete: createBeforeDeleteHook(logger, limits.deletionCheck) }
           : {}),
@@ -409,16 +427,21 @@ export interface SessionLookup {
 /** The two things the app needs from the library; also the seam unit tests stub. */
 export interface AuthGateway {
   handler(request: Request): Promise<Response>;
-  getSession(headers: Headers): Promise<SessionLookup | null>;
+  /** `disableRefresh` reads the session without extending it. */
+  getSession(
+    headers: Headers,
+    options?: { disableRefresh?: boolean },
+  ): Promise<SessionLookup | null>;
 }
 
 export function createAuthGateway(auth: Auth): AuthGateway {
   return {
     handler: (request) => auth.handler(request),
-    async getSession(headers) {
+    async getSession(headers, options) {
       const { headers: responseHeaders, response } = await auth.api.getSession({
         headers,
         returnHeaders: true,
+        ...(options?.disableRefresh ? { query: { disableRefresh: true } } : {}),
       });
       if (!response) return null;
       return {

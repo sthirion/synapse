@@ -55,7 +55,7 @@ const liveFields = {
 
 const hostFields = {
   joinCode: storedJoinCode,
-  nextSlide: z.strictObject({ id, type: z.string(), title: z.string() }).nullable(),
+  nextSlide: z.strictObject({ id, type: z.string(), title: z.string().nullable() }).nullable(),
 };
 const displayFields = { joinCode: storedJoinCode };
 const participantFields = {
