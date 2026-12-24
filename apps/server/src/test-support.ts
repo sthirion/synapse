@@ -16,7 +16,9 @@ import type { ImageStore } from './images/image-store.js';
 import { ImageUploadLimiter } from './images/image-upload-limiter.js';
 import type { JoinCodePicker } from './live/join-code.js';
 import { FailedTryLimiter } from './live/limits.js';
+import { endSessionsOfDeletedUser } from './live/account-deletion.js';
 import { SessionManager } from './live/session-manager.js';
+import { createSessionRepository } from './live/session-repository.js';
 import { PresentationCopyLimiter } from './presentations/presentation-copy-limiter.js';
 import { CreateWorkspaceLimiter } from './workspaces/limits.js';
 import { InvitationIpLimiter, InvitationLimiter } from './workspaces/invitation-limits.js';
@@ -471,6 +473,13 @@ export function createAuthHarness(options: AuthHarnessOptions = {}) {
       onUserCreated:
         options.onUserCreated ??
         ((userId) => void workspaceService.ensurePersonalWorkspace(userId)),
+      onUserDeleted: (userId) =>
+        endSessionsOfDeletedUser(
+          sessionManager,
+          createSessionRepository(db),
+          userId,
+          new Date(options.now?.() ?? Date.now()),
+        ),
     }),
   );
   let libraryCallCount = 0;
@@ -481,7 +490,7 @@ export function createAuthHarness(options: AuthHarnessOptions = {}) {
       await options.beforeLibrary?.(request);
       return realGateway.handler(request);
     },
-    getSession: (headers) => realGateway.getSession(headers),
+    getSession: (headers, sessionOptions) => realGateway.getSession(headers, sessionOptions),
   };
   const app: App = createApp({
     emailSendLimiter: limitsOn ? emailSendLimiter : false,

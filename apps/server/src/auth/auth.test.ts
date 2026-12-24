@@ -140,6 +140,38 @@ describe('createAuthOptions', () => {
     expect(sent[0]).toMatchObject({ kind: 'account-deleted', to: 'ada@example.com' });
   });
 
+  it.each([
+    ['reports the deleted user id', false],
+    ['still sends the mail when the cleanup throws', true],
+  ])('afterDelete %s', async (_name, fails) => {
+    const { logger, lines } = captureLogger();
+    const { mail, sent } = stubMail();
+    const onUserDeleted = vi.fn(() => {
+      if (fails) throw new Error('cleanup');
+    });
+    const result = createAuthOptions(
+      configFor(),
+      createTestDatabase().db,
+      mail,
+      logger,
+      stubPolicy,
+      { onUserDeleted },
+    );
+
+    await result.user?.deleteUser?.afterDelete?.({
+      ...USER,
+      emailVerified: true,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+
+    expect(onUserDeleted).toHaveBeenCalledWith('user-1');
+    expect(sent).toHaveLength(1);
+    expect(lines.filter((line) => line['msg'] === 'account_cleanup_failed')).toHaveLength(
+      fails ? 1 : 0,
+    );
+  });
+
   it('passes the email send limiter and the request id to the approve mail callback', async () => {
     const { logger, lines } = captureLogger();
     const { mail, sent } = stubMail();

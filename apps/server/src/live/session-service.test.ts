@@ -1,5 +1,5 @@
 import { sessionContentSnapshot, sessionResponse, sessionState } from '@synapse/shared';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   ForbiddenError,
   PresentationEmptyError,
@@ -130,7 +130,11 @@ describe('SessionService.start', () => {
 
     const { id } = start(f);
 
-    expect(f.manager.get(id)).toEqual({ sessionId: id, workspaceId: WORKSPACE_ID });
+    expect(f.manager.get(id)).toEqual({
+      sessionId: id,
+      workspaceId: WORKSPACE_ID,
+      hostUserId: ADA,
+    });
   });
 
   it('refuses a presentation of another workspace', () => {
@@ -357,6 +361,23 @@ describe('SessionService host rules', () => {
     expect(stored(f, id).display_token_hash).toBe(
       hashSecretToken(second.slice('/display/'.length)),
     );
+  });
+
+  it('tells the manager about an end and a new display link, but not about a refusal', () => {
+    const f = createLiveFixture();
+    const { id } = start(f);
+    const displays = vi.spyOn(f.manager, 'disconnectDisplays');
+    const ended = vi.spyOn(f.manager, 'end');
+
+    expect(() => f.sessions.createDisplayLink(WORKSPACE_ID, GRACE, id)).toThrow(ForbiddenError);
+    const afterRefusal = displays.mock.calls.length;
+    f.sessions.createDisplayLink(WORKSPACE_ID, ADA, id);
+    f.sessions.end(WORKSPACE_ID, ADA, id);
+    f.sessions.end(WORKSPACE_ID, ADA, id);
+
+    expect(afterRefusal).toBe(0);
+    expect(displays.mock.calls).toEqual([[id]]);
+    expect(ended.mock.calls).toEqual([[id]]);
   });
 
   it('refuses a display link for an ended session', () => {

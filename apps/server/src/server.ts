@@ -1,8 +1,11 @@
+import type { Server } from 'node:http';
 import { serve } from '@hono/node-server';
 import type { ServerType } from '@hono/node-server';
+import type { SlideRegistry } from '@synapse/shared';
 import type Database from 'better-sqlite3';
 import { getAppVersion } from './app-version.js';
-import { createApp } from './app.js';
+import { createAppContext } from './app.js';
+import { attachLiveServer } from './live/socket-server.js';
 import { loadConfig } from './config.js';
 import { runMigrations } from './db/migrate.js';
 import { openSqlite } from './db/sqlite.js';
@@ -34,6 +37,8 @@ export interface StartServerOptions {
   write?: (line: string) => void;
   /** Folder with the Drizzle migrations; defaults to the package's `drizzle/` folder. */
   migrationsFolder?: string;
+  /** The slide types (test seam); default the built-in ones. */
+  slideRegistry?: SlideRegistry;
 }
 
 /**
@@ -45,6 +50,7 @@ export function startServer({
   env = process.env,
   write,
   migrationsFolder,
+  slideRegistry,
 }: StartServerOptions = {}): Promise<ServerType> {
   const config = loadConfig(env);
   const logger: Logger = createLogger({ level: config.logLevel, ...(write ? { write } : {}) });
@@ -91,7 +97,8 @@ export function startServer({
       const mail = createMailService(createMailTransport(config, logger, outbox), logger);
       // Loaded once here: a missing common-password list stops startup before any port opens.
       const passwordPolicy = createConfiguredPasswordPolicy({ config, logger });
-      const app = createApp({
+      const { app, live } = createAppContext({
+        ...(slideRegistry ? { slideRegistry } : {}),
         config,
         logger,
         db: createDatabase(database),
@@ -123,6 +130,8 @@ export function startServer({
         });
         resolve(server);
       });
+      // `serve` builds a plain HTTP/1 server here; the sockets share its port.
+      attachLiveServer(server as Server, live);
     } catch (error) {
       database.close();
       reject(error);

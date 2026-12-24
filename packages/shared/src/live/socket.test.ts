@@ -117,7 +117,7 @@ describe('handshake', () => {
     expect(liveHandshake.safeParse(handshake).success).toBe(false);
   });
 
-  it.each(['unauthorized', 'session_ended', 'participant_removed'])(
+  it.each(['unauthorized', 'session_ended', 'participant_removed', 'unavailable'])(
     'accepts the connect error %s',
     (code) => {
       expect(liveConnectErrorCode.safeParse(code).success).toBe(true);

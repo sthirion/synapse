@@ -23,6 +23,8 @@ export const LIVE_PATH = '/api/live';
 export interface LiveRoutesOptions {
   service: JoinService;
   logger: Logger;
+  /** Called after a new participant is stored (not for a return to a seat). */
+  onParticipantJoined?: (sessionId: string) => void;
   /** Whether the cookies carry `Secure`. */
   secureCookies: boolean;
   /** Shared by lookups and joins; absent means no limit (test seam). */
@@ -37,7 +39,14 @@ export interface LiveRoutesOptions {
  */
 export function registerLiveRoutes(
   app: App,
-  { service, logger, secureCookies, joinLimiter, displayLimiter }: LiveRoutesOptions,
+  {
+    service,
+    logger,
+    onParticipantJoined,
+    secureCookies,
+    joinLimiter,
+    displayLimiter,
+  }: LiveRoutesOptions,
 ): void {
   const ipKey = (c: Context<AppEnv>): string => clientIpKey(c.req.raw.headers);
 
@@ -62,6 +71,7 @@ export function registerLiveRoutes(
       sessionId: body.sessionId,
       participantId: body.participant.id,
     });
+    onParticipantJoined?.(body.sessionId);
     return c.json(body, 201);
   });
 

@@ -62,5 +62,7 @@ export const liveConnectErrorCode = z.enum([
   'unauthorized',
   'session_ended',
   'participant_removed',
+  /** A temporary server problem; clients treat it as a dropped connection and try again. */
+  'unavailable',
 ]);
 export type LiveConnectErrorCode = z.infer<typeof liveConnectErrorCode>;

@@ -31,6 +31,8 @@ const uuidSchema = z.uuid();
 export interface WorkspaceServiceOptions {
   newId?: () => string;
   now?: () => Date;
+  /** Called after a workspace is deleted, so what runs for it can stop. */
+  onRemoved?: (workspaceId: string) => void;
 }
 
 /** True for a SQLite unique-constraint failure, however the driver or Drizzle wrapped it. */
@@ -95,11 +97,13 @@ export function compareMembers(a: MemberRow, b: MemberRow): number {
 export class WorkspaceService {
   private readonly newId: () => string;
   private readonly now: () => Date;
+  private readonly onRemoved: ((workspaceId: string) => void) | undefined;
 
   constructor(
     private readonly repository: WorkspaceRepository,
     options: WorkspaceServiceOptions = {},
   ) {
+    this.onRemoved = options.onRemoved;
     this.newId = options.newId ?? randomUUID;
     this.now = options.now ?? (() => new Date());
   }
@@ -197,6 +201,7 @@ export class WorkspaceService {
   remove(workspace: WorkspaceContext, confirmName: string): void {
     if (confirmName !== workspace.name) throw new ConfirmationMismatchError();
     this.repository.deleteWorkspace(workspace.id);
+    this.onRemoved?.(workspace.id);
   }
 
   /** A non-owner member of an organization workspace leaves. */

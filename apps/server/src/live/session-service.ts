@@ -132,7 +132,7 @@ export class SessionService {
       return session;
     });
     // Right after the commit, with no await in between.
-    this.manager.add({ sessionId: row.id, workspaceId });
+    this.manager.add({ sessionId: row.id, workspaceId, hostUserId });
     return toSession(row);
   }
 
@@ -165,7 +165,7 @@ export class SessionService {
     const row = this.hostedSession(workspaceId, userId, sessionId);
     if (row.status === 'ended') return { session: toSession(row), ended: false };
     this.repository.end(row.id, this.now(), 'host');
-    this.manager.remove(row.id);
+    this.manager.end(row.id);
     return { session: toSession({ ...row, status: 'ended', joinCode: null }), ended: true };
   }
 
@@ -175,6 +175,7 @@ export class SessionService {
     if (row.status === 'ended') throw new SessionEndedError();
     const { token, tokenHash } = mintSecretToken();
     this.repository.setDisplayTokenHash(row.id, tokenHash);
+    this.manager.disconnectDisplays(row.id);
     return `${DISPLAY_PAGE_PREFIX}${token}`;
   }
 

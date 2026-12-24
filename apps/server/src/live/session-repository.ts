@@ -1,5 +1,5 @@
-import type { SessionContentSnapshot, SessionState } from '@synapse/shared';
-import { and, asc, count, desc, eq, ne } from 'drizzle-orm';
+import type { EndedReason, SessionContentSnapshot, SessionState } from '@synapse/shared';
+import { and, asc, count, desc, eq, isNull, ne } from 'drizzle-orm';
 import type { Database } from '../db/database.js';
 import { participants, sessionImages, sessions, users } from '../db/schema.js';
 
@@ -55,8 +55,42 @@ export interface NewParticipantRow {
   joinedAt: Date;
 }
 
+/** What the socket checks read on every connection and command. */
+export interface SessionAccessRow {
+  workspaceId: string;
+  hostUserId: string | null;
+  status: SessionStatus;
+  displayTokenHash: string | null;
+  endedReason: EndedReason | null;
+}
+
+/** An active session as its runtime loads it. */
+export interface RuntimeSessionRow {
+  id: string;
+  title: string;
+  status: 'lobby' | 'live';
+  joinCode: string | null;
+  contentSnapshot: SessionContentSnapshot;
+  state: SessionState;
+}
+
 /** The only code that touches the session, participant and session image tables. */
 export interface SessionRepository {
+  findAccess(sessionId: string): SessionAccessRow | undefined;
+  /** `undefined` for an ended or unknown session. */
+  findRuntime(sessionId: string): RuntimeSessionRow | undefined;
+  exists(sessionId: string): boolean;
+  /** Both return false when there is no active row to write. */
+  saveState(sessionId: string, state: SessionState): boolean;
+  start(sessionId: string, state: SessionState): boolean;
+  findParticipant(sessionId: string, participantId: string): ParticipantRow | undefined;
+  /** By join time, then id. */
+  listParticipants(sessionId: string): ParticipantRow[];
+  setParticipantStatus(
+    participantId: string,
+    status: ParticipantStatus,
+    removedAt: Date | null,
+  ): void;
   findActiveIdByPresentation(presentationId: string): string | undefined;
   isJoinCodeActive(joinCode: string): boolean;
   insert(session: NewSessionRow): void;
@@ -66,6 +100,8 @@ export interface SessionRepository {
   listActive(workspaceId: string): ActiveSessionListRow[];
   end(sessionId: string, at: Date, reason: 'host'): void;
   setDisplayTokenHash(sessionId: string, tokenHash: string): void;
+  /** Ends, with reason `host`, every active session whose host account is gone. */
+  endWithoutHost(at: Date): void;
   findActiveByJoinCode(joinCode: string): JoinableSessionRow | undefined;
   findActiveIdByDisplayTokenHash(tokenHash: string): string | undefined;
   findParticipantByToken(sessionId: string, tokenHash: string): ParticipantRow | undefined;
@@ -89,7 +125,96 @@ const sessionColumns = {
 const notEnded = ne(sessions.status, 'ended');
 
 function build(db: Database): SessionRepository {
+  const participantColumns = {
+    id: participants.id,
+    nickname: participants.nickname,
+    status: participants.status,
+  };
+
   return {
+    findAccess(sessionId) {
+      return db
+        .select({
+          workspaceId: sessions.workspaceId,
+          hostUserId: sessions.hostUserId,
+          status: sessions.status,
+          displayTokenHash: sessions.displayTokenHash,
+          endedReason: sessions.endedReason,
+        })
+        .from(sessions)
+        .where(eq(sessions.id, sessionId))
+        .get();
+    },
+
+    findRuntime(sessionId) {
+      const row = db
+        .select({
+          id: sessions.id,
+          title: sessions.title,
+          status: sessions.status,
+          joinCode: sessions.joinCode,
+          contentSnapshot: sessions.contentSnapshot,
+          state: sessions.state,
+        })
+        .from(sessions)
+        .where(and(eq(sessions.id, sessionId), notEnded))
+        .get();
+      if (!row || row.status === 'ended') return undefined;
+      return { ...row, status: row.status };
+    },
+
+    exists(sessionId) {
+      const row = db
+        .select({ id: sessions.id })
+        .from(sessions)
+        .where(eq(sessions.id, sessionId))
+        .get();
+      return row !== undefined;
+    },
+
+    saveState(sessionId, state) {
+      const result = db
+        .update(sessions)
+        .set({ state })
+        .where(and(eq(sessions.id, sessionId), notEnded))
+        .run();
+      return result.changes > 0;
+    },
+
+    start(sessionId, state) {
+      // One statement, so the status and the state change together.
+      const result = db
+        .update(sessions)
+        .set({ status: 'live', state })
+        .where(and(eq(sessions.id, sessionId), notEnded))
+        .run();
+      return result.changes > 0;
+    },
+
+    findParticipant(sessionId, participantId) {
+      return db
+        .select(participantColumns)
+        .from(participants)
+        .where(and(eq(participants.sessionId, sessionId), eq(participants.id, participantId)))
+        .get();
+    },
+
+    listParticipants(sessionId) {
+      return db
+        .select(participantColumns)
+        .from(participants)
+        .where(eq(participants.sessionId, sessionId))
+        .orderBy(asc(participants.joinedAt), asc(participants.id))
+        .all();
+    },
+
+    setParticipantStatus(participantId, status, removedAt) {
+      db.update(participants)
+        .set({ status, removedAt })
+        .where(eq(participants.id, participantId))
+        .run();
+    },
+
     findActiveIdByPresentation(presentationId) {
       return db
         .select({ id: sessions.id })
@@ -153,6 +278,13 @@ function build(db: Database): SessionRepository {
         .run();
     },
 
+    endWithoutHost(at) {
+      db.update(sessions)
+        .set({ status: 'ended', joinCode: null, endedAt: at, endedReason: 'host' })
+        .where(and(isNull(sessions.hostUserId), notEnded))
+        .run();
+    },
+
     setDisplayTokenHash(sessionId, tokenHash) {
       db.update(sessions)
         .set({ displayTokenHash: tokenHash })
@@ -178,11 +310,7 @@ function build(db: Database): SessionRepository {
 
     findParticipantByToken(sessionId, tokenHash) {
       return db
-        .select({
-          id: participants.id,
-          nickname: participants.nickname,
-          status: participants.status,
-        })
+        .select(participantColumns)
         .from(participants)
         .where(and(eq(participants.sessionId, sessionId), eq(participants.tokenHash, tokenHash)))
         .get();
