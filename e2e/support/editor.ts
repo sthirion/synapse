@@ -1,7 +1,6 @@
 import { expect, type Locator, type Page, type Response } from '@playwright/test';
-import { presentationDetailResponse, slideMutationResponse } from '@synapse/shared';
-import { createByApi } from './presentations';
-import { callApi, type ApiActor } from './workspaces';
+import { addSlideByApi, createPresentationByApi, updateSlideByApi } from './presentations';
+import type { ApiActor } from './workspaces';
 
 export interface SlideSeed {
   readonly title: string;
@@ -24,35 +23,21 @@ export async function seedPresentation(
   seeds: readonly SlideSeed[],
   title = 'Quiz',
 ): Promise<SeededPresentation> {
-  const { id } = await createByApi(actor, workspaceId, title);
-  const route = `/api/workspaces/${workspaceId}/presentations/${id}`;
-  const { presentation } = presentationDetailResponse.parse(await callApi(actor, 'GET', route));
-  let version = presentation.version;
+  const created = await createPresentationByApi(actor, workspaceId, title);
+  const { id } = created;
+  let version = created.version;
   const slideIds: string[] = [];
   for (const [position, seed] of seeds.entries()) {
-    let slideId = position === 0 ? presentation.slides[0]?.id : undefined;
+    let slideId = position === 0 ? created.slides[0]?.id : undefined;
     if (slideId === undefined) {
-      const added = slideMutationResponse.parse(
-        await callApi(
-          actor,
-          'POST',
-          `${route}/slides`,
-          { type: 'content', position },
-          { 'If-Match': String(version) },
-        ),
-      );
+      const added = await addSlideByApi(actor, workspaceId, { id, version }, position);
       version = added.version;
       slideId = added.slide.id;
     }
-    const updated = slideMutationResponse.parse(
-      await callApi(
-        actor,
-        'PATCH',
-        `${route}/slides/${slideId}`,
-        { config: { title: seed.title, body: seed.body ?? '' }, notes: seed.notes ?? '' },
-        { 'If-Match': String(version) },
-      ),
-    );
+    const updated = await updateSlideByApi(actor, workspaceId, { id, version }, slideId, {
+      config: { title: seed.title, body: seed.body ?? '' },
+      notes: seed.notes ?? '',
+    });
     version = updated.version;
     slideIds.push(slideId);
   }

@@ -99,11 +99,15 @@ export async function activeElementName(page: Page): Promise<string> {
   });
 }
 
-/** Presses Tab `count` times from the start of the document and describes each stop. */
-export async function collectTabStops(page: Page, count: number): Promise<TabStop[]> {
+/** Presses Tab (or Shift+Tab) `count` times from where the focus is and describes each stop. */
+export async function collectTabStops(
+  page: Page,
+  count: number,
+  key: 'Tab' | 'Shift+Tab' = 'Tab',
+): Promise<TabStop[]> {
   const stops: TabStop[] = [];
   for (let index = 0; index < count; index += 1) {
-    await page.keyboard.press('Tab');
+    await page.keyboard.press(key);
     const hasVisibleFocus = await page.evaluate(() => {
       const style = getComputedStyle(document.activeElement as HTMLElement);
       return style.outlineStyle !== 'none' && Number.parseFloat(style.outlineWidth) > 0;
@@ -111,4 +115,43 @@ export async function collectTabStops(page: Page, count: number): Promise<TabSto
     stops.push({ name: await activeElementName(page), hasVisibleFocus });
   }
   return stops;
+}
+
+const MIN_FOCUS_CONTRAST = 3;
+
+/**
+ * Tabs through `count` stops and checks that each draws an outline with a contrast of at least 3:1
+ * against the background behind the control (WCAG 1.4.11).
+ */
+export async function expectContrastingFocus(page: Page, count: number): Promise<void> {
+  for (let index = 0; index < count; index += 1) {
+    await page.keyboard.press('Tab');
+    const outline = await page.evaluate(() => {
+      const element = document.activeElement as HTMLElement;
+      const channels = (color: string) => (color.match(/[\d.]+/g) ?? []).map(Number);
+      const luminance = (color: string) => {
+        const [red = 0, green = 0, blue = 0] = channels(color)
+          .slice(0, 3)
+          .map((value) => value / 255)
+          .map((value) => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4));
+        return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+      };
+      let behind = element.parentElement;
+      while (behind && channels(getComputedStyle(behind).backgroundColor)[3] === 0) {
+        behind = behind.parentElement;
+      }
+      const style = getComputedStyle(element);
+      const background = behind ? getComputedStyle(behind).backgroundColor : 'rgb(255, 255, 255)';
+      const [light, dark] = [luminance(style.outlineColor), luminance(background)].sort(
+        (a, b) => b - a,
+      ) as [number, number];
+      return {
+        control: element.outerHTML.slice(0, 80),
+        visible: style.outlineStyle !== 'none' && Number.parseFloat(style.outlineWidth) > 0,
+        contrast: (light + 0.05) / (dark + 0.05),
+      };
+    });
+    expect(outline.visible, outline.control).toBe(true);
+    expect(outline.contrast, outline.control).toBeGreaterThanOrEqual(MIN_FOCUS_CONTRAST);
+  }
 }

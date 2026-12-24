@@ -127,11 +127,12 @@ apps/server/src/
 ├── services/            # Business logic
 ├── repositories/        # The only code that touches the database
 ├── middleware/          # Request id, logging, origin check
+├── slides/              # Server slide-type registry
 └── db/                  # Database open, migrations, Drizzle schema
 packages/shared/src/
 ├── api-error.ts         # ApiError, ApiErrorCode, ApiErrorDetail
 ├── health.ts            # HealthResponse
-└── slides/registry.ts   # defineSlideType, createSlideRegistry
+└── slides/              # Slide types and registry (defineSlideType, createSlideRegistry)
 ```
 
 ### Frontend layout
@@ -143,6 +144,7 @@ apps/web/src/
 ├── hooks/               # Custom hooks
 ├── services/            # API client
 ├── i18n/                # Typed translations
+├── slides/              # Slide editor modules and their registry
 └── styles/              # Plain CSS theme and global files
 ```
 
@@ -195,6 +197,8 @@ apps/web/src/
   link from the dev log (printed only with `NODE_ENV=development`, the `.env.example` default) or from
   `GET /api/dev/outbox?to=<email>` on the server (for example `to=ada@example.com`).
 - **Local data**: SQLite file at `apps/server/data/synapse.db` (gitignored); override with `DB_PATH`.
+  Uploaded images go under `DATA_DIR/images` (default `apps/server/data`, gitignored; `DATA_DIR` is
+  required in production).
 
 ## Build & Test Commands
 

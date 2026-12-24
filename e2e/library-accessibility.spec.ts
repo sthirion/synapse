@@ -7,10 +7,10 @@ import { DESKTOP, hasHorizontalOverflow, PHONE } from './support/layout';
 import {
   actionsButton,
   announced,
-  archiveByApi,
+  archivePresentationByApi,
   card,
   chooseAction,
-  createByApi,
+  createPresentationByApi,
   pageHeading,
 } from './support/presentations';
 import { applyThemeState, THEME_STATES } from './support/theme';
@@ -41,7 +41,7 @@ test.describe('Library keyboard journey @TEST', () => {
     await createSignedInHost(page, request);
     const api = apiActorOf(page, baseURL);
     const workspace = await createWorkspace(api);
-    await createByApi(api, workspace.id, 'Quiz');
+    await createPresentationByApi(api, workspace.id, 'Quiz');
     await page.goto(`/w/${workspace.id}`);
     const actions = actionsButton(page, 'Quiz');
     const item = card(page, 'Quiz');
@@ -175,9 +175,9 @@ for (const theme of THEME_STATES.slice(0, 2)) {
       await page.goto(`/w/${workspace.id}`);
       await expect(page.getByText('There are no presentations here yet.')).toBeVisible();
       expect(await blockingAxeRules(page)).toEqual([]);
-      await createByApi(api, workspace.id, 'Quiz');
-      const old = await createByApi(api, workspace.id, 'Old quiz');
-      await archiveByApi(api, workspace.id, old.id);
+      await createPresentationByApi(api, workspace.id, 'Quiz');
+      const old = await createPresentationByApi(api, workspace.id, 'Old quiz');
+      await archivePresentationByApi(api, workspace.id, old.id);
       await page.reload();
       await expect(card(page, 'Quiz')).toBeVisible();
 
@@ -239,10 +239,10 @@ test.describe('Library at 320 px @TEST', () => {
       api,
       `${uniqueWorkspaceName()}${'N'.repeat(60)}`.slice(0, 80),
     );
-    await createByApi(api, workspace.id, HTML_TITLE);
-    await createByApi(api, workspace.id, LONG_TITLE);
-    const old = await createByApi(api, workspace.id, LONG_TITLE);
-    await archiveByApi(api, workspace.id, old.id);
+    await createPresentationByApi(api, workspace.id, HTML_TITLE);
+    await createPresentationByApi(api, workspace.id, LONG_TITLE);
+    const old = await createPresentationByApi(api, workspace.id, LONG_TITLE);
+    await archivePresentationByApi(api, workspace.id, old.id);
     await page.goto(`/w/${workspace.id}`);
     const item = card(page, LONG_TITLE);
     await expect(item).toBeVisible();
@@ -301,7 +301,8 @@ test.describe('Library on a wide screen @TEST', () => {
     await createSignedInHost(page, request);
     const api = apiActorOf(page, baseURL);
     const workspace = await createWorkspace(api);
-    for (const title of ['One', 'Two', 'Three']) await createByApi(api, workspace.id, title);
+    for (const title of ['One', 'Two', 'Three'])
+      await createPresentationByApi(api, workspace.id, title);
 
     // When
     await page.goto(`/w/${workspace.id}`);

@@ -9,6 +9,9 @@ import {
 import { createSignedInHost, newHostIdentity, type Host } from '../helpers/host';
 import { waitForMailLink } from '../helpers/outbox';
 
+/** The request methods that change something on the server. */
+export const WRITE_METHODS: ReadonlySet<string> = new Set(['POST', 'PATCH', 'PUT', 'DELETE']);
+
 /** A signed-in browser context's API access: its request context and the origin the server expects. */
 export interface ApiActor {
   readonly request: APIRequestContext;
@@ -91,10 +94,24 @@ export function neverIssuedToken(): string {
   return randomBytes(32).toString('base64url');
 }
 
+/** A `multipart/form-data` body for `callApi`; any other body is sent as JSON. */
+export class MultipartBody {
+  constructor(
+    readonly parts: Readonly<
+      Record<string, { readonly name: string; readonly mimeType: string; readonly buffer: Buffer }>
+    >,
+  ) {}
+}
+
+function bodyOptions(body: unknown) {
+  if (body === undefined) return {};
+  return body instanceof MultipartBody ? { multipart: { ...body.parts } } : { data: body };
+}
+
 /** One API call as `actor`; a status outside 2xx throws `ApiCallError`. A `204` gives `undefined`. */
 export async function callApi(
   actor: ApiActor,
-  method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
+  method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE',
   route: string,
   body?: unknown,
   headers: Readonly<Record<string, string>> = {},
@@ -102,7 +119,7 @@ export async function callApi(
   const response = await actor.request.fetch(route, {
     method,
     headers: { ...headers, Origin: actor.baseURL },
-    ...(body === undefined ? {} : { data: body }),
+    ...bodyOptions(body),
   });
   const parsed: unknown = await response.json().catch(() => undefined);
   if (!response.ok()) {
