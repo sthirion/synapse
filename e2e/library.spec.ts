@@ -5,10 +5,10 @@ import {
   actionsButton,
   alerted,
   announced,
-  archiveByApi,
+  archivePresentationByApi,
   card,
   chooseAction,
-  createByApi,
+  createPresentationByApi,
   deleteByApi,
   pageHeading,
   renameByApi,
@@ -132,7 +132,7 @@ test.describe('Presentation library journeys @TEST', () => {
     // Given
     const { api, workspace } = await ownerWithWorkspace(page, request, baseURL);
     const personalId = await personalWorkspaceId(api);
-    await createByApi(api, workspace.id, 'Travel quiz');
+    await createPresentationByApi(api, workspace.id, 'Travel quiz');
     await page.goto(`/w/${workspace.id}`);
 
     // When
@@ -179,7 +179,7 @@ test.describe('Presentation library journeys @TEST', () => {
     // Given
     const { api, workspace } = await ownerWithWorkspace(page, request, baseURL);
     for (const title of ['Bravo round', 'Alpha round', 'Charlie talk']) {
-      await createByApi(api, workspace.id, title);
+      await createPresentationByApi(api, workspace.id, title);
     }
     await page.goto(`/w/${workspace.id}?sort=size`);
     const titles = page.getByRole('main').getByRole('heading', { level: 2 });
@@ -237,7 +237,7 @@ test.describe('Presentation library journeys @TEST', () => {
     // Given
     const { api, workspace } = await ownerWithWorkspace(page, request, baseURL);
     for (let index = 0; index <= PAGE_SIZE; index += 1) {
-      await createByApi(api, workspace.id, `Deck ${String(index).padStart(2, '0')}`);
+      await createPresentationByApi(api, workspace.id, `Deck ${String(index).padStart(2, '0')}`);
     }
     await page.goto(`/w/${workspace.id}?sort=title`);
     const titles = page.getByRole('main').getByRole('heading', { level: 2 });
@@ -259,10 +259,10 @@ test.describe('Presentation library journeys @TEST', () => {
   }) => {
     // Given
     const { api, workspace } = await ownerWithWorkspace(page, request, baseURL);
-    const renamed = await createByApi(api, workspace.id, 'Shared deck');
-    const gone = await createByApi(api, workspace.id, 'Vanishing deck');
-    const restored = await createByApi(api, workspace.id, 'Returning deck');
-    await archiveByApi(api, workspace.id, restored.id);
+    const renamed = await createPresentationByApi(api, workspace.id, 'Shared deck');
+    const gone = await createPresentationByApi(api, workspace.id, 'Vanishing deck');
+    const restored = await createPresentationByApi(api, workspace.id, 'Returning deck');
+    await archivePresentationByApi(api, workspace.id, restored.id);
     await page.goto(`/w/${workspace.id}`);
     await chooseAction(page, 'Shared deck', 'Rename');
     const rename = page.getByRole('dialog', { name: 'Rename presentation' });
@@ -287,7 +287,7 @@ test.describe('Presentation library journeys @TEST', () => {
 
     // Given
     await expect(card(page, 'Vanishing deck')).toBeVisible();
-    await archiveByApi(api, workspace.id, gone.id);
+    await archivePresentationByApi(api, workspace.id, gone.id);
     await deleteByApi(api, workspace.id, gone.id);
 
     // When
@@ -322,9 +322,9 @@ test.describe('Presentation library journeys @TEST', () => {
   }) => {
     // Given
     const { api, workspace } = await ownerWithWorkspace(page, request, baseURL);
-    await createByApi(api, workspace.id, 'Open deck');
-    const old = await createByApi(api, workspace.id, 'Old deck');
-    await archiveByApi(api, workspace.id, old.id);
+    await createPresentationByApi(api, workspace.id, 'Open deck');
+    const old = await createPresentationByApi(api, workspace.id, 'Old deck');
+    await archivePresentationByApi(api, workspace.id, old.id);
     const viewer = await addMember({ api, workspace, outbox: request, newClientContext }, 'viewer');
     const main = viewer.page.getByRole('main');
     const writes: string[] = [];

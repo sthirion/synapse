@@ -42,3 +42,18 @@ export async function applyThemeState(page: Page, state: ThemeState): Promise<vo
 export async function savedTheme(page: Page): Promise<string | null> {
   return page.evaluate((key) => globalThis.localStorage.getItem(key), THEME_KEY);
 }
+
+/**
+ * Switches an already open tab to another theme state: the next navigation or reload shows it.
+ * `applyThemeState` only seeds the first page of a tab.
+ */
+export async function switchThemeState(page: Page, state: ThemeState): Promise<void> {
+  await page.emulateMedia({ colorScheme: state.scheme });
+  await page.evaluate(
+    ([key, saved]) => {
+      if (saved) globalThis.localStorage.setItem(key, saved);
+      else globalThis.localStorage.removeItem(key);
+    },
+    [THEME_KEY, state.saved ?? ''] as const,
+  );
+}

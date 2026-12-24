@@ -2,6 +2,33 @@
 
 Decisions that shape the features and stories. Newest first. Dates in UTC.
 
+## 2026-12-24: Presentation editor and library
+
+- **Draft and ready slides:** each slide type has a lenient `draftConfig` (shapes and maximum lengths,
+  enforced on every save) and a complete `config` that marks a slide ready. Incomplete slides always
+  save; only starting a session (not built yet) needs ready slides. An image needs alt text unless it
+  is marked decorative, enforced through readiness (`image_alt_required`), never by refusing a save.
+  `content` title and body are kept as typed: no trim on save (line endings are normalised to `\n` and
+  other control characters removed).
+- **Presentation versioning:** one integer `version` per presentation. Every change (rename, slide add,
+  update, delete, duplicate, reorder) sends `If-Match: <version>` and increments it. A missing header
+  is `428 version_required`; a stale one is `409 version_conflict` with who changed it and when.
+  Archive and restore also increment the version but take no `If-Match`. The editor sends one operation
+  at a time and shows a conflict dialog with Reload; there is no merge and no co-editing.
+- **Image cleanup:** only orphaned image files are removed (no slide uses them and no registered
+  reference provider claims them), by the hourly cleanup, 24 hours after upload at the earliest
+  (uploading or copying the same file into the workspace again restarts that period). Presentations and
+  slides never expire: they are removed only by a permanent delete from the archive or by deleting the
+  workspace. A permanent delete removes the presentation and its slides, not the image files; the
+  images no slide uses any more become orphans and the hourly cleanup removes them. It removes a
+  deleted workspace's folder too. Duplicates share images in a workspace; a copy to another workspace
+  copies the files (workspaces never share files).
+- **Data folder:** `DATA_DIR` holds the images (`DATA_DIR/images/<workspaceId>/<imageId>.webp`). The
+  default is `apps/server/data` outside production. It is required in production, where it must point
+  to the persistent volume.
+- **Schema:** the draft schema below is updated in place. The `presentations` and `slides` lines list
+  the shipped columns, and an `images` line is added.
+
 ## 2026-12-22: Workspaces and members
 
 - **Schema refinements:** the draft schema below is updated in place. `workspaces` gains
@@ -117,8 +144,14 @@ memberships      workspace_id, user_id, role (owner|admin|editor|viewer), create
 invitations      id, workspace_id, email (lowercased), role (admin|editor|viewer), token_hash (unique),
                  invited_by_user_id (set null on user delete), expires_at, created_at
                  (unique workspace_id + email)
-presentations    id, workspace_id, created_by, title, settings JSON, theme_id?, created_at, updated_at, archived_at
-slides           id, presentation_id, position, type, config JSON, config_version
+presentations    id, workspace_id (cascade on workspace delete), title, title_search, settings JSON,
+                 version, created_by, updated_by (both set null on user delete), created_at,
+                 updated_at, archived_at
+slides           id, presentation_id (cascade on presentation delete), position, type, config JSON,
+                 config_version, ready, notes, image_id (set null on image delete), image_alt,
+                 image_decorative, created_at, updated_at
+images           id, workspace_id (cascade on workspace delete), sha256, width, height, bytes,
+                 created_by (set null on user delete), created_at (unique workspace_id + sha256)
 sessions         id, presentation_id, workspace_id, host_user_id, join_code, mode (live|self_paced),
                  status, content_snapshot JSON, started_at, ended_at
 participants     id, session_id, nickname, reconnect_token_hash, joined_at
