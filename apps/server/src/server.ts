@@ -5,6 +5,8 @@ import type { SlideRegistry } from '@synapse/shared';
 import type Database from 'better-sqlite3';
 import { getAppVersion } from './app-version.js';
 import { createAppContext } from './app.js';
+import { installGracefulStop } from './graceful-stop.js';
+import { restoreSessions } from './live/restore-sessions.js';
 import { attachLiveServer } from './live/socket-server.js';
 import { loadConfig } from './config.js';
 import { runMigrations } from './db/migrate.js';
@@ -74,9 +76,15 @@ export function startServer({
       return;
     }
     const database = sqlite;
-    function onListenError(error: Error): void {
+    const sessionManager = new SessionManager();
+    function fail(error: unknown): void {
+      // The restored sessions have timers that would write to a closed database.
+      sessionManager.shutdown();
       database.close();
       reject(error);
+    }
+    function onListenError(error: Error): void {
+      fail(error);
     }
     let server: ServerType;
     // One registry for the process: the app and the cleanup job share it, and features register
@@ -115,10 +123,12 @@ export function startServer({
         presentationCopyLimiter: new PresentationCopyLimiter(),
         imageReferences,
         imageStore,
-        sessionManager: new SessionManager(),
+        sessionManager,
         joinFailureLimiter: new FailedTryLimiter(),
         displayFailureLimiter: new FailedTryLimiter(),
       });
+      // Before the port opens, so no client meets a session that is about to be restored.
+      restoreSessions(live);
       server = serve({ fetch: app.fetch, hostname: config.host, port: config.port }, () => {
         server.off('error', onListenError);
         cleanupJob.start();
@@ -132,25 +142,22 @@ export function startServer({
       });
       // `serve` builds a plain HTTP/1 server here; the sockets share its port.
       attachLiveServer(server as Server, live);
+      installGracefulStop(server as Server, {
+        logger,
+        stopWork: () => {
+          const passInFlight = cleanupJob.isRunning();
+          // A running pass returns first; it checks the stop flag between steps.
+          const stopping = cleanupJob.stop();
+          return passInFlight ? stopping : undefined;
+        },
+        closeDatabase: () => {
+          if (database.open) database.close();
+        },
+      });
     } catch (error) {
-      database.close();
-      reject(error);
+      fail(error);
       return;
     }
     server.once('error', onListenError);
-    server.once('close', () => {
-      const closeDatabase = (): void => {
-        if (database.open) database.close();
-      };
-      const passInFlight = cleanupJob.isRunning();
-      const stopping = cleanupJob.stop();
-      if (!passInFlight) {
-        // Nothing to wait for: a caller awaiting server.close() finds the database closed.
-        closeDatabase();
-        return;
-      }
-      // A running pass returns first; it checks the stop flag between steps.
-      void stopping.then(closeDatabase);
-    });
   });
 }

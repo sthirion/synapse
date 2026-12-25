@@ -35,6 +35,7 @@ import { ImageUploadLimiter } from './images/image-upload-limiter.js';
 import type { JoinCodePicker } from './live/join-code.js';
 import { JoinService } from './live/join-service.js';
 import { FailedTryLimiter } from './live/limits.js';
+import { registerLiveImageRoutes } from './live/live-image-routes.js';
 import { registerLiveRoutes } from './live/live-routes.js';
 import { SessionManager } from './live/session-manager.js';
 import { createResponseRepository } from './live/response-repository.js';
@@ -188,7 +189,7 @@ export function createAppContext({
   imageReferences = new ImageReferenceRegistry(),
   imagePipeline = createSharpPipeline(),
   imageStore = createImageStore(config.dataDir),
-  sessionManager = new SessionManager(),
+  sessionManager = new SessionManager(() => (now?.() ?? new Date()).getTime()),
   pickJoinCode,
   joinFailureLimiter = new FailedTryLimiter(),
   displayFailureLimiter = new FailedTryLimiter(),
@@ -347,6 +348,11 @@ export function createAppContext({
     secureCookies: config.nodeEnv === 'production',
     joinLimiter: joinFailureLimiter === false ? undefined : joinFailureLimiter,
     displayLimiter: displayFailureLimiter === false ? undefined : displayFailureLimiter,
+  });
+
+  registerLiveImageRoutes(app, {
+    access: { auth: gateway, memberships: workspaceRepository, repository: sessionRepository },
+    images: imageService,
   });
 
   registerRoutes?.(app);

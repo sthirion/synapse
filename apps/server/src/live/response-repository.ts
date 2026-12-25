@@ -21,7 +21,7 @@ export interface SlideResponseRow {
 /** The only code that touches the responses table. */
 export interface ResponseRepository {
   find(participantId: string, slideId: string): { payload: unknown } | undefined;
-  /** Answers of active participants only, by first submission, then participant. */
+  /** Answers of active participants only, by first submission, then id. */
   listForSlide(sessionId: string, slideId: string): SlideResponseRow[];
   /** Counts active participants only. */
   countForSlide(sessionId: string, slideId: string): number;
@@ -57,7 +57,7 @@ export function createResponseRepository(db: Database): ResponseRepository {
         .from(responses)
         .innerJoin(participants, itsParticipant)
         .where(activeOnSlide(sessionId, slideId))
-        .orderBy(asc(responses.submittedAt), asc(responses.participantId))
+        .orderBy(asc(responses.submittedAt), asc(responses.id))
         .all();
     },
 

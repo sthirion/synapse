@@ -67,6 +67,7 @@ const CREATE_ITEMS: FixtureMigration = {
     'CREATE TABLE items (id TEXT PRIMARY KEY);',
     'CREATE TABLE users (id TEXT PRIMARY KEY);',
     'CREATE TABLE workspaces (id TEXT PRIMARY KEY, owner_user_id TEXT, kind TEXT);',
+    'CREATE TABLE sessions (id TEXT PRIMARY KEY, workspace_id TEXT, host_user_id TEXT, status TEXT, started_at INTEGER);',
   ].join('\n--> statement-breakpoint\n'),
 };
 const CREATE_TAGS: FixtureMigration = {

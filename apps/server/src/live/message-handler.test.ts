@@ -67,6 +67,24 @@ describe('createMessageHandler', () => {
     expect(t.execute).toHaveBeenCalledOnce();
   });
 
+  it('ignores a command once the server stop has begun, without an ack', () => {
+    const execute = vi.fn();
+    const ack = vi.fn();
+    const handle = createMessageHandler({
+      sessionId: SESSION,
+      credential: HOST,
+      access: { now: () => 0 } as unknown as AccessDeps,
+      runtime: { execute, end: vi.fn(), respond: vi.fn() },
+      client: { disconnect: vi.fn() },
+      logger: silentLogger(),
+      stopped: () => true,
+    });
+
+    handle('control', { cmd: 'next' }, ack);
+
+    expect([execute.mock.calls.length, ack.mock.calls.length]).toEqual([0, 0]);
+  });
+
   it('runs the finish step after the ack', () => {
     const order: string[] = [];
     const t = setup({

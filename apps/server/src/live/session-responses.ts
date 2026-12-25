@@ -13,7 +13,7 @@ import { ZodError } from 'zod';
 import type { Logger } from '../logger.js';
 import { ResponseQueue, type Settled, type WaitingAnswer } from './response-queue.js';
 import type { ResponseRepository } from './response-repository.js';
-import { safeError } from './safe-error.js';
+import { errorReason, safeError } from './safe-error.js';
 import type { SessionRepository } from './session-repository.js';
 import type { LiveClient } from './session-runtime.js';
 import { SlideResults } from './slide-results.js';
@@ -65,24 +65,29 @@ export class SessionResponses {
   /** What every host holds; `undefined` when the next `counts` has to be sent anyway. */
   private sentCounts: CountsEvent | undefined;
   private disposed = false;
+  /** While set, a log line holds only the event, the session id, counts and a reason. */
+  private strict = false;
 
   constructor(private readonly options: SessionResponsesOptions) {
     const { sessionId, responses, logger, now } = options;
     this.queue = new ResponseQueue({
       write: (rows) => {
         responses.save(rows);
-        logger.info('live_responses_stored', { sessionId, size: rows.length, result: 'ok' });
+        logger.info('live_responses_stored', {
+          sessionId,
+          size: rows.length,
+          ...(this.strict ? {} : { result: 'ok' }),
+        });
       },
       onStored: (answers) => this.stored(answers),
       onBatchFailed: (size, error) =>
-        logger.error('live_responses_batch_failed', { sessionId, size, error: safeError(error) }),
-      onAnswerFailed: ({ slideId, participantId }, error) =>
-        logger.error('live_response_failed', {
+        logger.error('live_responses_batch_failed', {
           sessionId,
-          slideId,
-          participantId,
-          error: safeError(error),
+          size,
+          ...this.describe(error),
         }),
+      onAnswerFailed: ({ slideId, participantId }, error) =>
+        this.failed('live_response_failed', error, { slideId, participantId }),
       onSettleFailed: (error) => this.failed('live_response_ack_failed', error),
     });
     this.countsThrottle = new Throttle(COUNTS_THROTTLE_MS, now, () => this.sendCounts());
@@ -143,6 +148,30 @@ export class SessionResponses {
   /** Stores the waiting answers, before anything that depends on them. */
   flush(): void {
     this.queue.flush();
+  }
+
+  /** Runs a step of a stop, a restore or an automatic ending with the short log lines. */
+  strictly(step: () => void): void {
+    const before = this.strict;
+    this.strict = true;
+    try {
+      step();
+    } finally {
+      this.strict = before;
+    }
+  }
+
+  /** Builds the results of the current slide from the stored answers, ahead of the first client. */
+  restore(): void {
+    this.guard('live_results_failed', () => void this.resultsBoard());
+  }
+
+  failed(event: string, error: unknown, ids: Record<string, string> = {}): void {
+    this.options.logger.error(event, {
+      sessionId: this.options.sessionId,
+      ...(this.strict ? {} : ids),
+      ...this.describe(error),
+    });
   }
 
   /** The stored answers of the current slide or a slide about to be entered, by participant. */
@@ -351,11 +380,7 @@ export class SessionResponses {
     }
   }
 
-  private failed(event: string, error: unknown, ids: Record<string, string> = {}): void {
-    this.options.logger.error(event, {
-      sessionId: this.options.sessionId,
-      ...ids,
-      error: safeError(error),
-    });
+  private describe(error: unknown): Record<string, unknown> {
+    return this.strict ? { reason: errorReason(error) } : { error: safeError(error) };
   }
 }

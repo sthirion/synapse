@@ -49,13 +49,20 @@ function cookieOf(cookieHeader: string | undefined, name: string): string | unde
   return cookieHeader ? parseCookies(cookieHeader, name)[name] : undefined;
 }
 
-function mayHost(deps: AccessDeps, workspaceId: string, userId: string): boolean {
+function mayHost(
+  deps: Pick<AccessDeps, 'memberships'>,
+  workspaceId: string,
+  userId: string,
+): boolean {
   const membership = deps.memberships.findMembership(workspaceId, userId);
   return membership !== undefined && can(membership.role, 'session.run', membership.kind);
 }
 
+/** What identifying a caller reads; no socket, no manager. */
+export type CallerDeps = Pick<AccessDeps, 'auth' | 'memberships' | 'repository'>;
+
 async function credentialOf(
-  deps: AccessDeps,
+  deps: CallerDeps,
   sessionId: string,
   role: LiveRole,
   cookieHeader: string | undefined,
@@ -87,7 +94,10 @@ async function credentialOf(
 }
 
 /** Whether the session or the participant changed since the credential was accepted. */
-export function recheck(deps: AccessDeps, { sessionId, credential }: Admission): Recheck {
+export function recheck(
+  deps: Pick<AccessDeps, 'repository'>,
+  { sessionId, credential }: Admission,
+): Recheck {
   const row = deps.repository.findAccess(sessionId);
   if (!row || row.status === 'ended') {
     return { result: 'ended', reason: row?.endedReason ?? 'host' };
@@ -100,6 +110,25 @@ export function recheck(deps: AccessDeps, { sessionId, credential }: Admission):
     return { result: 'replaced' };
   }
   return { result: 'ok' };
+}
+
+/**
+ * The workspace of an active session, when the cookies hold at least one valid credential of it:
+ * an active participant, the current display link or the host. An invalid one never hides a valid
+ * one. `undefined` for everything else, without saying why.
+ */
+export async function viewerWorkspace(
+  deps: CallerDeps,
+  sessionId: string,
+  cookieHeader: string | undefined,
+): Promise<string | undefined> {
+  // The host last: only that check is asynchronous.
+  for (const role of ['participant', 'display', 'host'] as const) {
+    const credential = await credentialOf(deps, sessionId, role, cookieHeader);
+    if (!credential || recheck(deps, { sessionId, credential }).result !== 'ok') continue;
+    return deps.repository.findAccess(sessionId)?.workspaceId;
+  }
+  return undefined;
 }
 
 /** The handshake checks in their order; the first failure answers. */

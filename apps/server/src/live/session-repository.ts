@@ -1,5 +1,5 @@
 import type { EndedReason, SessionContentSnapshot, SessionState } from '@synapse/shared';
-import { and, asc, count, desc, eq, isNull, ne } from 'drizzle-orm';
+import { and, asc, count, desc, eq, isNull, ne, sql } from 'drizzle-orm';
 import type { Database } from '../db/database.js';
 import { participants, sessionImages, sessions, users } from '../db/schema.js';
 
@@ -74,6 +74,24 @@ export interface RuntimeSessionRow {
   state: SessionState;
 }
 
+/** An active session as the time limits and the restore read it first: no stored JSON. */
+export interface RunningSessionRow {
+  id: string;
+  workspaceId: string;
+  hostUserId: string | null;
+  startedAt: Date;
+}
+
+/** An active session with its JSON as stored text, so one broken row fails on its own. */
+export interface StoredSessionRow {
+  id: string;
+  title: string;
+  status: 'lobby' | 'live';
+  joinCode: string | null;
+  contentSnapshot: string;
+  state: string;
+}
+
 /** The only code that touches the session, participant and session image tables. */
 export interface SessionRepository {
   findAccess(sessionId: string): SessionAccessRow | undefined;
@@ -98,7 +116,14 @@ export interface SessionRepository {
   find(workspaceId: string, sessionId: string): SessionRow | undefined;
   /** Active sessions of one workspace, newest first, ties by id. */
   listActive(workspaceId: string): ActiveSessionListRow[];
-  end(sessionId: string, at: Date, reason: 'host'): void;
+  /** False when there is no active row to end. */
+  end(sessionId: string, at: Date, reason: EndedReason): boolean;
+  /** Every active session of every workspace. */
+  listRunning(): RunningSessionRow[];
+  /** `undefined` for an ended or unknown session. */
+  findStored(sessionId: string): StoredSessionRow | undefined;
+  /** Whether the session's snapshot shows the image. */
+  hasImage(sessionId: string, imageId: string): boolean;
   setDisplayTokenHash(sessionId: string, tokenHash: string): void;
   /** Ends, with reason `host`, every active session whose host account is gone. */
   endWithoutHost(at: Date): void;
@@ -272,10 +297,52 @@ function build(db: Database): SessionRepository {
     },
 
     end(sessionId, at, reason) {
-      db.update(sessions)
+      const result = db
+        .update(sessions)
         .set({ status: 'ended', joinCode: null, endedAt: at, endedReason: reason })
         .where(and(eq(sessions.id, sessionId), notEnded))
         .run();
+      return result.changes > 0;
+    },
+
+    listRunning() {
+      return db
+        .select({
+          id: sessions.id,
+          workspaceId: sessions.workspaceId,
+          hostUserId: sessions.hostUserId,
+          startedAt: sessions.startedAt,
+        })
+        .from(sessions)
+        .where(notEnded)
+        .all();
+    },
+
+    findStored(sessionId) {
+      const row = db
+        .select({
+          id: sessions.id,
+          title: sessions.title,
+          status: sessions.status,
+          joinCode: sessions.joinCode,
+          // As SQL, so the column is not decoded here.
+          contentSnapshot: sql<string>`${sessions.contentSnapshot}`,
+          state: sql<string>`${sessions.state}`,
+        })
+        .from(sessions)
+        .where(and(eq(sessions.id, sessionId), notEnded))
+        .get();
+      if (!row || row.status === 'ended') return undefined;
+      return { ...row, status: row.status };
+    },
+
+    hasImage(sessionId, imageId) {
+      const row = db
+        .select({ imageId: sessionImages.imageId })
+        .from(sessionImages)
+        .where(and(eq(sessionImages.sessionId, sessionId), eq(sessionImages.imageId, imageId)))
+        .get();
+      return row !== undefined;
     },
 
     endWithoutHost(at) {

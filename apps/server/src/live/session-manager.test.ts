@@ -89,6 +89,43 @@ describe('SessionManager', () => {
     expect(manager.all()).toEqual([session('s2', 'w2')]);
   });
 
+  it('counts the time without a host from the add, then from when the last one left', () => {
+    let now = 5;
+    const manager = new SessionManager(() => now);
+    manager.add(session('s1'));
+    const added = manager.hostAbsentSince('s1');
+
+    manager.hostsChanged('s1', 1);
+    const present = manager.hostAbsentSince('s1');
+    now = 9;
+    manager.hostsChanged('s1', 0);
+    now = 20;
+    manager.hostsChanged('s1', 0);
+
+    expect([added, present, manager.hostAbsentSince('s1')]).toEqual([5, undefined, 9]);
+  });
+
+  it('keeps no time for a session it does not hold', () => {
+    const manager = new SessionManager();
+
+    manager.hostsChanged('s1', 0);
+
+    expect(manager.hostAbsentSince('s1')).toBeUndefined();
+  });
+
+  it('stops every runtime for a server stop without ending a session', () => {
+    const manager = new SessionManager();
+    manager.add(session('s1'));
+    const stop = vi.fn();
+    manager.runtime('s1', () => ({ stop }) as unknown as SessionRuntime);
+
+    manager.stop();
+
+    expect(stop).toHaveBeenCalledOnce();
+    expect(manager.existingRuntime('s1')).toBeUndefined();
+    expect(manager.get('s1')).toBeDefined();
+  });
+
   it('stops every timer on shutdown', () => {
     const manager = new SessionManager();
     manager.add(session('s1'));
@@ -138,6 +175,19 @@ describe('endSessionsOfDeletedUser', () => {
     endSessionsOfDeletedUser(f.manager, f.repository, GRACE, new Date(5));
 
     expect(stored()).toEqual(before);
+  });
+
+  it('ends a restored session without a host account, which the write above ended', () => {
+    const manager = new SessionManager();
+    manager.add({ sessionId: 'restored', workspaceId: 'w1', hostUserId: null });
+    const repository = {
+      exists: () => true,
+      endWithoutHost: () => {},
+    } as unknown as SessionRepository;
+
+    endSessionsOfDeletedUser(manager, repository, 'u1', new Date(5));
+
+    expect(manager.all()).toEqual([]);
   });
 
   it('ends the hosted sessions and those whose row is gone in the manager, no others', () => {

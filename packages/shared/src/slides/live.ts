@@ -3,6 +3,7 @@ import type { Phase } from '../live/phase.js';
 export interface SlideAggregator<TResponse, TResults> {
   /** Also replaces a changed answer. */
   add(participantId: string, response: TResponse): void;
+  /** Must accept an unknown participant: it is also called to take back an `add` that threw. */
   remove(participantId: string): void;
   results(): TResults;
 }
