@@ -510,6 +510,8 @@ export function mapError(error: unknown): MappedError {
 export function describeUnexpected(error: unknown): Record<string, unknown> {
   // Its message names the stored slide type, which must stay out of the log.
   if (error instanceof UnknownSlideTypeError) return { name: error.name };
+  // A JSON parse error quotes what it could not read, which may be a stored value.
+  if (error instanceof SyntaxError) return { name: error.name };
   if (error instanceof Error && error.cause !== undefined && !(error.cause instanceof Error)) {
     return { name: 'NonError', type: typeof error.cause };
   }

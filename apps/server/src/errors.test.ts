@@ -342,6 +342,12 @@ describe('describeUnexpected', () => {
     expect(described).toEqual({ name: 'UnknownSlideTypeError' });
   });
 
+  it('describes a SyntaxError by its name only, since its message quotes the input', () => {
+    const described = describeUnexpected(new SyntaxError('"zq-marker" is not valid JSON'));
+
+    expect(described).toEqual({ name: 'SyntaxError' });
+  });
+
   it('keeps the details of an Error whose cause is an Error', () => {
     const described = describeUnexpected(new Error('outer', { cause: new Error('inner') }));
     expect(described).toMatchObject({ name: 'Error', message: 'outer' });

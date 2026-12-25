@@ -32,7 +32,7 @@ export const DEADLINE_RETRY_MS = 1000;
 const MAX_TIMER_MS = 2_147_483_647;
 
 export type ClientIdentity =
-  | { role: 'host'; userId: string }
+  | { role: 'host'; userId: string; authSessionId?: string }
   | { role: 'participant'; participantId: string; nickname: string }
   | { role: 'display' };
 
@@ -54,6 +54,8 @@ export interface RuntimeDeps {
   now: () => number;
   /** Called once the session has ended, so the manager forgets it. */
   onEnded: () => void;
+  /** Called when a host socket joins or leaves, with the number that stay. */
+  onHostsChanged?: (count: number) => void;
 }
 
 export interface CommandOutcome {
@@ -123,6 +125,7 @@ export class SessionRuntime {
       client.send('participants', this.participantsFor(this.readParticipants(), identity.role));
     }
     this.clients.add(client);
+    if (identity.role === 'host') this.hostsChanged();
     this.answers.connected(client);
   }
 
@@ -133,7 +136,41 @@ export class SessionRuntime {
   }
 
   leave(client: LiveClient): void {
-    this.clients.delete(client);
+    if (this.clients.delete(client) && client.identity.role === 'host') this.hostsChanged();
+  }
+
+  /** Disconnects the host sockets whose user may no longer host. */
+  dropHosts(lostRights: (identity: Extract<ClientIdentity, { role: 'host' }>) => boolean): void {
+    for (const client of this.clientsWhere(
+      (identity) => identity.role === 'host' && lostRights(identity),
+    )) {
+      this.drop(client);
+    }
+  }
+
+  /** Stores the waiting answers ahead of an automatic ending. */
+  flushForEnding(): void {
+    this.answers.strictly(() => this.answers.flush());
+  }
+
+  /** Right after a restart: closes a slide whose time ran out and rebuilds its results. */
+  restore(): void {
+    this.answers.strictly(() => {
+      const { phase, deadline } = this.state;
+      if (this.status === 'live' && phase === 'open' && deadline !== null) {
+        if (deadline <= this.deps.now()) {
+          clearTimeout(this.deadlineTimer);
+          this.onDeadline();
+        }
+      }
+      if (!this.disposed) this.answers.restore();
+    });
+  }
+
+  /** For a server stop: stores and acks the waiting answers, then stops the timers. */
+  stop(): void {
+    this.flushForEnding();
+    this.dispose();
   }
 
   /** Throws when a view or the write fails; nothing has changed or been sent then. */
@@ -169,18 +206,23 @@ export class SessionRuntime {
   /** Tells everyone the session is over and disconnects them. */
   end(reason: EndedReason): void {
     if (this.disposed) return;
+    const automatic = reason !== 'host';
     // Their acks go out before `ended`.
-    this.answers.flush();
+    if (automatic) this.flushForEnding();
+    else this.answers.flush();
     this.dispose();
     for (const client of [...this.clients]) {
       client.send('ended', { reason });
       this.drop(client);
     }
-    this.deps.logger.info('live_session_ended', { sessionId: this.sessionId, result: reason });
+    this.deps.logger.info('live_session_ended', {
+      sessionId: this.sessionId,
+      ...(automatic ? { reason } : { result: reason }),
+    });
     this.deps.onEnded();
   }
 
-  /** Stops the timers and drops waiting answers; used when the server closes. */
+  /** Stops the timers and drops waiting answers. */
   dispose(): void {
     this.disposed = true;
     clearTimeout(this.deadlineTimer);
@@ -273,8 +315,12 @@ export class SessionRuntime {
   }
 
   private drop(client: LiveClient): void {
-    this.clients.delete(client);
+    this.leave(client);
     client.disconnect();
+  }
+
+  private hostsChanged(): void {
+    this.deps.onHostsChanged?.(this.clientsWhere((identity) => identity.role === 'host').length);
   }
 
   private readParticipants() {
@@ -360,10 +406,7 @@ export class SessionRuntime {
       if (result.kind !== 'change') this.scheduleDeadline();
       else if (!this.commit(result, now)) this.end('host');
     } catch (error) {
-      this.deps.logger.error('live_deadline_failed', {
-        sessionId: this.sessionId,
-        error: safeError(error),
-      });
+      this.answers.failed('live_deadline_failed', error);
       this.armDeadline(DEADLINE_RETRY_MS);
     }
   }

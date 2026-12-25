@@ -15,6 +15,9 @@ export function endSessionsOfDeletedUser(
   // The deletion has cleared `host_user_id`, so the rows are found by having no host.
   repository.endWithoutHost(now);
   for (const { sessionId, hostUserId } of manager.all()) {
-    if (hostUserId === userId || !repository.exists(sessionId)) manager.end(sessionId);
+    // A restored session without a host was ended by the line above, with every other such row.
+    if (hostUserId === userId || hostUserId === null || !repository.exists(sessionId)) {
+      manager.end(sessionId);
+    }
   }
 }

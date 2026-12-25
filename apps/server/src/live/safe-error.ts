@@ -9,6 +9,12 @@ export function safeError(error: unknown): { name: string; code?: string } {
   return { name: error.name, ...(code === undefined ? {} : { code }) };
 }
 
+/** The one word an error gets on a line that holds only ids, counts and a reason. */
+export function errorReason(error: unknown): string {
+  const { name, code } = safeError(error);
+  return code ?? name;
+}
+
 function codeOf(error: unknown): string | undefined {
   const code = (error as { code?: unknown } | null | undefined)?.code;
   return typeof code === 'string' ? code : undefined;

@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { describe, expect, it, vi } from 'vitest';
-import { mapError } from '../errors.js';
+import { describeUnexpected, mapError } from '../errors.js';
 import { createLogger } from '../logger.js';
 import type { AppEnv } from '../middleware.js';
 import { ADA, WORKSPACE_ID } from '../presentations/presentation-test-support.js';
@@ -57,6 +57,38 @@ function setup({ secureCookies = false } = {}) {
 }
 
 const cookieOf = (response: Response): string => response.headers.getSetCookie()[0] ?? '';
+
+describe('a stored state that is not JSON (AC-10)', () => {
+  it.each(['lookup', 'join'] as const)('keeps it out of the log of a %s', async (route) => {
+    const f = createLiveFixture();
+    const session = f.sessions.start(WORKSPACE_ID, ADA, f.addPresentation());
+    f.sqlite.prepare("UPDATE sessions SET state = 'zq-marker'").run();
+    const logged: string[] = [];
+    const app = new Hono<AppEnv>();
+    // As the app logs an unexpected error.
+    app.onError((error, c) => {
+      logged.push(JSON.stringify(describeUnexpected(error)));
+      const mapped = mapError(error);
+      return c.json(mapped.body, mapped.status);
+    });
+    registerLiveRoutes(app, {
+      service: new JoinService({ repository: f.repository, maxParticipants: 500 }),
+      logger: createLogger({ level: 'debug', write: (line) => logged.push(line) }),
+      secureCookies: false,
+    });
+    const code = session.joinCode ?? '';
+
+    const response = await (route === 'lookup'
+      ? app.request(`/api/live/codes/${code}`)
+      : app.request('/api/live/join', {
+          method: 'POST',
+          body: JSON.stringify({ code, nickname: 'Ada' }),
+        }));
+
+    expect(response.status).toBe(500);
+    expect(logged).toEqual(['{"name":"SyntaxError"}']);
+  });
+});
 
 describe('join route', () => {
   it('answers 201 with the participant cookie and no-store', async () => {

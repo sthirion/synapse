@@ -6,8 +6,10 @@ import { authenticate, recheck, type AccessDeps, type Admission } from './access
 import { createMessageHandler } from './message-handler.js';
 import { isAllowedConnection } from './origin.js';
 import type { ResponseRepository } from './response-repository.js';
+import { createSessionRuntime } from './runtime-factory.js';
 import { safeError } from './safe-error.js';
-import { SessionRuntime, type LiveClient } from './session-runtime.js';
+import { startSessionChecks } from './session-limits.js';
+import type { LiveClient, SessionRuntime } from './session-runtime.js';
 
 export const LIVE_NAMESPACE = '/live';
 export const MAX_MESSAGE_BYTES = 16_384;
@@ -45,9 +47,35 @@ function isAllowedRequest(request: IncomingMessage, publicOrigin: string): boole
   );
 }
 
+/** How often a stopping server closes the HTTP connections that have gone idle. */
+export const IDLE_SWEEP_MS = 100;
+
 /**
- * Serves the `/live` namespace on the app's HTTP server. `server.close()` also disconnects the
- * sockets and stops the session timers, because Node's `close` event waits for open connections.
+ * Closes the listener, but lets idle connections live until the first sweep when `keepIdle` is set:
+ * a polling client fetches what was buffered for it over one of them.
+ */
+function closeListener(
+  server: HttpServer,
+  keepIdle: boolean,
+  callback: ((error?: Error) => void) | undefined,
+  close: HttpServer['close'],
+): HttpServer {
+  const closeIdle = server.closeIdleConnections.bind(server);
+  // Node's `close()` would drop the idle connections at once.
+  if (keepIdle) server.closeIdleConnections = () => {};
+  const closing = close(callback);
+  server.closeIdleConnections = closeIdle;
+  // A connection that finishes its request later is not closed by Node itself.
+  const sweep = setInterval(closeIdle, IDLE_SWEEP_MS);
+  sweep.unref();
+  server.once('close', () => clearInterval(sweep));
+  return closing;
+}
+
+/**
+ * Serves the `/live` namespace on the app's HTTP server and runs the session time limits.
+ * `server.close()` stops in this order: nothing new is accepted, the waiting answers are stored and
+ * acked, the sockets are disconnected, and running requests finish.
  */
 export function attachLiveServer(
   server: HttpServer,
@@ -60,23 +88,42 @@ export function attachLiveServer(
     maxHttpBufferSize: MAX_MESSAGE_BYTES,
     perMessageDeflate: false,
     serveClient: false,
-    allowRequest: (request, callback) => callback(null, isAllowedRequest(request, publicOrigin)),
+    allowRequest: (request, callback) =>
+      callback(null, !closed && isAllowedRequest(request, publicOrigin)),
   });
   io.attach(server);
+  const live = io.of(LIVE_NAMESPACE);
+  // Only once it listens: a server that cannot take its port is never closed.
+  let stopChecks = (): void => {};
+  const startChecks = (): void => {
+    stopChecks = startSessionChecks(deps);
+  };
+  if (server.listening) startChecks();
+  else server.once('listening', startChecks);
+  const connections = new Set<Socket['conn']>();
+  io.engine.on('connection', (connection: Socket['conn']) => {
+    connections.add(connection);
+    connection.once('close', () => connections.delete(connection));
+  });
 
   const close = server.close.bind(server);
   server.close = (callback) => {
+    if (closed) return close(callback);
     closed = true;
-    manager.shutdown();
-    // Closes the transports, so clients see a dropped connection and reconnect after a restart.
-    io.engine.close();
-    return close(callback);
+    stopChecks();
+    const connected = io.engine.clientsCount > 0;
+    manager.stop();
+    // Sends what is buffered, the acks first, and then closes each connection.
+    live.disconnectSockets(true);
+    // Also the connections that never joined the namespace.
+    for (const connection of connections) connection.close();
+    server.once('close', () => io.engine.close());
+    return closeListener(server, connected, callback, close);
   };
 
   // Only `/live` is used; Socket.IO accepts the main namespace unless it is refused.
   io.use((_socket, next) => next(new Error('unauthorized')));
 
-  const live = io.of(LIVE_NAMESPACE);
   const admissions = new WeakMap<Socket, Admission>();
   /**
    * One `/live` handshake per connection, so one connection can neither multiply its sockets nor
@@ -87,6 +134,7 @@ export function attachLiveServer(
   const admit = async (socket: Socket): Promise<string | undefined> => {
     if (used.has(socket.conn)) return 'unauthorized';
     used.add(socket.conn);
+    if (closed) return 'unavailable';
     try {
       const found = await authenticate(
         deps,
@@ -116,18 +164,16 @@ export function attachLiveServer(
     manager.runtime(sessionId, () => {
       const row = deps.repository.findRuntime(sessionId);
       if (!row) throw new Error('A held session has no active row.');
-      return new SessionRuntime(row, {
-        repository: deps.repository,
-        responses: deps.responses,
-        registry: deps.registry,
-        logger,
-        now: deps.now,
-        onEnded: () => manager.remove(sessionId),
-      });
+      return createSessionRuntime(deps, row);
     });
 
   const join = (socket: Socket, admission: Admission): void => {
     const { sessionId, credential } = admission;
+    // The stop began between the handshake and here.
+    if (closed) {
+      socket.disconnect(true);
+      return;
+    }
     // No await from here to the join: nothing can change in between.
     const checked = recheck(deps, admission);
     if (checked.result !== 'ok') {
@@ -155,6 +201,7 @@ export function attachLiveServer(
         runtime,
         client,
         logger,
+        stopped: () => closed,
       }),
     );
     socket.on('disconnect', () => runtime.leave(client));

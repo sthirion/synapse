@@ -28,13 +28,23 @@ export class SlideResults {
     return this.aggregator === undefined;
   }
 
+  /** A stored answer the slide type cannot take is left out; the others still count. */
   rebuild(): void {
     this.attempt(() => {
       const aggregator = this.source.create();
+      let failure: { error: unknown } | undefined;
       for (const { participantId, payload } of this.source.answers()) {
-        aggregator.add(participantId, payload);
+        try {
+          aggregator.add(participantId, payload);
+        } catch (error) {
+          failure ??= { error };
+          // Takes back whatever the failed call kept; a second throw breaks the whole aggregate.
+          aggregator.remove(participantId);
+        }
       }
       this.aggregator = aggregator;
+      // Once per rebuild, however many answers failed.
+      if (failure) this.source.failed(failure.error);
     });
   }
 

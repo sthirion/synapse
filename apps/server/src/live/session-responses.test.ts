@@ -1204,29 +1204,31 @@ describe('failing slide types (AC-11)', () => {
     });
   };
 
-  it.each(['create', 'add', 'results'] as const)(
-    'keeps storing and controlling the session when %s throws',
-    (member) => {
-      const f = failing(member);
-      const acks = f.answer(f.ada.id, 1);
-      settled();
-      const outcome = f.run({ cmd: 'closeAnswers' });
-      f.run({ cmd: 'next' });
-      f.run({ cmd: 'prev' });
-      settled();
-      f.clear();
+  it.each([
+    ['create', []],
+    // A rebuild leaves out the answer that throws, so there are results without it.
+    ['add', ['results']],
+    ['results', []],
+  ] as const)('keeps storing and controlling the session when %s throws', (member, results) => {
+    const f = failing(member);
+    const acks = f.answer(f.ada.id, 1);
+    settled();
+    const outcome = f.run({ cmd: 'closeAnswers' });
+    f.run({ cmd: 'next' });
+    f.run({ cmd: 'prev' });
+    settled();
+    f.clear();
 
-      const screen = f.connectDisplay();
-      const host = f.connectHost();
+    const screen = f.connectDisplay();
+    const host = f.connectHost();
 
-      expect(acks).toEqual([OK]);
-      expect(outcome.ack).toEqual(OK);
-      expect(names(screen)).toEqual(['state', 'participants']);
-      expect(names(host)).toEqual(['state', 'participants', 'counts']);
-      expect(logged(f, 'error', 'live_aggregator_failed').length).toBeGreaterThan(0);
-      expect(JSON.stringify(vi.mocked(f.logger.error).mock.calls)).not.toContain('marker-');
-    },
-  );
+    expect(acks).toEqual([OK]);
+    expect(outcome.ack).toEqual(OK);
+    expect(names(screen)).toEqual(['state', 'participants', ...results]);
+    expect(names(host)).toEqual(['state', 'participants', 'counts', ...results]);
+    expect(logged(f, 'error', 'live_aggregator_failed').length).toBeGreaterThan(0);
+    expect(JSON.stringify(vi.mocked(f.logger.error).mock.calls)).not.toContain('marker-');
+  });
 
   it('removes the participant although remove throws', () => {
     const f = failing('remove');

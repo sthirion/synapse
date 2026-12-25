@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ResponseQueue } from './response-queue.js';
 import {
   OK,
   contentSlide,
@@ -590,26 +589,27 @@ describe('answers that cannot be stored (AC-5)', () => {
     expect(acked).toBe(false);
   });
 
-  it('drops waiting answers without an error when the server closes', async () => {
+  it('stores and acks waiting answers when the server closes', async () => {
     // Given
     const room = await liveRoom([slide('answering')]);
     const held = holdAnswers();
-    const clear = vi.spyOn(ResponseQueue.prototype, 'clear');
-    room.phone.socket.emit('respond', { slideId: room.slideId, payload: ANSWER });
+    let acked = false;
+    room.phone.socket.emit('respond', { slideId: room.slideId, payload: ANSWER }, () => {
+      acked = true;
+    });
     await held.accepted();
     const cleared = vi.spyOn(globalThis, 'clearTimeout');
-    const from = room.t.lines.length;
 
     // When
     await new Promise((resolve) => room.t.server.close(resolve));
-    await room.phone.next('disconnect');
+    const reason = await room.phone.next('disconnect');
 
     // Then
-    expect(clear).toHaveBeenCalledOnce();
+    expect(acked).toBe(true);
+    expect(reason).toBe('io server disconnect');
     expect(held.timers).toHaveLength(1);
     expect(cleared).toHaveBeenCalledWith(held.timers[0]);
-    expect(storedResponses(room.t)).toEqual([]);
-    expect(room.t.lines.slice(from).filter((line) => line.includes('live_response'))).toEqual([]);
+    expect(storedResponses(room.t)).toHaveLength(1);
   });
 });
 

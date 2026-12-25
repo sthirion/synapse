@@ -10,6 +10,8 @@ export interface MessageHandlerOptions extends Admission {
   runtime: Pick<SessionRuntime, 'execute' | 'end' | 'respond'>;
   client: Pick<LiveClient, 'disconnect'>;
   logger: Logger;
+  /** True once the server stop has begun: nothing is accepted or acked any more. */
+  stopped?: () => boolean;
 }
 
 /** Handles everything one socket sends. Nothing thrown here reaches the caller. */
@@ -20,6 +22,7 @@ export function createMessageHandler({
   runtime,
   client,
   logger,
+  stopped,
 }: MessageHandlerOptions): (event: string, ...args: unknown[]) => void {
   const limiter = new MessageLimiter(access.now);
   const { role } = credential;
@@ -56,6 +59,7 @@ export function createMessageHandler({
   };
 
   return (event, ...args) => {
+    if (stopped?.()) return;
     // Socket.IO appends the ack function; a client cannot send one.
     const last = args.at(-1);
     const respond =
