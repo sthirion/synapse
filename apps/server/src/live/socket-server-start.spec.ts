@@ -6,6 +6,7 @@ import path from 'node:path';
 import { sessionResponse } from '@synapse/shared';
 import { io as connectClient, type Socket } from 'socket.io-client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fixtureRegistry } from '../../test/fixtures/slide-types.js';
 import { openSqlite } from '../db/sqlite.js';
 import { startServer } from '../server.js';
 import {
@@ -18,7 +19,6 @@ import {
   freePort,
   sessionCookiePair,
 } from '../test-support.js';
-import { fixtureRegistry } from './live-runtime-test-support.js';
 import { SessionRuntime } from './session-runtime.js';
 
 const DEADLINE_MS = 1000;

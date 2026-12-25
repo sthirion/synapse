@@ -86,7 +86,7 @@ describe('message limits (AC-16)', () => {
 
     // When
     for (let index = 0; index < 20; index += 1) {
-      room.phone.socket.emit('respond', { answer: 'marker-payload' });
+      room.phone.socket.emit('zq-unknown', { answer: 'marker-payload' });
     }
     const ack = await room.phone.command({ cmd: 'next' });
 
@@ -98,7 +98,7 @@ describe('message limits (AC-16)', () => {
     expect(Object.keys(debug[0] ?? {}).sort()).toEqual(
       ['level', 'msg', 'role', 'sessionId', 'time'].sort(),
     );
-    expect(t.lines.join('')).not.toMatch(/marker-payload|respond/);
+    expect(t.lines.join('')).not.toMatch(/marker-payload|zq-unknown/);
   });
 
   it('accepts a message of 16,384 bytes and closes the connection for one byte more', async () => {

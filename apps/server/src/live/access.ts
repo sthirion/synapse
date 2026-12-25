@@ -128,6 +128,24 @@ export async function authenticate(
   return { ok: true, sessionId, credential };
 }
 
+export type AnswerRights = 'ok' | 'removed' | 'ended';
+
+/**
+ * The checks of one participant answer, read from the database each time: a queued message still
+ * arrives after its sender was removed. Deleting a session deletes its participants too, so a
+ * missing participant of a missing session is not read as removed.
+ */
+export function answerRights(
+  deps: AccessDeps,
+  sessionId: string,
+  participantId: string,
+): AnswerRights {
+  const participant = deps.repository.findParticipant(sessionId, participantId);
+  const row = deps.repository.findAccess(sessionId);
+  if (participant ? participant.status !== 'active' : row !== undefined) return 'removed';
+  return !row || row.status === 'ended' ? 'ended' : 'ok';
+}
+
 export type CommandRights = 'ok' | 'forbidden' | 'ended' | 'gone';
 
 /** The checks of one host command, all synchronous. */

@@ -37,6 +37,7 @@ import { JoinService } from './live/join-service.js';
 import { FailedTryLimiter } from './live/limits.js';
 import { registerLiveRoutes } from './live/live-routes.js';
 import { SessionManager } from './live/session-manager.js';
+import { createResponseRepository } from './live/response-repository.js';
 import { createSessionRepository } from './live/session-repository.js';
 import { registerSessionRoutes } from './live/session-routes.js';
 import { SessionService } from './live/session-service.js';
@@ -368,6 +369,7 @@ export function createAppContext({
     authSessions: createAuthSessionRepository(db),
     memberships: workspaceRepository,
     repository: sessionRepository,
+    responses: createResponseRepository(db),
     manager: sessionManager,
     registry: slideRegistry,
     logger,

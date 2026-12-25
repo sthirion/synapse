@@ -25,6 +25,8 @@ export interface ViewInput extends LiveState {
 export interface Viewer {
   id: string;
   nickname: string;
+  /** Their own stored answer to the current slide, or `null`. */
+  response: unknown;
 }
 
 /** The only place role views are built. Each passes its role's strict schema or throws. */
@@ -109,11 +111,11 @@ export function createViews(input: ViewInput): Views {
   return {
     host,
     display,
-    participant: ({ id, nickname }) =>
+    participant: ({ id, nickname, response }) =>
       participantStateView.parse({
         ...common,
         slide: audienceSlide(),
-        me: { id, nickname, response: null },
+        me: { id, nickname, response },
       }),
   };
 }

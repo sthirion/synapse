@@ -5,6 +5,7 @@ import type { Logger } from '../logger.js';
 import { authenticate, recheck, type AccessDeps, type Admission } from './access.js';
 import { createMessageHandler } from './message-handler.js';
 import { isAllowedConnection } from './origin.js';
+import type { ResponseRepository } from './response-repository.js';
 import { safeError } from './safe-error.js';
 import { SessionRuntime, type LiveClient } from './session-runtime.js';
 
@@ -18,6 +19,7 @@ const ROOMS: Record<LiveRole, string> = {
 };
 
 export interface LiveDeps extends AccessDeps {
+  responses: ResponseRepository;
   registry: SlideRegistry;
   logger: Logger;
   publicOrigin: string;
@@ -116,6 +118,7 @@ export function attachLiveServer(
       if (!row) throw new Error('A held session has no active row.');
       return new SessionRuntime(row, {
         repository: deps.repository,
+        responses: deps.responses,
         registry: deps.registry,
         logger,
         now: deps.now,

@@ -37,7 +37,7 @@ function setup({ credential = HOST, row = {}, signedIn = true, outcome }: World 
     sessionId: SESSION,
     credential,
     access,
-    runtime: { execute, end },
+    runtime: { execute, end, respond: vi.fn() },
     client: { disconnect },
     logger,
   });
@@ -152,7 +152,7 @@ describe('createMessageHandler', () => {
 
   it('refuses the 21st message of a second, for every event and role, then recovers', () => {
     const t = setup();
-    for (let index = 0; index < 20; index += 1) t.handle('respond', {}, t.ack);
+    for (let index = 0; index < 20; index += 1) t.handle('other', {}, t.ack);
 
     t.send();
     t.handle('respond', {}, t.ack);

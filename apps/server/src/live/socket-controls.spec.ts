@@ -184,7 +184,8 @@ describe('start, navigate and order of a change (AC-7, AC-8)', () => {
 
     // Then
     expect(ack).toEqual(OK);
-    expect(room.host.names()).toEqual(['state', 'ack']);
+    // The host also gets the counts of the new slide, after its state.
+    expect(room.host.names()).toEqual(['state', 'counts', 'ack']);
     expect(views.map((view) => view['seq'])).toEqual([1, 1, 1]);
     expect(new Set(views.map((view) => view['serverNow'])).size).toBe(1);
     expect(t.row(session.id)?.status).toBe('live');

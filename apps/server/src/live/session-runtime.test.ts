@@ -45,12 +45,15 @@ function room(slides?: FixtureSlide[]) {
 }
 
 describe('join', () => {
-  it.each(['host', 'display'] as const)('sends a %s one state and the list at once', (role) => {
+  it.each([
+    ['host', ['state', 'participants', 'counts']],
+    ['display', ['state', 'participants']],
+  ] as const)('sends a %s its first events at once', (role, events) => {
     const f = createRuntimeFixture();
 
     const client = f.connect(role === 'host' ? { role, userId: 'u' } : { role });
 
-    expect(client.events.map(([event]) => event)).toEqual(['state', 'participants']);
+    expect(client.events.map(([event]) => event)).toEqual(events);
   });
 
   it('sends a participant one state only, with the unchanged seq', () => {
