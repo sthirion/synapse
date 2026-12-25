@@ -3,7 +3,13 @@ import { expect, test } from './helpers/fixtures';
 import { control, seedPresentation, slideButton } from './support/editor';
 import { expectVisibleFocus, tabTo, walkTo } from './support/keyboard';
 import { PHONE } from './support/layout';
-import { hostSession, joinThroughUi, startSessionByApi, type HostedSession } from './support/live';
+import {
+  hostSession,
+  joinThroughUi,
+  startSessionByApi,
+  watchCommandAcks,
+  type HostedSession,
+} from './support/live';
 import { presenterHeading, PRESENTER_URL, signedInHost } from './support/sessions';
 
 const dialog = (page: Page, name: string) => page.getByRole('dialog', { name });
@@ -25,17 +31,20 @@ test.describe('Present and run a session with the keyboard only @TEST', () => {
     // Given
     const host = await signedInHost(page, request, baseURL);
     await seedPresentation(host.api, host.workspaceId, [{ title: 'Alpha' }, { title: 'Beta' }]);
+    const commands = await watchCommandAcks(page);
     await page.goto(host.library);
 
     // When
     await tabTo(page, control(page, 'Present Quiz'));
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(PRESENTER_URL);
+    await commands.ready();
     await walkTo(page, control(page, 'Start'));
     await page.keyboard.press('Enter');
 
     // Then: the focus is not lost with the lobby
     await expectVisibleFocus(control(page, 'Next'));
+    await commands.acknowledged(1);
 
     // When
     await page.keyboard.press('Enter');
@@ -44,6 +53,7 @@ test.describe('Present and run a session with the keyboard only @TEST', () => {
     await expect(page.getByText('Slide 2 of 2', { exact: true })).toBeVisible();
     await expect(control(page, 'Next')).toHaveAttribute('aria-disabled', 'true');
     await expectVisibleFocus(control(page, 'Next'));
+    await commands.acknowledged(2);
 
     // When
     await walkTo(page, control(page, 'Previous'), { key: 'Shift+Tab' });
@@ -51,6 +61,7 @@ test.describe('Present and run a session with the keyboard only @TEST', () => {
 
     // Then
     await expect(page.getByText('Slide 1 of 2', { exact: true })).toBeVisible();
+    await commands.acknowledged(3);
 
     // When
     await walkTo(page, page.getByLabel('Go to slide'));
@@ -249,7 +260,9 @@ test.describe('Phone remote with the keyboard only @TEST', () => {
       title: 'Quiz',
       slideTitles: ['Alpha', 'Beta'],
     });
+    const commands = await watchCommandAcks(page);
     await page.goto(session.remotePath);
+    await commands.ready();
 
     // When
     await tabTo(page, control(page, 'Start'));
@@ -257,6 +270,7 @@ test.describe('Phone remote with the keyboard only @TEST', () => {
 
     // Then
     await expectVisibleFocus(control(page, 'Next'));
+    await commands.acknowledged(1);
 
     // When
     await page.keyboard.press('Enter');

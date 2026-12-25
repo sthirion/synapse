@@ -5,7 +5,13 @@ import { createSignedInHost } from './helpers/host';
 import { waitForSettledPage } from './support/accessibility';
 import { control } from './support/editor';
 import { DESKTOP, PHONE } from './support/layout';
-import { hostSession, joinThroughUi, tapLiveSocket, type HostedSession } from './support/live';
+import {
+  hostSession,
+  joinThroughUi,
+  tapLiveSocket,
+  watchCommandAcks,
+  type HostedSession,
+} from './support/live';
 import {
   expectAccessibleState,
   LONG_NICKNAME,
@@ -76,7 +82,9 @@ for (const [label, viewport] of [
 
     test('host moves through the slides and uses the big screen controls', async ({ page }) => {
       // Given
+      const commands = await watchCommandAcks(page);
       await openPresenter(page, session.presentPath);
+      await commands.ready();
 
       // Then: the lobby
       await expect(page).toHaveTitle(`Presenter view: ${LONG_TITLE} - Synapse`);
@@ -104,6 +112,7 @@ for (const [label, viewport] of [
       await disabled(page, 'Close answers');
       await disabled(page, 'Reveal results');
       await expectAccessibleState(page);
+      await commands.acknowledged(1);
 
       // When
       await control(page, 'Next').click();
@@ -111,12 +120,14 @@ for (const [label, viewport] of [
       // Then
       await expect(slideNumber(page, 'Slide 2 of 3')).toBeVisible();
       await expect(announcer(page)).toHaveText('Slide 2 of 3: Agenda');
+      await commands.acknowledged(2);
 
       // When
       await control(page, 'Previous').click();
 
       // Then
       await expect(slideNumber(page, 'Slide 1 of 3')).toBeVisible();
+      await commands.acknowledged(3);
 
       // When
       await page.getByLabel('Go to slide').selectOption({ label: '3' });
@@ -482,9 +493,12 @@ test.describe('Presenter view and the screen width @TEST', () => {
   test('keys that move slides do not scroll the page', async ({ page }) => {
     // Given a window so low that the page scrolls
     await page.setViewportSize({ width: 1280, height: 320 });
+    const commands = await watchCommandAcks(page);
     await page.goto(session.presentPath);
+    await commands.ready();
     await control(page, 'Start').click();
     await expect(slideNumber(page, 'Slide 1 of 2')).toBeVisible();
+    await commands.acknowledged(1);
     await waitForSettledPage(page);
     await page.evaluate(() => {
       (document.activeElement as HTMLElement | null)?.blur();
@@ -494,17 +508,18 @@ test.describe('Presenter view and the screen width @TEST', () => {
       await page.evaluate(() => document.documentElement.scrollHeight > window.innerHeight + 100),
     ).toBe(true);
 
-    for (const [key, slide] of [
-      ['PageDown', 'Slide 2 of 2'],
-      ['ArrowLeft', 'Slide 1 of 2'],
-      ['ArrowRight', 'Slide 2 of 2'],
-      ['PageUp', 'Slide 1 of 2'],
+    for (const [key, slide, sent] of [
+      ['PageDown', 'Slide 2 of 2', 2],
+      ['ArrowLeft', 'Slide 1 of 2', 3],
+      ['ArrowRight', 'Slide 2 of 2', 4],
+      ['PageUp', 'Slide 1 of 2', 5],
     ] as const) {
       // When
       await page.keyboard.press(key);
 
       // Then
       await expect(slideNumber(page, slide)).toBeVisible();
+      await commands.acknowledged(sent);
       await waitForSettledPage(page);
       expect(await page.evaluate(() => [window.scrollX, window.scrollY]), key).toEqual([0, 0]);
     }

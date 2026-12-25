@@ -23,6 +23,7 @@ const SOCKET_IO_URL = /\/socket\.io\//;
 /** The Engine.IO packet that completes the upgrade: from then on the socket is a WebSocket. */
 const UPGRADE_PACKET = '5';
 const LIVE_EVENT_PREFIX = '42/live,';
+const LIVE_ACK_PREFIX = '43/live,';
 
 export interface HostedSession {
   readonly sessionId: string;
@@ -134,6 +135,52 @@ export async function joinThroughUi(page: Page, code: string, nickname: string):
   const { participant } = joinSessionResponse.parse(await (await answered).json());
   await expect(page).toHaveURL(/\/live\/[0-9a-f-]{36}$/);
   return participant.id;
+}
+
+interface CommandAckWindow extends Window {
+  liveUpgraded?: boolean;
+  liveAcks?: number;
+}
+
+/**
+ * A command's `state` arrives before its ack, and until the ack the page sends no other moving
+ * command and shows no sign of that. Watches the page's own WebSocket, so a test can press the next
+ * one. Install before the page loads; not together with `tapLiveSocket`.
+ */
+export async function watchCommandAcks(page: Page) {
+  await page.addInitScript(
+    ([upgradePacket, ackPrefix]) => {
+      const seen = window as CommandAckWindow;
+      window.WebSocket = class extends WebSocket {
+        constructor(url: string | URL, protocols?: string | string[]) {
+          super(url, protocols);
+          this.addEventListener('message', ({ data }) => {
+            if (String(data).startsWith(ackPrefix)) seen.liveAcks = (seen.liveAcks ?? 0) + 1;
+          });
+        }
+
+        override send(data: Parameters<WebSocket['send']>[0]) {
+          if (data === upgradePacket) seen.liveUpgraded = true;
+          super.send(data);
+        }
+      };
+    },
+    [UPGRADE_PACKET, LIVE_ACK_PREFIX] as const,
+  );
+
+  return {
+    /** Resolves once the WebSocket carries the connection; an earlier ack would not be seen. */
+    async ready() {
+      await page.waitForFunction(() => (window as CommandAckWindow).liveUpgraded);
+    },
+    /** Resolves once the page has handled the ack of its `count`th command since it loaded. */
+    async acknowledged(count: number) {
+      await page.waitForFunction(
+        (expected) => ((window as CommandAckWindow).liveAcks ?? 0) >= expected,
+        count,
+      );
+    },
+  };
 }
 
 export type StateView = Record<string, unknown> & {
