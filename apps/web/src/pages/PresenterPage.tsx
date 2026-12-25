@@ -21,12 +21,10 @@ import type { LiveOutcome } from '../hooks/useLiveSession';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { usePresenterShortcuts } from '../hooks/usePresenterShortcuts';
 import { useWorkspace } from '../hooks/useWorkspace';
+import { groupCode } from '../services/joinCode';
 import { slideLiveViews } from '../slides/liveRegistry';
 
 export const PRESENTER_QUERY = '(min-width: 1024px)';
-
-/** "482913" as "482 913". */
-const groupCode = (code: string) => `${code.slice(0, 3)} ${code.slice(3)}`;
 
 interface GoToSlideProps {
   readonly state: HostStateView;

@@ -18,6 +18,8 @@ export type PresenterProps = SlideViewProps;
 
 export interface BigScreenProps extends SlideViewProps {
   readonly image: LiveImage | null;
+  /** Grows when the connection returns: an image that failed to load is then asked for again. */
+  readonly imageRetry?: number;
 }
 
 export interface AudienceProps extends BigScreenProps {

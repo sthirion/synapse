@@ -133,38 +133,54 @@ export async function collectTabStops(
 const MIN_FOCUS_CONTRAST = 3;
 
 /**
+ * The focused control: whether it draws an outline, and the contrast of that outline and of its
+ * text against what is behind them.
+ */
+export async function focusedContrast(page: Page) {
+  return page.evaluate(() => {
+    const element = document.activeElement as HTMLElement;
+    const channels = (color: string) => (color.match(/[\d.]+/g) ?? []).map(Number);
+    const luminance = (color: string) => {
+      const [red = 0, green = 0, blue = 0] = channels(color)
+        .slice(0, 3)
+        .map((value) => value / 255)
+        .map((value) => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4));
+      return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+    };
+    const ratio = (one: string, other: string) => {
+      const [light, dark] = [luminance(one), luminance(other)].sort((a, b) => b - a) as [
+        number,
+        number,
+      ];
+      return (light + 0.05) / (dark + 0.05);
+    };
+    const backgroundFrom = (start: Element | null) => {
+      let behind = start;
+      while (behind && channels(getComputedStyle(behind).backgroundColor)[3] === 0) {
+        behind = behind.parentElement;
+      }
+      return behind ? getComputedStyle(behind).backgroundColor : 'rgb(255, 255, 255)';
+    };
+    const style = getComputedStyle(element);
+    return {
+      control: element.outerHTML.slice(0, 80),
+      visible: style.outlineStyle !== 'none' && Number.parseFloat(style.outlineWidth) > 0,
+      // The outline is drawn outside the control, so on what is behind it.
+      outline: ratio(style.outlineColor, backgroundFrom(element.parentElement)),
+      text: ratio(style.color, backgroundFrom(element)),
+    };
+  });
+}
+
+/**
  * Tabs through `count` stops and checks that each draws an outline with a contrast of at least 3:1
  * against the background behind the control (WCAG 1.4.11).
  */
 export async function expectContrastingFocus(page: Page, count: number): Promise<void> {
   for (let index = 0; index < count; index += 1) {
     await page.keyboard.press('Tab');
-    const outline = await page.evaluate(() => {
-      const element = document.activeElement as HTMLElement;
-      const channels = (color: string) => (color.match(/[\d.]+/g) ?? []).map(Number);
-      const luminance = (color: string) => {
-        const [red = 0, green = 0, blue = 0] = channels(color)
-          .slice(0, 3)
-          .map((value) => value / 255)
-          .map((value) => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4));
-        return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
-      };
-      let behind = element.parentElement;
-      while (behind && channels(getComputedStyle(behind).backgroundColor)[3] === 0) {
-        behind = behind.parentElement;
-      }
-      const style = getComputedStyle(element);
-      const background = behind ? getComputedStyle(behind).backgroundColor : 'rgb(255, 255, 255)';
-      const [light, dark] = [luminance(style.outlineColor), luminance(background)].sort(
-        (a, b) => b - a,
-      ) as [number, number];
-      return {
-        control: element.outerHTML.slice(0, 80),
-        visible: style.outlineStyle !== 'none' && Number.parseFloat(style.outlineWidth) > 0,
-        contrast: (light + 0.05) / (dark + 0.05),
-      };
-    });
-    expect(outline.visible, outline.control).toBe(true);
-    expect(outline.contrast, outline.control).toBeGreaterThanOrEqual(MIN_FOCUS_CONTRAST);
+    const focus = await focusedContrast(page);
+    expect(focus.visible, focus.control).toBe(true);
+    expect(focus.outline, focus.control).toBeGreaterThanOrEqual(MIN_FOCUS_CONTRAST);
   }
 }
