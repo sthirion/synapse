@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createRoutes } from '../routes';
+import { DISPLAY_TOKEN, EXCHANGE, displayLobby, displaySlide } from '../test/bigScreenFixtures';
 import {
   apiErrorResponse,
   installFetch,
@@ -962,6 +963,93 @@ describe('shell strings come from the English file', () => {
       // The edited line of a card is split around `<time>`; the library tests cover it.
       const card = document.querySelector('.presentation-card__when');
       card?.remove();
+      expect(rest()).toEqual([]);
+    });
+  });
+
+  describe('big screen', () => {
+    const userData = ['Team kick-off', 'Ada', 'Agenda', 'Hello', '482 913', '0:00'];
+    const rest = () => unwrappedBesides(...userData, `${window.location.host}/j/482913`);
+
+    beforeEach(() => {
+      sockets.length = 0;
+      Object.defineProperty(document, 'fullscreenEnabled', {
+        configurable: true,
+        get: () => true,
+      });
+      Object.defineProperty(document.documentElement, 'requestFullscreen', {
+        configurable: true,
+        value: () => Promise.reject(new TypeError('refused')),
+      });
+    });
+
+    afterEach(() => {
+      Reflect.deleteProperty(document, 'fullscreenEnabled');
+      Reflect.deleteProperty(document.documentElement, 'requestFullscreen');
+    });
+
+    async function open() {
+      installFetch({ [EXCHANGE]: () => jsonResponse(200, { sessionId: SESSION_ID }) });
+      renderApp(`/display/${DISPLAY_TOKEN}`);
+      await waitFor(() => expect(sockets.length).toBeGreaterThan(0));
+    }
+
+    it('wraps connecting, the lobby, a slide, blank and reconnecting', async () => {
+      await open();
+      expect(rest()).toEqual([]);
+
+      latestSocket().accept(displayLobby({ joinLocked: true }));
+      latestSocket().send('participants', { count: 0, list: [] });
+      expect(rest()).toEqual([]);
+      latestSocket().send('participants', {
+        count: 41,
+        list: Array.from({ length: 41 }, () => ({ nickname: 'Ada' })),
+      });
+      expect(rest()).toEqual([]);
+      await userEvent
+        .setup()
+        .click(screen.getByRole('button', { name: marked(en.bigScreen.fullScreen) }));
+      latestSocket().send(
+        'state',
+        displaySlide({ phase: 'open', extra: { deadline: SERVER_NOW } }),
+      );
+      latestSocket().drop();
+      expect(rest()).toEqual([]);
+      latestSocket().send('state', displaySlide({ seq: 3, extra: { blank: true } }));
+      expect(rest()).toEqual([]);
+    });
+
+    it.each([
+      ['ended', () => latestSocket().refuse('session_ended')],
+      ['refused display', () => latestSocket().refuse('unauthorized')],
+      ['out of date', () => latestSocket().send('state', {})],
+    ])('wraps the %s screen', async (_name, arrange) => {
+      await open();
+
+      arrange();
+
+      expect(rest()).toEqual([]);
+    });
+
+    it.each([
+      ['opening', pending, en.bigScreen.opening],
+      ['limited', () => apiErrorResponse(429, 'rate_limited'), en.bigScreen.rateLimited],
+      ['failed', () => apiErrorResponse(500, 'internal_error'), en.bigScreen.failed],
+    ])('wraps the %s exchange', async (_name, handler, text) => {
+      installFetch({ [EXCHANGE]: handler });
+
+      renderApp(`/display/${DISPLAY_TOKEN}`);
+      await screen.findByRole('heading', { name: marked(text) });
+
+      expect(rest()).toEqual([]);
+    });
+
+    it('wraps the refused host screen', async () => {
+      installFetch({ 'GET /api/me': signedInAs('Ada') });
+
+      renderApp(`/w/${ACME_ID}/s/nope/screen`);
+      await screen.findByRole('heading', { name: marked(en.bigScreen.refused.heading) });
+
       expect(rest()).toEqual([]);
     });
   });

@@ -19,6 +19,8 @@ export const QUERY_KEYS = {
     ['host-session', workspaceId, sessionId, read] as const,
   me: ['me'],
   liveCode: (code: string) => ['live-code', code] as const,
+  /** Holds a secret; the cache is in memory only and drops it with the page. */
+  display: (token: string) => ['display', token] as const,
   /** One key per dialog opening, so a check is never reused from an earlier opening. */
   deletionCheck: (opening: number) => ['deletion-check', opening] as const,
   workspaces: ['workspaces'],

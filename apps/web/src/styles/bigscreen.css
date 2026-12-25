@@ -1,0 +1,269 @@
+/*
+ * The big screen is designed for 1920 by 1080. `--u` is one px of that design, scaled by the smaller
+ * ratio, so every viewport is at least 1920 by 1080 units. Text is a little above the 32 px minimum
+ * so that rounding cannot take it below.
+ */
+
+.bigscreen {
+  --u: min(calc(100vw / 1920), calc(100vh / 1080));
+
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+  padding: calc(var(--u) * 32) calc(var(--u) * 40) calc(var(--u) * 16);
+  overflow: hidden;
+  font-size: calc(var(--u) * 34);
+  line-height: 1.3;
+}
+
+.bigscreen:focus {
+  outline: none;
+}
+
+.bigscreen--idle,
+.bigscreen--idle * {
+  cursor: none;
+}
+
+.bigscreen p {
+  margin: 0 0 calc(var(--u) * 8);
+}
+
+.bigscreen .button {
+  font-size: inherit;
+}
+
+.bigscreen__content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 0;
+}
+
+/* Heading screens: connecting, errors and final screens. */
+.bigscreen__content > h1,
+.bigscreen__content > p:not(.live-banner),
+.bigscreen__content > button,
+.bigscreen__content > a.button,
+.bigscreen__content > .actions {
+  align-self: center;
+  max-width: 100%;
+  text-align: center;
+}
+
+.bigscreen h1 {
+  font-size: calc(var(--u) * 64);
+  line-height: 1.2;
+  margin: 0 0 calc(var(--u) * 24);
+}
+
+.bigscreen__lobby {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.bigscreen .bigscreen__title {
+  display: -webkit-box;
+  flex: none;
+  overflow: hidden;
+  font-size: calc(var(--u) * 56);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.bigscreen__columns {
+  display: flex;
+  flex: 1;
+  gap: calc(var(--u) * 48);
+  min-height: 0;
+  overflow: hidden;
+}
+
+.bigscreen__join {
+  flex: none;
+  width: calc(var(--u) * 560);
+  text-align: center;
+}
+
+.bigscreen .bigscreen__code {
+  font-size: calc(var(--u) * 100);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.bigscreen__qr {
+  display: block;
+  width: calc(var(--u) * 340);
+  height: calc(var(--u) * 340);
+  margin: calc(var(--u) * 8) auto;
+}
+
+.bigscreen__people {
+  flex: 1;
+  min-width: 0;
+}
+
+.bigscreen__names {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0 calc(var(--u) * 32);
+  margin: 0 0 calc(var(--u) * 8);
+  padding: 0;
+  list-style: none;
+}
+
+.bigscreen__names li {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.bigscreen__slide {
+  display: flex;
+  flex: 1;
+  gap: calc(var(--u) * 48);
+  min-height: 0;
+}
+
+.bigscreen__view {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.bigscreen__aside {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  justify-content: center;
+  width: calc(var(--u) * 480);
+  text-align: center;
+}
+
+.bigscreen__aside .bigscreen__join {
+  width: auto;
+}
+
+.bigscreen__aside .bigscreen__qr {
+  width: calc(var(--u) * 220);
+  height: calc(var(--u) * 220);
+}
+
+.bigscreen .live-countdown {
+  font-size: calc(var(--u) * 48);
+}
+
+.live-slide {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.bigscreen .live-slide__title {
+  flex: none;
+  margin: 0 0 calc(var(--u) * 24);
+  font-size: calc(var(--u) * 64);
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+/* The image gives way first, down to 240 units; only then is the body cut off. */
+.live-slide__image {
+  position: relative;
+  flex: 1 1 0;
+  min-height: calc(var(--u) * 240);
+  margin-bottom: calc(var(--u) * 16);
+  overflow: hidden;
+}
+
+.live-slide__image img {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.bigscreen .live-slide__body {
+  flex: 0 1 auto;
+  min-height: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: calc(var(--u) * 40);
+}
+
+/* The full-screen button, its alert and "Reconnecting..." never go below 16 px. */
+.bigscreen__controls {
+  display: flex;
+  flex: none;
+  justify-content: flex-end;
+  align-items: flex-end;
+  min-height: max(48px, calc(var(--u) * 56));
+  font-size: max(16px, calc(var(--u) * 24));
+}
+
+.bigscreen__controls-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: calc(var(--u) * 16);
+  max-width: 70%;
+}
+
+.bigscreen__controls-row[hidden] {
+  display: none;
+}
+
+.bigscreen__controls p {
+  margin: 0;
+}
+
+.bigscreen__full-screen {
+  flex: none;
+  min-height: var(--tap-target);
+  min-width: var(--tap-target);
+  padding: 0 var(--space-2);
+  font: inherit;
+  color: var(--color-text);
+  background: var(--color-background);
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.bigscreen .bigscreen__reconnecting {
+  position: absolute;
+  bottom: calc(var(--u) * 16);
+  left: calc(var(--u) * 40);
+  margin: 0;
+  font-size: max(16px, calc(var(--u) * 24));
+}
+
+.bigscreen .bigscreen__reconnecting:empty {
+  padding: 0;
+  border: 0;
+}
+
+/* Blank is black with fixed light colours in both themes. */
+body:has(.bigscreen__blank),
+.bigscreen:has(.bigscreen__blank) {
+  background: #000000;
+}
+
+.bigscreen:has(.bigscreen__blank) :is(.bigscreen__full-screen, .bigscreen__refused) {
+  color: #ffffff;
+  background: #000000;
+  border-color: #ffffff;
+}
+
+.bigscreen:has(.bigscreen__blank) :focus-visible {
+  outline-color: #ffffff;
+}

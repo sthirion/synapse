@@ -1,4 +1,5 @@
 import type { RouteObject } from 'react-router';
+import { bigScreenRoutes } from './bigScreenRoutes';
 import { Layout } from './components/Layout';
 import { RequireAuth } from './components/RequireAuth';
 import { WorkspaceLayout } from './components/WorkspaceLayout';
@@ -93,4 +94,4 @@ export function createRoutes(pages: RouteObject[]): RouteObject[] {
   ];
 }
 
-export const routes = createRoutes(pageRoutes);
+export const routes: RouteObject[] = [...createRoutes(pageRoutes), bigScreenRoutes];

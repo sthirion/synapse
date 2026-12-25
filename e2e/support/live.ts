@@ -1,12 +1,14 @@
 import { expect, type APIRequestContext, type BrowserContext, type Page } from '@playwright/test';
 import {
+  displayLinkResponse,
   joinSessionResponse,
   liveAck,
   sessionResponse,
   type ControlCommand,
 } from '@synapse/shared';
 import { io, type Socket } from 'socket.io-client';
-import { createSignedInHost } from '../helpers/host';
+import { createSignedInHost, type Host } from '../helpers/host';
+import { clientIpHeaders } from '../helpers/identity';
 import { seedPresentation, type SlideSeed } from './editor';
 import { updateSlideByApi, uploadImageByApi } from './presentations';
 import {
@@ -33,9 +35,14 @@ export interface HostedSession {
   readonly workspace: WorkspaceRef;
   readonly presentationId: string;
   readonly slideIds: readonly string[];
-  /** The presenter view and the remote of this session. */
+  /** The presenter view, the remote and the host's big screen of this session. */
   readonly presentPath: string;
   readonly remotePath: string;
+  readonly screenPath: string;
+  /** The account of the host. */
+  readonly host: Host;
+  /** A new display link as `/display/<token>`; the one before stops working. */
+  createDisplayLink(): Promise<string>;
   /** Sends one host command over the host's own socket and expects it to be accepted. */
   command(command: ControlCommand): Promise<void>;
   close(): void;
@@ -50,8 +57,12 @@ interface HostOptions {
   readonly slideTitles?: readonly string[];
   /** Instead of `slideTitles`, for slides with a body or notes. */
   readonly slides?: readonly SlideSeed[];
-  /** A file uploaded and attached to the first slide, with this alt text. */
-  readonly image?: { readonly path: string; readonly alt: string };
+  /** A file uploaded and attached to the first slide, or to every slide, with this alt text. */
+  readonly image?: {
+    readonly path: string;
+    readonly alt: string;
+    readonly everySlide?: boolean;
+  };
   /** A new organization workspace, to which members can be invited; default: the personal one. */
   readonly organization?: boolean;
 }
@@ -72,23 +83,21 @@ export async function startSessionByApi(
 export async function hostSession(options: HostOptions): Promise<HostedSession> {
   const { context, request, title, image } = options;
   const page = await context.newPage();
-  await createSignedInHost(page, request);
+  const host = await createSignedInHost(page, request);
   const api = apiActorOf(page, options.baseURL);
   const workspace = options.organization
     ? await createWorkspace(api)
     : { id: await personalWorkspaceId(api), name: 'Personal' };
   const seeds = options.slides ?? (options.slideTitles ?? []).map((slide) => ({ title: slide }));
   const deck = await seedPresentation(api, workspace.id, seeds, title);
-  const [firstSlideId] = deck.slideIds;
-  if (image && firstSlideId) {
+  if (image) {
     const { id: imageId } = await uploadImageByApi(api, workspace.id, image.path);
-    await updateSlideByApi(
-      api,
-      workspace.id,
-      { id: deck.id, version: deck.version },
-      firstSlideId,
-      { imageId, imageAlt: image.alt },
-    );
+    let version = deck.version;
+    for (const slideId of image.everySlide ? deck.slideIds : deck.slideIds.slice(0, 1)) {
+      const changes = { imageId, imageAlt: image.alt };
+      const presentation = { id: deck.id, version };
+      ({ version } = await updateSlideByApi(api, workspace.id, presentation, slideId, changes));
+    }
   }
   const session = await startSessionByApi(api, workspace.id, deck.id);
   const sessionPath = `/w/${workspace.id}/s/${session.id}`;
@@ -118,12 +127,37 @@ export async function hostSession(options: HostOptions): Promise<HostedSession> 
     slideIds: deck.slideIds,
     presentPath: `${sessionPath}/present`,
     remotePath: `${sessionPath}/remote`,
+    screenPath: `${sessionPath}/screen`,
+    host,
+    async createDisplayLink() {
+      const route = `/api/workspaces/${workspace.id}/sessions/${session.id}/display-link`;
+      return displayLinkResponse.parse(await callApi(api, 'POST', route, {})).url;
+    },
     async command(command) {
       const ack: unknown = await socket.timeout(ACK_TIMEOUT_MS).emitWithAck('control', command);
       expect(liveAck.parse(ack), command.cmd).toEqual({ ok: true });
     },
     close: () => void socket.disconnect(),
   };
+}
+
+/**
+ * Joins without a page and returns the participant id. Each call sends no cookie, so it takes a new
+ * seat.
+ */
+export async function joinByApi(
+  baseURL: string | undefined,
+  code: string,
+  nickname: string,
+): Promise<string> {
+  if (!baseURL) throw new Error('The project has no baseURL.');
+  const response = await fetch(`${baseURL}/api/live/join`, {
+    method: 'POST',
+    headers: { ...clientIpHeaders(), 'content-type': 'application/json', origin: baseURL },
+    body: JSON.stringify({ code, nickname }),
+  });
+  expect(response.status, nickname).toBeLessThan(300);
+  return joinSessionResponse.parse(await response.json()).participant.id;
 }
 
 /** Joins through the pages and returns the participant id the server answered with. */

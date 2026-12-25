@@ -3,6 +3,7 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './helpers/fixtures';
 import { createSignedInHost } from './helpers/host';
 import { waitForSettledPage } from './support/accessibility';
+import { qrCode } from './support/bigscreen';
 import { control } from './support/editor';
 import { DESKTOP, PHONE } from './support/layout';
 import {
@@ -546,7 +547,8 @@ test.describe('Presenter view and the screen width @TEST', () => {
 
     // Then
     await expect(screen).toHaveURL(new RegExp(`${screenPath}$`));
-    await expect(screen.getByRole('heading', { level: 1, name: 'Page not found' })).toBeVisible();
+    await expect(screen.getByRole('heading', { level: 1, name: 'Quiz' })).toBeVisible();
+    await expect(qrCode(screen)).toBeVisible();
 
     // When the window shows something else and the host chooses it again
     const pages = context.pages().length;
