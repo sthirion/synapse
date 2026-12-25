@@ -40,12 +40,25 @@ export async function blockingAxeRules(
   page: Page,
   exclude: readonly string[] = [],
 ): Promise<string[]> {
+  return axeRules(page, exclude, (impact) => BLOCKING_IMPACTS.has(impact ?? ''));
+}
+
+/** Like `blockingAxeRules`, but every violation counts, whatever its impact. */
+export async function allAxeRules(page: Page): Promise<string[]> {
+  return axeRules(page, [], () => true);
+}
+
+async function axeRules(
+  page: Page,
+  exclude: readonly string[],
+  counts: (impact: string | null | undefined) => boolean,
+): Promise<string[]> {
   await waitForSettledPage(page);
   const builder = new AxeBuilder({ page }).withTags(WCAG_22_AA_TAGS);
   for (const selector of exclude) builder.exclude(selector);
   const results = await builder.analyze();
   return results.violations
-    .filter((violation) => violation.impact && BLOCKING_IMPACTS.has(violation.impact))
+    .filter((violation) => counts(violation.impact))
     .map(
       (violation) =>
         `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`,

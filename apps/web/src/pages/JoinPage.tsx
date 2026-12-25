@@ -1,9 +1,8 @@
 import { useId, useRef, useState, type SubmitEvent } from 'react';
+import { joinCodeSchema } from '@synapse/shared';
 import { useTranslation } from 'react-i18next';
-import { useParams } from 'react-router';
+import { useNavigate, useParams } from 'react-router';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
-
-const JOIN_CODE_PATTERN = /^[0-9]{6}$/;
 
 interface JoinFormProps {
   readonly initialCode: string;
@@ -18,11 +17,13 @@ function JoinForm({ initialCode }: JoinFormProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const inputId = useId();
   const errorId = useId();
+  const navigate = useNavigate();
 
   function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (JOIN_CODE_PATTERN.test(code.trim())) {
-      setHasError(false);
+    const parsed = joinCodeSchema.safeParse(code);
+    if (parsed.success) {
+      void navigate(`/j/${parsed.data}`);
       return;
     }
     setHasError(true);

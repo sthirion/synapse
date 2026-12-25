@@ -14,6 +14,7 @@ export const QUERY_KEYS = {
   presentation: (workspaceId: string, presentationId: string) =>
     ['presentation', workspaceId, presentationId] as const,
   me: ['me'],
+  liveCode: (code: string) => ['live-code', code] as const,
   /** One key per dialog opening, so a check is never reused from an earlier opening. */
   deletionCheck: (opening: number) => ['deletion-check', opening] as const,
   workspaces: ['workspaces'],

@@ -9,6 +9,8 @@ import { EditorPage } from './pages/EditorPage';
 import { ErrorPage } from './pages/ErrorPage';
 import { ForgotPasswordPage } from './pages/ForgotPasswordPage';
 import { JoinPage } from './pages/JoinPage';
+import { JoinCodePage } from './pages/JoinCodePage';
+import { LivePage } from './pages/LivePage';
 import { AcceptInvitationPage } from './pages/AcceptInvitationPage';
 import { LandingPage } from './pages/LandingPage';
 import { MembersPage } from './pages/MembersPage';
@@ -25,6 +27,8 @@ import { WorkspaceSettingsPage } from './pages/WorkspaceSettingsPage';
 const pageRoutes: RouteObject[] = [
   { path: '/', element: <LandingPage /> },
   { path: '/join/:code?', element: <JoinPage /> },
+  { path: '/j/:code', element: <JoinCodePage /> },
+  { path: '/live/:sessionId', element: <LivePage /> },
   { path: '/invite/:token', element: <AcceptInvitationPage /> },
   { path: '/signin', element: <SignInPage /> },
   { path: '/signup', element: <SignUpPage /> },

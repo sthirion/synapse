@@ -13,6 +13,9 @@ import {
   signedOut,
   type Handler,
 } from '../test/fetchMock';
+import { fakeIo, latestSocket, sockets } from '../test/fakeSocket';
+import { SERVER_NOW, SESSION_ID, lobbyState, slideState } from '../test/liveFixtures';
+import { fixtureRoutes } from '../test/liveViewsFixture';
 import { SLIDE_A, fakeEditorApi, image, presentation, slide } from '../test/editorFixtures';
 import { QUIZ_ID, listPath, pageResponse, summary } from '../test/presentationFixtures';
 import { renderApp } from '../test/renderApp';
@@ -33,6 +36,10 @@ import {
 } from '../test/workspaceFixtures';
 import { en, type Translation } from './en';
 import { i18n } from './index';
+
+vi.mock('socket.io-client', () => ({
+  io: (url: string, options: unknown) => fakeIo(url, options),
+}));
 
 const OPEN = '⟦';
 const CLOSE = '⟧';
@@ -81,6 +88,112 @@ afterEach(async () => {
   vi.restoreAllMocks();
   await i18n.changeLanguage('en');
   i18n.removeResourceBundle('pseudo', 'translation');
+});
+
+/** `userData` is what the pages show from the session and the countdown digits. */
+function unwrappedBesides(...userData: string[]): string[] {
+  return unwrappedTexts().filter((text) => !userData.some((data) => text === `text: ${data}`));
+}
+
+const marked = (text: string) => `${OPEN}${text}${CLOSE}`;
+
+describe('join and live strings come from the English file', () => {
+  const lookup = 'GET /api/live/codes/482913';
+  const found =
+    (extra: Record<string, unknown>): Handler =>
+    () =>
+      jsonResponse(200, { sessionId: SESSION_ID, title: 'Kick-off', ...extra });
+
+  beforeEach(() => {
+    sockets.length = 0;
+    window.localStorage.clear();
+  });
+
+  it.each([
+    ['form', found({ joinable: true }), en.live.join.hint],
+    ['locked', found({ joinable: false, reason: 'locked' }), en.live.lookup.locked],
+    ['full', found({ joinable: false, reason: 'full' }), en.live.lookup.full],
+    ['unknown', () => apiErrorResponse(404, 'session_not_found'), en.live.lookup.notFound],
+    ['limited', () => apiErrorResponse(429, 'rate_limited'), en.authErrors.rateLimited],
+    ['failed', () => apiErrorResponse(500, 'internal_error'), en.live.lookup.failed],
+    ['pending', pending, en.live.lookup.loading],
+  ])('wraps /j/:code: %s', async (_name, handler, text) => {
+    installFetch({ 'GET /api/me': signedOut, [lookup]: handler });
+
+    renderApp({ pathname: '/j/482913', state: { rejoin: true } });
+    await screen.findByText(marked(text));
+
+    expect(unwrappedBesides('Kick-off')).toEqual([]);
+  });
+
+  it('wraps the join field errors, the submitting button and the removed screen', async () => {
+    const user = userEvent.setup();
+    installFetch({
+      'GET /api/me': signedOut,
+      [lookup]: found({ joinable: true }),
+      'POST /api/live/join': () => apiErrorResponse(403, 'participant_removed'),
+    });
+    renderApp('/j/482913');
+    const submit = await screen.findByRole('button', { name: marked(en.live.join.submit) });
+
+    await user.click(submit);
+    expect(unwrappedBesides('Kick-off')).toEqual([]);
+    await user.type(screen.getByRole('textbox'), 'Ada');
+    await user.click(submit);
+    await screen.findByRole('heading', { name: marked(en.live.removed) });
+
+    expect(unwrappedBesides()).toEqual([]);
+  });
+
+  it.each([
+    ['connecting', () => undefined],
+    ['lobby', () => latestSocket().accept(lobbyState())],
+    [
+      'slide with countdown',
+      () => latestSocket().accept(slideState({ phase: 'open', deadline: SERVER_NOW })),
+    ],
+    [
+      'closed slide with an answer',
+      () => latestSocket().accept(slideState({ phase: 'closed', response: 'x' })),
+    ],
+    ['results', () => latestSocket().accept(slideState({ phase: 'results' }))],
+    [
+      'reconnecting and out of date',
+      () => {
+        latestSocket().accept(slideState({ type: 'x' }));
+        latestSocket().drop();
+      },
+    ],
+    ['removed', () => latestSocket().refuse('participant_removed')],
+    ['ended', () => latestSocket().refuse('session_ended')],
+    ['not joined', () => latestSocket().refuse('unauthorized')],
+  ])('wraps /live/:sessionId: %s', (_name, arrange) => {
+    renderApp(`/live/${SESSION_ID}`);
+
+    arrange();
+
+    expect(unwrappedBesides('Team kick-off', 'Ada', 'Welcome', '0:00')).toEqual([]);
+  });
+
+  it.each([
+    ['answers_closed', en.live.answer.closed],
+    ['not_current_slide', en.live.answer.moved],
+    ['already_answered', en.live.answer.already],
+    ['invalid_response', en.live.answer.invalid],
+    ['rate_limited', en.live.answer.rateLimited],
+    ['forbidden', en.live.answer.failed],
+  ])('wraps the answer alert for %s', async (error, text) => {
+    renderApp(`/live/${SESSION_ID}`, fixtureRoutes);
+    latestSocket().accept(slideState({ type: 'fixture', phase: 'open' }));
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Choose A' }));
+    await latestSocket().emitted[0]!.reply({ ok: false, error });
+
+    expect(screen.getByRole('alert')).toHaveTextContent(marked(text));
+    // The fixture view's own texts are not the app's.
+    const view = 'view:{"answer":null,"sending":false,"results":null,"feedback":null}';
+    expect(unwrappedBesides('Team kick-off', 'Choose A', view)).toEqual([]);
+  });
 });
 
 describe('shell strings come from the English file', () => {

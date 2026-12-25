@@ -36,44 +36,52 @@ test.describe('Web app shell journeys @TEST', () => {
     await expect(page.getByRole('alert')).toHaveCount(0);
   });
 
-  test('visitor sees an announced error for a short code and none for six digits', async ({
-    page,
-  }) => {
-    // Given
-    await page.goto('/join');
-    const code = page.getByLabel('Session code');
+  for (const input of ['482 913', ' 482913 ', '482913']) {
+    test(`visitor who enters "${input}" reaches the session of that code`, async ({ page }) => {
+      // Given
+      const requests: string[] = [];
+      await page.route('**/api/live/**', (route) => {
+        requests.push(new URL(route.request().url()).pathname);
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            sessionId: '00000000-0000-4000-8000-000000000000',
+            title: 'Team kick-off',
+            joinable: true,
+          }),
+        });
+      });
+      await page.goto('/join');
 
-    // When
-    await code.fill('12345');
-    await page.getByRole('button', { name: 'Join' }).click();
+      // When
+      await page.getByLabel('Session code').fill(input);
+      await page.getByRole('button', { name: 'Join' }).click();
 
-    // Then
-    await expect(page.getByRole('alert')).toHaveText(JOIN_CODE_ERROR);
-    await expect(code).toHaveAttribute('aria-invalid', 'true');
-    await expect(code).toBeFocused();
+      // Then
+      await expect(page).toHaveURL(/\/j\/482913$/);
+      await expect(page.getByRole('heading', { level: 1, name: 'Team kick-off' })).toBeVisible();
+      expect(requests).toEqual(['/api/live/codes/482913']);
+    });
+  }
 
-    // When
-    await code.fill(' 123456 ');
-    await page.getByRole('button', { name: 'Join' }).click();
+  for (const input of ['48291', '4829134', '482-913', 'abcdef', '']) {
+    test(`visitor who enters "${input}" stays on the join page with an error`, async ({ page }) => {
+      // Given
+      await page.goto('/join');
+      const code = page.getByLabel('Session code');
 
-    // Then
-    await expect(page.getByRole('alert')).toHaveCount(0);
-    await expect(code).not.toHaveAttribute('aria-invalid', 'true');
-  });
+      // When
+      await code.fill(input);
+      await page.getByRole('button', { name: 'Join' }).click();
 
-  test('visitor rejects a code with an inner space', async ({ page }) => {
-    // Given
-    await page.goto('/join');
-    const code = page.getByLabel('Session code');
-
-    // When
-    await code.fill('123 456');
-    await page.getByRole('button', { name: 'Join' }).click();
-
-    // Then
-    await expect(page.getByRole('alert')).toHaveText(JOIN_CODE_ERROR);
-    await expect(code).toHaveAttribute('aria-invalid', 'true');
-  });
+      // Then
+      await expect(page.getByRole('alert')).toHaveText(JOIN_CODE_ERROR);
+      await expect(code).toHaveAttribute('aria-invalid', 'true');
+      await expect(code).toBeFocused();
+      await expect(page).toHaveURL(/\/join$/);
+    });
+  }
 
   test('landing links are in view without scrolling at 320 x 568 px', async ({ page }) => {
     // Given
