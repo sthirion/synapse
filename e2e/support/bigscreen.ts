@@ -15,7 +15,7 @@ const MIN_CONTROL_TEXT = 16;
 
 /** A venue PC with a new display link: a context of its own, without the host's cookies. */
 export async function prepareVenue(
-  session: HostedSession,
+  session: Pick<HostedSession, 'createDisplayLink'>,
   newClientContext: () => Promise<BrowserContext>,
 ): Promise<{ readonly page: Page; readonly path: string }> {
   const context = await newClientContext();
@@ -53,6 +53,21 @@ export const screenTitle = (page: Page, title: string) =>
   page.locator('.live-slide__title').getByText(title, { exact: true });
 export const reconnectingBanner = (page: Page) =>
   page.locator('.bigscreen__reconnecting').filter({ hasText: 'Reconnecting...' });
+/** A big screen follows: it shows the slide's title and body text. */
+export async function expectScreenSlide(page: Page, title: string, body: string): Promise<void> {
+  await expect(screenTitle(page, title)).toBeVisible();
+  await expect(page.getByRole('main').getByText(body, { exact: true })).toBeVisible();
+}
+
+/** The host's big-screen window, opened from the presenter view as a host does. */
+export async function openBigScreenWindow(presenter: Page): Promise<Page> {
+  const opened = presenter.context().waitForEvent('page');
+  await presenter
+    .getByRole('button', { name: 'Open big screen (new window)', exact: true })
+    .click();
+  return opened;
+}
+
 export const fullScreenButton = (page: Page) =>
   page.getByRole('button', { name: /^(Exit full screen|Full screen)$/ });
 export const qrCode = (page: Page) => page.getByRole('img', { name: QR_NAME });
