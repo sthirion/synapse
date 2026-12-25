@@ -2,11 +2,49 @@
 
 Decisions that shape the features and stories. Newest first. Dates in UTC.
 
+## 2026-12-25: Live session engine
+
+- **Session model:** starting a session copies the presentation's slides into the session, so later edits
+  never change it. A presentation has at most one active (not ended) session
+  (`409 session_already_active`). Only its host, the member who started it and still has `session.run`,
+  controls it.
+- **Full-state sync:** on connect and on each change of the session state, every client on the Socket.IO
+  namespace `/live` gets the whole `state` view for its role (host, display or participant). Participant
+  lists, counts, results and feedback are separate events. Each state has a `seq` number: a client ignores
+  only a lower one and applies an equal one. A state change is stored before it is sent, and missed events
+  are not replayed: a reconnect gets the current view. That covers a reload, a dropped connection and a
+  server restart, after which the active sessions are restored before the port opens.
+- **Cookies per role:** the host uses the sign-in cookie. A participant holds `synapse_p_<sessionId>` and a
+  display `synapse_d_<sessionId>`: HttpOnly, `SameSite=Lax`, `Secure` in production, valid 9 hours. The
+  server stores only hashes of the participant and display tokens. A new display link replaces the old
+  one and disconnects the displays.
+- **Removal rule:** a removed participant's phone is disconnected, and that browser cannot join,
+  reconnect, answer or load the session's images again. Their nickname stays reserved, their answers
+  leave the results, and they no longer count toward the limit. The host undoes it with "Restore". Known
+  limit: a person can join again from another device or browser with another nickname; the answer to that
+  is "Lock joining".
+- **Limits:**
+  - A session ends after 30 minutes without a connected host (counted anew from a server restart) and,
+    at the latest, 8 hours after its start. Both are checked every minute.
+  - 500 active participants per session; `SESSION_MAX_PARTICIPANTS` can lower it.
+  - 30 failed tries (unknown code) per client IP in any rolling 60 seconds, shared by code lookups and
+    joins. Display link exchanges have their own counter with the same limit. The counters are in memory.
+  - No limit on connections per IP, because a whole room often shares one address. Each socket is limited
+    to 20 messages per second.
+- **Deployment:**
+  - nginx must pass WebSocket upgrades (`Upgrade` and `Connection` headers) for `/socket.io/`.
+  - nginx must overwrite `X-Forwarded-For` with the client address. The server takes the client IP only
+    from a header with a single address; in production, requests without one share one limit.
+  - The service must be stopped with `SIGTERM` and given more than 10 seconds before it is killed. A clean
+    stop stores the waiting answers, ends no session and takes at most 10 seconds.
+- **Schema:** the draft schema below is updated in place with the four shipped session tables:
+  `sessions`, `participants`, `responses` and `session_images`.
+
 ## 2026-12-24: Presentation editor and library
 
 - **Draft and ready slides:** each slide type has a lenient `draftConfig` (shapes and maximum lengths,
   enforced on every save) and a complete `config` that marks a slide ready. Incomplete slides always
-  save; only starting a session (not built yet) needs ready slides. An image needs alt text unless it
+  save; only starting a session needs ready slides. An image needs alt text unless it
   is marked decorative, enforced through readiness (`image_alt_required`), never by refusing a save.
   `content` title and body are kept as typed: no trim on save (line endings are normalised to `\n` and
   other control characters removed).
@@ -59,9 +97,10 @@ Decisions that shape the features and stories. Newest first. Dates in UTC.
 - **Why not the auth library's organization plugin:** it allows several owners, keeps an active
   organization in the session and has no personal workspace, which conflicts with a single transferable
   owner, the workspace in the URL and a personal workspace for every user.
-- **Per-IP limits and the proxy:** the auth and invitation limits read the first `X-Forwarded-For`
-  value and rely on the deployment proxy overwriting it. Open: no answer to whether the proxy does so
-  is recorded in the repository (story 21, Non-blocking question 7); confirm at deployment.
+- **Per-IP limits and the proxy:** the auth and invitation limits read `X-Forwarded-For`
+  only when it holds a single address, and rely on the deployment proxy overwriting it. Open: no
+  answer to whether the proxy does so is recorded in the repository (story 21, Non-blocking
+  question 7); confirm at deployment.
 
 ## 2026-12-22: Accounts and sign-in
 
@@ -152,10 +191,18 @@ slides           id, presentation_id (cascade on presentation delete), position,
                  image_decorative, created_at, updated_at
 images           id, workspace_id (cascade on workspace delete), sha256, width, height, bytes,
                  created_by (set null on user delete), created_at (unique workspace_id + sha256)
-sessions         id, presentation_id, workspace_id, host_user_id, join_code, mode (live|self_paced),
-                 status, content_snapshot JSON, started_at, ended_at
-participants     id, session_id, nickname, reconnect_token_hash, joined_at
-responses        id, session_id, slide_id, participant_id, payload JSON, score?, submitted_at
+sessions         id, workspace_id (cascade on workspace delete), presentation_id, host_user_id (both
+                 set null on delete), mode (live|self_paced), status (lobby|live|ended), join_code,
+                 title, content_snapshot JSON, state JSON, display_token_hash, started_at, ended_at,
+                 ended_reason (host|host_absent|max_duration) (unique join_code and unique
+                 presentation_id among sessions that have not ended)
+participants     id, session_id (cascade on session delete), nickname, nickname_key, token_hash (unique),
+                 status (active|removed), joined_at, removed_at (unique session_id + nickname_key)
+responses        id, session_id, participant_id (both cascade on delete), slide_id (a slide of the
+                 snapshot), payload JSON, score (nullable), submitted_at, updated_at
+                 (unique participant_id + slide_id)
+session_images   session_id, image_id (both cascade on delete; primary key of the two; keeps the image
+                 out of the cleanup)
 ```
 
 ## Repository

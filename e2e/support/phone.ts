@@ -13,8 +13,15 @@ const SCHEMES = [
   { scheme: 'dark', background: DARK_BACKGROUND },
 ] as const;
 
+/** A phone follows: it shows the slide's title, and never the body text. */
+export async function expectPhoneSlide(page: Page, title: string, body: string): Promise<void> {
+  await expect(page.getByText('Look at the screen')).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: title, exact: true })).toBeVisible();
+  await expect(page.getByRole('main')).not.toContainText(body);
+}
+
 /** Every visible link, button and field of the page is at least 44 by 44 CSS px. */
-async function expectTapTargets(page: Page): Promise<void> {
+export async function expectTapTargets(page: Page): Promise<void> {
   const small: string[] = [];
   for (const control of await page.locator('a[href], button, input').all()) {
     if (!(await control.isVisible())) continue;
