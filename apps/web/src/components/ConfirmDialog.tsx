@@ -22,8 +22,9 @@ interface ConfirmDialogProps {
   readonly description?: string;
   /** Fields or lists shown between the description and the buttons. */
   readonly children?: ReactNode;
-  readonly confirmLabel: string;
-  readonly busyConfirmLabel: string;
+  /** Without it there is no confirm button: the dialog only informs and closes. */
+  readonly confirmLabel?: string;
+  readonly busyConfirmLabel?: string;
   readonly cancelLabel: string;
   /** A request is running: the confirm button is busy; Escape and Cancel do nothing. */
   readonly pending: boolean;
@@ -31,7 +32,7 @@ interface ConfirmDialogProps {
   readonly confirmDisabled?: boolean;
   /** Look of the confirm button; `primary` for actions that destroy nothing. */
   readonly variant?: 'primary' | 'danger';
-  readonly onSubmit: (event: SubmitEvent<HTMLFormElement>) => void;
+  readonly onSubmit?: (event: SubmitEvent<HTMLFormElement>) => void;
   /** Escape and Cancel; the caller sets `open` to false. The `open` prop is the only source of truth. */
   readonly onCancel: () => void;
   /** Gets focus when the dialog closes. Without it the focused element at opening is used (`<body>` in Safari after a mouse click). */
@@ -126,13 +127,15 @@ export function ConfirmDialog({
           {children}
         </div>
         <div className="confirm-dialog__actions">
-          <SubmitButton
-            pending={pending}
-            label={confirmLabel}
-            busyLabel={busyConfirmLabel}
-            variant={variant}
-            disabled={confirmDisabled}
-          />
+          {confirmLabel === undefined ? null : (
+            <SubmitButton
+              pending={pending}
+              label={confirmLabel}
+              busyLabel={busyConfirmLabel ?? confirmLabel}
+              variant={variant}
+              disabled={confirmDisabled}
+            />
+          )}
           <button
             ref={cancelRef}
             type="button"

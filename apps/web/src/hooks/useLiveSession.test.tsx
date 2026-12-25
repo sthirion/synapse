@@ -161,6 +161,22 @@ describe('useLiveSession state', () => {
     expect(result.current.ending).toBeNull();
   });
 
+  it('keeps the reason of the ended event', () => {
+    const { result } = renderHook(() => useLiveSession('host', SESSION_ID));
+
+    latestSocket().send('ended', { reason: 'host_absent' });
+
+    expect(result.current.endedReason).toBe('host_absent');
+  });
+
+  it('has no reason when the handshake says that the session has ended', () => {
+    const { result } = renderHook(() => useLiveSession('host', SESSION_ID));
+
+    latestSocket().refuse('session_ended');
+
+    expect([result.current.ending, result.current.endedReason]).toEqual(['ended', null]);
+  });
+
   it('exposes the display participant list to a display', () => {
     const { result } = renderHook(() => useLiveSession('display', SESSION_ID));
 

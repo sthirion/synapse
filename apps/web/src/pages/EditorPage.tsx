@@ -2,7 +2,7 @@ import { MAX_SLIDES_PER_PRESENTATION, type PresentationDetail } from '@synapse/s
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useParams } from 'react-router';
+import { Link, useParams, useSearchParams } from 'react-router';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ConflictDialog } from '../components/editor/ConflictDialog';
 import { LeaveGuard } from '../components/editor/LeaveGuard';
@@ -10,10 +10,13 @@ import { SlideEditor } from '../components/editor/SlideEditor';
 import { SlideList } from '../components/editor/SlideList';
 import { SlidePreview } from '../components/editor/SlidePreview';
 import { UnsavedTexts } from '../components/editor/UnsavedTexts';
+import { PresentButton } from '../components/session/PresentButton';
+import { PresentDialogs } from '../components/session/PresentDialogs';
 import { SessionError, SessionLoading } from '../components/SessionStatus';
 import { QUERY_KEYS } from '../constants/queryKeys';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { useMediaQuery } from '../hooks/useMediaQuery';
+import { usePresent } from '../hooks/usePresent';
 import { useSaveQueue } from '../hooks/useSaveQueue';
 import { useWorkspace, useWorkspaceAccess } from '../hooks/useWorkspace';
 import { ApiRequestError } from '../services/api';
@@ -22,6 +25,8 @@ import type { SaveStatus } from '../services/editorStore';
 import { isPresentationGone } from '../services/presentationErrors';
 import { fetchPresentation } from '../services/presentations';
 import { endSessionWhenUnauthenticated } from '../services/session';
+import type { MessageKey } from '../services/validation';
+import { waitUntilSaved } from '../services/waitUntilSaved';
 import { slideEditors } from '../slides/registry';
 
 export const EDITING_QUERY = '(min-width: 768px)';
@@ -139,7 +144,13 @@ function Editor({ workspaceId, initial }: EditorProps) {
   const { slides, stop, title } = state;
 
   // By id from the start, so reordering does not move the selection to another slide.
-  const [selectedId, setSelectedId] = useState<string | null>(initial.slides[0]?.id ?? null);
+  // `?slide=` names the first selection; an unknown id falls back to the first slide below.
+  const [searchParams] = useSearchParams();
+  const [selectedId, setSelectedId] = useState<string | null>(
+    () => searchParams.get('slide') ?? initial.slides[0]?.id ?? null,
+  );
+  const [presentError, setPresentError] = useState<MessageKey | null>(null);
+  const presentation = usePresent({ onAlert: setPresentError });
   const selected = slides.find((slide) => slide.id === selectedId) ?? slides[0];
   const module = selected ? slideEditors.get(selected.type) : undefined;
   const [announcement, setAnnouncement] = useState({ count: 0, text: '' });
@@ -171,6 +182,11 @@ function Editor({ workspaceId, initial }: EditorProps) {
   function reveal(slideId: string, trigger: Element | null) {
     const active = document.activeElement;
     if (active !== trigger && active !== document.body) return;
+    setSelectedId(slideId);
+    setFocusRequest({ key: `slide:${slideId}` });
+  }
+
+  function selectAndFocus(slideId: string) {
     setSelectedId(slideId);
     setFocusRequest({ key: `slide:${slideId}` });
   }
@@ -285,8 +301,32 @@ function Editor({ workspaceId, initial }: EditorProps) {
             {state.status === 'idle' ? '' : t(STATUS[state.status])}
           </p>
         ) : null}
+        {can('session.run') ? (
+          <PresentButton
+            presenting={presentation.presenting}
+            onPresent={(button) => {
+              const { pending, uploading, stop } = store.getSnapshot();
+              void presentation.present(
+                initial.id,
+                button,
+                pending || uploading || stop ? () => waitUntilSaved(store) : undefined,
+              );
+            }}
+          />
+        ) : null}
       </div>
 
+      {presentError ? (
+        <p role="alert" className="form__error">
+          {t(presentError)}
+        </p>
+      ) : null}
+      <PresentDialogs
+        shown={presentation.shown}
+        openerRef={presentation.openerRef}
+        onClose={presentation.close}
+        onSelectSlide={selectAndFocus}
+      />
       {archived ? <p>{t('editor.archived')}</p> : null}
       {editable ? null : (
         <p>{canEdit ? t('editor.readOnly.narrow') : t('editor.readOnly.viewer')}</p>

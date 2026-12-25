@@ -7,18 +7,35 @@ import {
 } from '@synapse/shared';
 import { io, type Socket } from 'socket.io-client';
 import { createSignedInHost } from '../helpers/host';
-import { addSlideByApi, createPresentationByApi, updateSlideByApi } from './presentations';
-import { apiActorOf, callApi, personalWorkspaceId } from './workspaces';
+import { seedPresentation, type SlideSeed } from './editor';
+import { updateSlideByApi, uploadImageByApi } from './presentations';
+import {
+  apiActorOf,
+  callApi,
+  createWorkspace,
+  personalWorkspaceId,
+  type ApiActor,
+  type WorkspaceRef,
+} from './workspaces';
 
 const ACK_TIMEOUT_MS = 5000;
 const SOCKET_IO_URL = /\/socket\.io\//;
 /** The Engine.IO packet that completes the upgrade: from then on the socket is a WebSocket. */
 const UPGRADE_PACKET = '5';
 const LIVE_EVENT_PREFIX = '42/live,';
+const LIVE_ACK_PREFIX = '43/live,';
 
 export interface HostedSession {
   readonly sessionId: string;
   readonly code: string;
+  /** The signed-in host's API access, and the workspace and presentation of the session. */
+  readonly api: ApiActor;
+  readonly workspace: WorkspaceRef;
+  readonly presentationId: string;
+  readonly slideIds: readonly string[];
+  /** The presenter view and the remote of this session. */
+  readonly presentPath: string;
+  readonly remotePath: string;
   /** Sends one host command over the host's own socket and expects it to be accepted. */
   command(command: ControlCommand): Promise<void>;
   close(): void;
@@ -30,42 +47,51 @@ interface HostOptions {
   readonly baseURL: string | undefined;
   readonly title: string;
   /** One `content` slide per title. */
-  readonly slideTitles: readonly string[];
+  readonly slideTitles?: readonly string[];
+  /** Instead of `slideTitles`, for slides with a body or notes. */
+  readonly slides?: readonly SlideSeed[];
+  /** A file uploaded and attached to the first slide, with this alt text. */
+  readonly image?: { readonly path: string; readonly alt: string };
+  /** A new organization workspace, to which members can be invited; default: the personal one. */
+  readonly organization?: boolean;
+}
+
+/** `POST .../presentations/:presentationId/sessions`: starts a session in the lobby. */
+export async function startSessionByApi(
+  actor: ApiActor,
+  workspaceId: string,
+  presentationId: string,
+): Promise<{ readonly id: string; readonly joinCode: string }> {
+  const route = `/api/workspaces/${workspaceId}/presentations/${presentationId}/sessions`;
+  const { session } = sessionResponse.parse(await callApi(actor, 'POST', route, {}));
+  if (session.status === 'ended') throw new Error('The new session has already ended.');
+  return { id: session.id, joinCode: session.joinCode };
 }
 
 /** A new host in a context of its own, with a started session in the lobby and a live socket. */
 export async function hostSession(options: HostOptions): Promise<HostedSession> {
-  const { context, request, title, slideTitles } = options;
+  const { context, request, title, image } = options;
   const page = await context.newPage();
   await createSignedInHost(page, request);
   const api = apiActorOf(page, options.baseURL);
-  const workspaceId = await personalWorkspaceId(api);
-  const presentation = await createPresentationByApi(api, workspaceId, title);
-  let version = presentation.version;
-  for (const [index, slideTitle] of slideTitles.entries()) {
-    let slideId = presentation.slides[index]?.id;
-    if (!slideId) {
-      const added = await addSlideByApi(api, workspaceId, { id: presentation.id, version });
-      version = added.version;
-      slideId = added.slide.id;
-    }
-    ({ version } = await updateSlideByApi(
+  const workspace = options.organization
+    ? await createWorkspace(api)
+    : { id: await personalWorkspaceId(api), name: 'Personal' };
+  const seeds = options.slides ?? (options.slideTitles ?? []).map((slide) => ({ title: slide }));
+  const deck = await seedPresentation(api, workspace.id, seeds, title);
+  const [firstSlideId] = deck.slideIds;
+  if (image && firstSlideId) {
+    const { id: imageId } = await uploadImageByApi(api, workspace.id, image.path);
+    await updateSlideByApi(
       api,
-      workspaceId,
-      { id: presentation.id, version },
-      slideId,
-      { config: { title: slideTitle, body: '' } },
-    ));
+      workspace.id,
+      { id: deck.id, version: deck.version },
+      firstSlideId,
+      { imageId, imageAlt: image.alt },
+    );
   }
-  const { session } = sessionResponse.parse(
-    await callApi(
-      api,
-      'POST',
-      `/api/workspaces/${workspaceId}/presentations/${presentation.id}/sessions`,
-      {},
-    ),
-  );
-  if (session.status === 'ended') throw new Error('The new session has already ended.');
+  const session = await startSessionByApi(api, workspace.id, deck.id);
+  const sessionPath = `/w/${workspace.id}/s/${session.id}`;
 
   const cookies = await context.cookies();
   const socket: Socket = io(`${api.baseURL}/live`, {
@@ -86,6 +112,12 @@ export async function hostSession(options: HostOptions): Promise<HostedSession> 
   return {
     sessionId: session.id,
     code: session.joinCode,
+    api,
+    workspace,
+    presentationId: deck.id,
+    slideIds: deck.slideIds,
+    presentPath: `${sessionPath}/present`,
+    remotePath: `${sessionPath}/remote`,
     async command(command) {
       const ack: unknown = await socket.timeout(ACK_TIMEOUT_MS).emitWithAck('control', command);
       expect(liveAck.parse(ack), command.cmd).toEqual({ ok: true });
@@ -103,6 +135,52 @@ export async function joinThroughUi(page: Page, code: string, nickname: string):
   const { participant } = joinSessionResponse.parse(await (await answered).json());
   await expect(page).toHaveURL(/\/live\/[0-9a-f-]{36}$/);
   return participant.id;
+}
+
+interface CommandAckWindow extends Window {
+  liveUpgraded?: boolean;
+  liveAcks?: number;
+}
+
+/**
+ * A command's `state` arrives before its ack, and until the ack the page sends no other moving
+ * command and shows no sign of that. Watches the page's own WebSocket, so a test can press the next
+ * one. Install before the page loads; not together with `tapLiveSocket`.
+ */
+export async function watchCommandAcks(page: Page) {
+  await page.addInitScript(
+    ([upgradePacket, ackPrefix]) => {
+      const seen = window as CommandAckWindow;
+      window.WebSocket = class extends WebSocket {
+        constructor(url: string | URL, protocols?: string | string[]) {
+          super(url, protocols);
+          this.addEventListener('message', ({ data }) => {
+            if (String(data).startsWith(ackPrefix)) seen.liveAcks = (seen.liveAcks ?? 0) + 1;
+          });
+        }
+
+        override send(data: Parameters<WebSocket['send']>[0]) {
+          if (data === upgradePacket) seen.liveUpgraded = true;
+          super.send(data);
+        }
+      };
+    },
+    [UPGRADE_PACKET, LIVE_ACK_PREFIX] as const,
+  );
+
+  return {
+    /** Resolves once the WebSocket carries the connection; an earlier ack would not be seen. */
+    async ready() {
+      await page.waitForFunction(() => (window as CommandAckWindow).liveUpgraded);
+    },
+    /** Resolves once the page has handled the ack of its `count`th command since it loaded. */
+    async acknowledged(count: number) {
+      await page.waitForFunction(
+        (expected) => ((window as CommandAckWindow).liveAcks ?? 0) >= expected,
+        count,
+      );
+    },
+  };
 }
 
 export type StateView = Record<string, unknown> & {
@@ -157,6 +235,11 @@ export async function tapLiveSocket(page: Page) {
     deliver(change: (state: StateView) => Record<string, unknown>) {
       if (!latest || !send) throw new Error('No state has come over the WebSocket yet.');
       send(`${LIVE_EVENT_PREFIX}${JSON.stringify(['state', { ...latest, ...change(latest) }])}`);
+    },
+    /** Delivers an event the server did not send, such as `ended` with a reason. */
+    emit(event: string, payload: unknown) {
+      if (!send) throw new Error('The WebSocket is not open yet.');
+      send(`${LIVE_EVENT_PREFIX}${JSON.stringify([event, payload])}`);
     },
     /** Drops the connection and keeps every new attempt from reaching the server. */
     async drop() {

@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createRoutes } from '../routes';
@@ -14,6 +14,19 @@ import {
   type Handler,
 } from '../test/fetchMock';
 import { fakeIo, latestSocket, sockets } from '../test/fakeSocket';
+import {
+  ACTIVE,
+  END,
+  JOHN_ID,
+  LINK,
+  READ,
+  hostLobby,
+  hostRoutes,
+  hostSlide,
+  noActiveSessions,
+  participants,
+  stubWidth,
+} from '../test/hostFixtures';
 import { SERVER_NOW, SESSION_ID, lobbyState, slideState } from '../test/liveFixtures';
 import { fixtureRoutes } from '../test/liveViewsFixture';
 import { SLIDE_A, fakeEditorApi, image, presentation, slide } from '../test/editorFixtures';
@@ -21,6 +34,7 @@ import { QUIZ_ID, listPath, pageResponse, summary } from '../test/presentationFi
 import { renderApp } from '../test/renderApp';
 import {
   ACME_ID,
+  ADA_ID,
   BOB_ID,
   OTHER_ID,
   INVITATION_1,
@@ -329,6 +343,7 @@ describe('shell strings come from the English file', () => {
       installFetch({
         'GET /api/me': signedInAs('Ada'),
         [`GET ${listPath(ACME_ID)}`]: pageResponse([]),
+        [ACTIVE]: noActiveSessions,
         'GET /api/workspaces': listResponse(
           personal,
           workspace({ role }),
@@ -753,6 +768,201 @@ describe('shell strings come from the English file', () => {
       await screen.findByRole('alertdialog', {}, { timeout: 3000 });
 
       expect(unwrappedBesidesUserData()).toEqual([]);
+    });
+  });
+
+  describe('host pages, strip and Present', () => {
+    const userData = [
+      'Acme',
+      'Ada',
+      'Quiz',
+      'Team kick-off',
+      'John',
+      'Agenda',
+      'Wrap-up',
+      'Welcome',
+    ];
+    /** Besides user data: numbers, the join code, key-free digits of countdown and options. */
+    const rest = () =>
+      unwrappedBesides(...userData, '482 913').filter((text) => !/^text: \d+$/.test(text));
+    const host = (page: 'present' | 'remote', routes: Record<string, Handler> = {}) => {
+      hostRoutes(routes);
+      renderApp(`/w/${ACME_ID}/s/${SESSION_ID}/${page}`);
+    };
+    const connected = async (page: 'present' | 'remote') => {
+      host(page);
+      await waitFor(() => expect(sockets.length).toBeGreaterThan(0));
+    };
+
+    beforeEach(() => {
+      sockets.length = 0;
+      stubWidth(true);
+    });
+
+    it.each(['present', 'remote'] as const)('wraps the states of the %s page', async (page) => {
+      await connected(page);
+      expect(rest()).toEqual([]);
+
+      latestSocket().accept(hostLobby());
+      expect(rest()).toEqual([]);
+      latestSocket().send(
+        'state',
+        hostSlide({ phase: 'open', extra: { joinLocked: true, blank: true } }),
+      );
+      latestSocket().send('participants', participants([JOHN_ID, 'John', 'removed']));
+      expect(rest()).toEqual([]);
+      latestSocket().send('state', hostSlide({ seq: 3, index: 7, config: {}, nextTitle: null }));
+      latestSocket().drop();
+
+      expect(rest()).toEqual([]);
+    });
+
+    it.each(['link', 'end'] as const)('wraps the %s dialog and its failure', async (kind) => {
+      const user = userEvent.setup();
+      host('present', {
+        [LINK]: () => apiErrorResponse(500, 'internal_error'),
+        [END]: () => apiErrorResponse(500, 'internal_error'),
+      });
+      await waitFor(() => expect(sockets.length).toBeGreaterThan(0));
+      latestSocket().accept(hostSlide());
+      const open = kind === 'link' ? en.sessions.host.copyLink : en.sessions.end.confirm;
+      const confirm = kind === 'link' ? en.sessions.link.confirm : en.sessions.end.confirm;
+      const failed = kind === 'link' ? en.sessions.link.failed : en.sessions.end.failed;
+
+      await user.click(screen.getByRole('button', { name: marked(open) }));
+      await user.click(
+        within(screen.getByRole('dialog')).getByRole('button', { name: marked(confirm) }),
+      );
+      await screen.findByText(marked(failed));
+
+      expect(rest()).toEqual([]);
+    });
+
+    it.each([
+      [404, 'session_not_found', en.sessions.host.notFound],
+      [403, 'forbidden', en.sessions.host.notHost],
+      [500, 'internal_error', en.sessions.host.loadError],
+    ])('wraps the screen of %i %s', async (status, code, heading) => {
+      host('present', { [READ]: () => apiErrorResponse(status, code) });
+
+      await screen.findByRole('heading', { name: marked(heading) });
+
+      expect(rest()).toEqual([]);
+    });
+
+    it('wraps the dialog of slides that are not ready', async () => {
+      const user = userEvent.setup();
+      hostRoutes({
+        [`GET ${listPath(ACME_ID)}`]: pageResponse([summary()]),
+        [`POST /api/workspaces/${ACME_ID}/presentations/${QUIZ_ID}/sessions`]: () =>
+          apiErrorResponse(409, 'presentation_not_ready', [
+            { path: 'slides', message: 'x', meta: { slideId: SLIDE_A, position: 0 } },
+          ]),
+      });
+      renderApp(`/w/${ACME_ID}`);
+      const label = marked(en.sessions.present.buttonLabel).replace('{{title}}', 'Quiz');
+
+      await user.click(await screen.findByRole('button', { name: label }));
+      await screen.findByRole('dialog');
+
+      document.querySelector('.presentation-card__when')?.remove();
+      expect(rest()).toEqual([]);
+    });
+
+    it('wraps the field for a link the clipboard refused', async () => {
+      const user = userEvent.setup();
+      vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('no'));
+      host('present', {
+        [LINK]: () => jsonResponse(200, { url: `/display/${'d'.repeat(43)}` }),
+      });
+      await waitFor(() => expect(sockets.length).toBeGreaterThan(0));
+      latestSocket().accept(hostSlide());
+
+      await user.click(screen.getByRole('button', { name: marked(en.sessions.host.copyLink) }));
+      await user.click(screen.getByRole('button', { name: marked(en.sessions.link.confirm) }));
+      await screen.findByRole('textbox', { name: marked(en.sessions.link.copyThis) });
+
+      expect(rest()).toEqual([]);
+    });
+
+    it('wraps the screen of a refused connection', async () => {
+      await connected('present');
+
+      latestSocket().refuse('unauthorized');
+      await screen.findByRole('heading', { name: marked(en.sessions.host.connectError) });
+
+      expect(rest()).toEqual([]);
+    });
+
+    it.each(['host_absent', 'max_duration'] as const)('wraps the ended %s', async (reason) => {
+      await connected('present');
+
+      latestSocket().send('ended', { reason });
+
+      expect(screen.getByText(marked(en.sessions.host.reason[reason]))).toBeInTheDocument();
+      expect(rest()).toEqual([]);
+    });
+
+    it.each([
+      ['invalid_command', en.sessions.command.invalid],
+      ['rate_limited', en.sessions.command.rateLimited],
+      ['forbidden', en.sessions.command.forbidden],
+      ['nonsense', en.presentationErrors.generic],
+    ])('wraps the alert for %s', async (error, text) => {
+      const user = userEvent.setup();
+      await connected('remote');
+      latestSocket().accept(hostSlide());
+
+      await user.click(screen.getByRole('button', { name: marked(en.sessions.host.next) }));
+      await latestSocket().emitted[0]!.reply({ ok: false, error });
+
+      expect(screen.getByRole('alert')).toHaveTextContent(marked(text));
+      expect(rest()).toEqual([]);
+    });
+
+    it('wraps the narrow notice', async () => {
+      stubWidth(false);
+      host('present');
+
+      await screen.findByRole('link', { name: marked(en.sessions.narrow.openRemote) });
+
+      expect(rest()).toEqual([]);
+    });
+
+    it('wraps the strip and the dialog of a running session', async () => {
+      const user = userEvent.setup();
+      hostRoutes({
+        [`GET ${listPath(ACME_ID)}`]: pageResponse([summary()]),
+        [ACTIVE]: () =>
+          jsonResponse(200, {
+            sessions: [
+              {
+                id: SESSION_ID,
+                title: 'Quiz',
+                startedAt: '2030-01-01T00:00:00.000Z',
+                joinCode: '482913',
+                status: 'live',
+                hostUserId: ADA_ID,
+                hostName: null,
+                participantCount: 2,
+              },
+            ],
+          }),
+        [`POST /api/workspaces/${ACME_ID}/presentations/${QUIZ_ID}/sessions`]: () =>
+          apiErrorResponse(409, 'session_already_active', [
+            { path: 'session', message: 'x', meta: { sessionId: SESSION_ID } },
+          ]),
+      });
+      renderApp(`/w/${ACME_ID}`);
+      const label = marked(en.sessions.present.buttonLabel).replace('{{title}}', 'Quiz');
+
+      await user.click(await screen.findByRole('button', { name: label }));
+      await screen.findByRole('dialog');
+
+      // The edited line of a card is split around `<time>`; the library tests cover it.
+      const card = document.querySelector('.presentation-card__when');
+      card?.remove();
+      expect(rest()).toEqual([]);
     });
   });
 

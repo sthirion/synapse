@@ -15,6 +15,7 @@ import {
   signedInAs,
   type Handler,
 } from '../test/fetchMock';
+import { ACTIVE, noActiveSessions } from '../test/hostFixtures';
 import {
   NEW_ID,
   QUIZ_ID,
@@ -69,6 +70,7 @@ function install({ role: initial = 'editor', kind = 'organization', routes = {} 
     'GET /api/workspaces': listResponse(personal, acme(), ops),
     [ACME]: () => jsonResponse(200, { workspace: acme() }),
     [LIST]: pageResponse([quiz, talk]),
+    [ACTIVE]: noActiveSessions,
     [ARCHIVED_LIST]: pageResponse([archivedQuiz]),
     ...routes,
   });

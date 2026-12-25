@@ -10,6 +10,7 @@ import {
   memberSummary,
   meResponse,
   presentationListResponse,
+  sessionListResponse,
   workspaceListResponse,
   workspaceResponse,
   workspaceSummary,
@@ -122,7 +123,7 @@ export interface MockWorld {
   readonly deletionCheck?: DeletionCheckResponse;
 }
 
-function sendJson(route: Route, status: number, body: unknown): Promise<void> {
+export function sendJson(route: Route, status: number, body: unknown): Promise<void> {
   return route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 }
 
@@ -202,6 +203,14 @@ export async function installWorld(page: Page, world: MockWorld): Promise<string
             200,
             presentationListResponse.parse({ presentations: [], nextCursor: null }),
           )
+        : route.fallback(),
+  );
+  await page.route(
+    (url) =>
+      /^\/api\/workspaces\/[^/]+\/sessions$/.test(url.pathname) && url.search === '?status=active',
+    (route) =>
+      route.request().method() === 'GET'
+        ? sendJson(route, 200, sessionListResponse.parse({ sessions: [] }))
         : route.fallback(),
   );
   await page.route('**/api/invitations/*', (route) => {

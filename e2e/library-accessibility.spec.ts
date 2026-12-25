@@ -53,6 +53,7 @@ test.describe('Library keyboard journey @TEST', () => {
       page.getByLabel('Sort by'),
       page.getByRole('button', { name: 'New presentation' }),
       page.getByRole('link', { name: 'Quiz', exact: true }),
+      page.getByRole('button', { name: 'Present Quiz', exact: true }),
       actions,
     ]) {
       await page.keyboard.press('Tab');

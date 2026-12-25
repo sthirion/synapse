@@ -2,7 +2,7 @@ import { can as canDo, type WorkspaceAction } from '@synapse/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { NavLink, Outlet, useParams } from 'react-router';
+import { NavLink, Outlet, useMatch, useParams } from 'react-router';
 import { QUERY_KEYS } from '../constants/queryKeys';
 import {
   WorkspaceAccessContext,
@@ -24,6 +24,10 @@ export function WorkspaceLayout() {
   const queryClient = useQueryClient();
   const labelOf = useWorkspaceLabel();
   const query = useWorkspaceQuery(workspaceId);
+  // The presenter view and the remote are full pages of their own, inside the workspace's contexts.
+  const presenting = useMatch('/w/:workspaceId/s/:sessionId/present');
+  const remoting = useMatch('/w/:workspaceId/s/:sessionId/remote');
+  const bare = presenting !== null || remoting !== null;
   const [noticeFor, setNoticeFor] = useState<string | null>(null);
   const [epoch, setEpoch] = useState(0);
   const [shownFor, setShownFor] = useState(workspaceId);
@@ -101,37 +105,44 @@ export function WorkspaceLayout() {
     body = (
       <WorkspaceContext value={value}>
         <WorkspaceAccessContext value={access}>
-          <p className="workspace-name text-wrap-anywhere">{labelOf(workspace)}</p>
-          <nav aria-label={t('workspace.nav.label')} className="workspace-nav">
-            <ul className="workspace-nav__list">
-              <li>
-                <NavLink end className="workspace-nav__link" to={`/w/${workspace.id}`}>
-                  {t('workspace.nav.library')}
-                </NavLink>
-              </li>
-              <li>
-                <NavLink className="workspace-nav__link" to={`/w/${workspace.id}/archive`}>
-                  {t('workspace.nav.archive')}
-                </NavLink>
-              </li>
-              {workspace.kind === 'organization' ? (
-                <>
-                  {value.can('members.view') ? (
-                    <li>
-                      <NavLink className="workspace-nav__link" to={`/w/${workspace.id}/members`}>
-                        {t('workspace.nav.members')}
-                      </NavLink>
-                    </li>
-                  ) : null}
+          {bare ? null : (
+            <>
+              <p className="workspace-name text-wrap-anywhere">{labelOf(workspace)}</p>
+              <nav aria-label={t('workspace.nav.label')} className="workspace-nav">
+                <ul className="workspace-nav__list">
                   <li>
-                    <NavLink className="workspace-nav__link" to={`/w/${workspace.id}/settings`}>
-                      {t('workspace.nav.settings')}
+                    <NavLink end className="workspace-nav__link" to={`/w/${workspace.id}`}>
+                      {t('workspace.nav.library')}
                     </NavLink>
                   </li>
-                </>
-              ) : null}
-            </ul>
-          </nav>
+                  <li>
+                    <NavLink className="workspace-nav__link" to={`/w/${workspace.id}/archive`}>
+                      {t('workspace.nav.archive')}
+                    </NavLink>
+                  </li>
+                  {workspace.kind === 'organization' ? (
+                    <>
+                      {value.can('members.view') ? (
+                        <li>
+                          <NavLink
+                            className="workspace-nav__link"
+                            to={`/w/${workspace.id}/members`}
+                          >
+                            {t('workspace.nav.members')}
+                          </NavLink>
+                        </li>
+                      ) : null}
+                      <li>
+                        <NavLink className="workspace-nav__link" to={`/w/${workspace.id}/settings`}>
+                          {t('workspace.nav.settings')}
+                        </NavLink>
+                      </li>
+                    </>
+                  ) : null}
+                </ul>
+              </nav>
+            </>
+          )}
           <Outlet />
         </WorkspaceAccessContext>
       </WorkspaceContext>

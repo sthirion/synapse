@@ -1,0 +1,173 @@
+/* Present buttons, the active sessions strip, the presenter view and the remote. */
+
+.slide-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.slide-links a,
+.host-back {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap-target);
+  min-width: var(--tap-target);
+  color: var(--color-primary);
+}
+
+.active-sessions {
+  margin-bottom: var(--space-2);
+}
+
+.active-sessions h2 {
+  margin: 0 0 var(--space-1);
+  font-size: 1.25rem;
+}
+
+.active-sessions__list,
+.participants__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0 0 var(--space-2);
+  padding: 0;
+  list-style: none;
+}
+
+.active-sessions__item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  padding: var(--space-2);
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.active-sessions__item p {
+  max-width: 100%;
+  margin: 0;
+}
+
+.active-sessions__title {
+  font-weight: 700;
+}
+
+/* The presenter view is wider than the other pages. */
+.content:has(.presenter) {
+  max-width: 75rem;
+}
+
+.presenter__columns {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.presenter__main,
+.presenter__side {
+  min-width: 0;
+}
+
+.presenter__code {
+  font-size: 2rem;
+  white-space: nowrap;
+}
+
+.presenter h2,
+.remote h2 {
+  margin: 0 0 var(--space-1);
+  font-size: 1.25rem;
+}
+
+.host-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-bottom: var(--space-2);
+}
+
+.host-control {
+  padding-top: var(--space-1);
+  padding-bottom: var(--space-1);
+}
+
+.host-control[aria-disabled='true'] {
+  border-style: dashed;
+  cursor: default;
+}
+
+.host-goto {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  margin-bottom: var(--space-2);
+}
+
+.host-goto select {
+  min-height: var(--tap-target);
+  min-width: var(--tap-target);
+  padding: 0 var(--space-1);
+  font: inherit;
+  color: var(--color-text);
+  background: var(--color-background);
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.participants__item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1);
+  padding-bottom: var(--space-1);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.participants__item bdi {
+  min-width: 0;
+}
+
+.host-check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--tap-target);
+}
+
+.host-check input {
+  width: 1.5rem;
+  height: 1.5rem;
+}
+
+/* The remote: large buttons side by side, down to 320 px. */
+.remote .host-controls {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+}
+
+.remote .host-control {
+  min-height: max(4rem, 64px);
+  padding-right: var(--space-1);
+  padding-left: var(--space-1);
+}
+
+.remote__title {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+@media (min-width: 64rem) {
+  .presenter__columns {
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    align-items: start;
+  }
+}

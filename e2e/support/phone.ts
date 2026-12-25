@@ -28,11 +28,11 @@ async function expectTapTargets(page: Page): Promise<void> {
 }
 
 /**
- * AC-14 for the state the page is in: one `h1`, no axe violation in the light and the dark theme,
- * no horizontal scroll and 44 px targets. The pages follow the system theme, so no reload is
- * needed and a passing state (connecting, joining) is checked as it is.
+ * The state the page is in has one `h1`, no axe violation in the light and the dark theme and no
+ * horizontal scroll. The pages follow the system theme, so no reload is needed and a passing state
+ * (connecting, joining) is checked as it is.
  */
-export async function expectPhoneReady(page: Page): Promise<void> {
+export async function expectAccessibleState(page: Page): Promise<void> {
   await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
   for (const { scheme, background } of SCHEMES) {
     await page.emulateMedia({ colorScheme: scheme });
@@ -40,5 +40,10 @@ export async function expectPhoneReady(page: Page): Promise<void> {
     expect(await allAxeRules(page), `${scheme} theme`).toEqual([]);
   }
   expect(await hasHorizontalOverflow(page)).toBe(false);
+}
+
+/** AC-14: `expectAccessibleState`, with 44 px targets. */
+export async function expectPhoneReady(page: Page): Promise<void> {
+  await expectAccessibleState(page);
   await expectTapTargets(page);
 }

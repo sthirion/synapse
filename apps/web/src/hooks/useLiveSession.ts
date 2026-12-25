@@ -17,6 +17,7 @@ import {
   type CountsEvent,
   type DisplayParticipantsEvent,
   type DisplayStateView,
+  type EndedReason,
   type HostParticipantsEvent,
   type HostStateView,
   type LiveErrorCode,
@@ -64,6 +65,8 @@ interface LiveData<R extends LiveRole> {
   /** The last `state` could not be read. */
   readonly outOfDate: boolean;
   readonly ending: LiveEnding | null;
+  /** Why the session ended, when the server said so. */
+  readonly endedReason: EndedReason | null;
   readonly participants: HostParticipantsEvent | DisplayParticipantsEvent | null;
   readonly counts: CountsEvent | null;
   readonly results: Readonly<Record<string, unknown>>;
@@ -80,6 +83,7 @@ const INITIAL: LiveData<LiveRole> = {
   reconnecting: false,
   outOfDate: false,
   ending: null,
+  endedReason: null,
   participants: null,
   counts: null,
   results: {},
@@ -142,10 +146,10 @@ export function useLiveSession<R extends LiveRole>(role: R, sessionId: string) {
       old?.disconnect();
     }
 
-    function finish(ending: LiveEnding) {
+    function finish(ending: LiveEnding, endedReason: EndedReason | null = null) {
       finished = true;
       dispose();
-      update(() => ({ ending }));
+      update(() => ({ ending, endedReason }));
     }
 
     function drop() {
@@ -178,6 +182,8 @@ export function useLiveSession<R extends LiveRole>(role: R, sessionId: string) {
         outOfDate: false,
         accepted: null,
         answerError: sameSlide ? current.answerError : null,
+        // The server sends the counts of a new slide after its `state`.
+        counts: sameSlide ? current.counts : null,
       }));
     }
 
@@ -199,7 +205,8 @@ export function useLiveSession<R extends LiveRole>(role: R, sessionId: string) {
       });
       next.on('state', onState);
       next.on('ended', (payload: unknown) => {
-        if (endedEvent.safeParse(payload).success) finish('ended');
+        const parsed = endedEvent.safeParse(payload);
+        if (parsed.success) finish('ended', parsed.data.reason);
       });
       next.on('results', (payload: unknown) => {
         const parsed = resultsEvent.safeParse(payload);

@@ -1,8 +1,10 @@
 import type { PresentationSummary } from '@synapse/shared';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
+import type { Presenting } from '../hooks/usePresent';
 import { relativeTime } from '../services/relativeTime';
 import { CardActions, type CardAction } from './CardActions';
+import { PresentButton } from './session/PresentButton';
 
 /** Stands for the `<time>` element inside the translated sentence; titles and names cannot hold it. */
 const TIME_MARK = '\u0001';
@@ -19,6 +21,9 @@ interface PresentationCardProps {
     presentation: PresentationSummary,
     button: HTMLButtonElement,
   ) => void;
+  /** Absent in the archive and without `session.run`: no "Present" button. */
+  readonly onPresent?: ((id: string, button: HTMLButtonElement) => void) | undefined;
+  readonly presenting?: Presenting | null;
 }
 
 export function PresentationCard({
@@ -28,6 +33,8 @@ export function PresentationCard({
   actions,
   busy,
   onChoose,
+  onPresent,
+  presenting = null,
 }: PresentationCardProps) {
   const { t } = useTranslation();
   const { id, title, slideCount, updatedBy } = presentation;
@@ -61,6 +68,13 @@ export function PresentationCard({
         </time>
         {after}
       </p>
+      {onPresent ? (
+        <PresentButton
+          title={title}
+          presenting={presenting}
+          onPresent={(button) => onPresent(id, button)}
+        />
+      ) : null}
       {actions.length > 0 ? (
         <CardActions
           title={title}
