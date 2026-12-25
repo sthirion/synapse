@@ -10,6 +10,7 @@ export function createViteConfig(env: Readonly<Record<string, string | undefined
     server: {
       proxy: {
         '/api': { target: `http://localhost:${port}` },
+        '/socket.io': { target: `http://localhost:${port}`, ws: true },
       },
     },
     build: {

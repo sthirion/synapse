@@ -622,6 +622,35 @@ main:focus {
   font-weight: 400;
 }
 
+.live-banner {
+  margin: 0 0 var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.live-card {
+  margin: 0 0 var(--space-2);
+  padding: var(--space-3) var(--space-2);
+  text-align: center;
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.live-body {
+  white-space: pre-wrap;
+}
+
+.live-image {
+  max-width: 100%;
+  height: auto;
+}
+
+.live-countdown {
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
 @media (min-width: 40rem) {
   .actions {
     flex-direction: row;

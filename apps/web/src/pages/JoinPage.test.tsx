@@ -62,21 +62,21 @@ describe('JoinPage prefill', () => {
 });
 
 describe('JoinPage validation', () => {
-  it.each(['123456', ' 123456 '])(
-    'accepts %j: no error, not invalid, no request',
+  it.each(['482 913', ' 482913 ', '482913'])(
+    'goes from %j to /j/482913 without sending a request itself',
     async (value) => {
       const { router } = renderApp('/join');
+      const user = userEvent.setup();
 
-      await submit(value);
-
-      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-      expect(screen.getByLabelText('Session code')).not.toHaveAttribute('aria-invalid');
-      expect(router.state.location.pathname).toBe('/join');
+      await user.type(screen.getByLabelText('Session code'), value);
       expect(requestsBesidesSession(fetchMock)).toEqual([]);
+      await user.click(screen.getByRole('button', { name: 'Join' }));
+
+      expect(router.state.location.pathname).toBe('/j/482913');
     },
   );
 
-  it.each(['', '12345', '1234567', '12a456', '123 456', '１２３４５６'])(
+  it.each(['', '12345', '1234567', '12a456', '482-913', '１２３４５６'])(
     'rejects %j with an alert, aria-invalid, description and focus',
     async (value) => {
       renderApp('/join');
@@ -100,16 +100,6 @@ describe('JoinPage validation', () => {
     await user.click(screen.getByRole('button', { name: 'Join' }));
 
     expect(screen.getByRole('alert')).toHaveTextContent(ERROR_TEXT);
-  });
-
-  it('clears the error and aria-invalid after a valid resubmit', async () => {
-    renderApp('/join');
-    await submit('12');
-
-    await submit('654321');
-
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(screen.getByLabelText('Session code')).not.toHaveAttribute('aria-invalid');
   });
 
   it('keeps the error while editing without submitting', async () => {
