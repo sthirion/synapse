@@ -1,10 +1,12 @@
 import { useState } from 'react';
-import type { ParticipantStateView } from '@synapse/shared';
+import type { HostStateView, ParticipantStateView } from '@synapse/shared';
 import { useTranslation } from 'react-i18next';
 import type { SlideLiveViewRegistry } from '../slides/liveRegistry';
 
+type AnnouncedState = ParticipantStateView | HostStateView;
+
 interface Announced {
-  readonly state: ParticipantStateView | null;
+  readonly state: AnnouncedState | null;
   readonly reconnecting: boolean;
   readonly slideId: string | null;
   readonly phase: ParticipantStateView['phase'];
@@ -27,7 +29,7 @@ const PHASE_MESSAGES = {
 
 /** The text of the polite live region: only what changed since it was last written. */
 export function useSessionAnnouncement(
-  state: ParticipantStateView | null,
+  state: AnnouncedState | null,
   reconnecting: boolean,
   views: SlideLiveViewRegistry,
 ): string {

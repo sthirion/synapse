@@ -13,6 +13,7 @@ import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router';
 import { QUERY_KEYS } from '../constants/queryKeys';
 import { useListParams } from '../hooks/useListParams';
+import { usePresent } from '../hooks/usePresent';
 import {
   presentationsOf,
   usePresentationList,
@@ -38,6 +39,8 @@ import { CopyPresentationDialog } from './CopyPresentationDialog';
 import { DeletePresentationDialog } from './DeletePresentationDialog';
 import { PresentationCard } from './PresentationCard';
 import { RenamePresentationDialog } from './RenamePresentationDialog';
+import { ActiveSessions } from './session/ActiveSessions';
+import { PresentDialogs } from './session/PresentDialogs';
 import { SessionError, SessionLoading } from './SessionStatus';
 
 const LIBRARY_ACTIONS: readonly CardAction[] = ['rename', 'duplicate', 'copy', 'archive'];
@@ -170,6 +173,15 @@ function BrowserContent({ archived, announce, focusHeading }: ContentProps) {
       focusHeading();
     }
   }
+
+  const presentation = usePresent({
+    onAlert: (key) => (key ? announce.alert(t(key)) : announce.clear()),
+    onGone: () => {
+      invalidateLists();
+      focusHeading();
+    },
+  });
+  const canPresent = !archived && can('session.run');
 
   async function create() {
     if (creatingRef.current) return;
@@ -357,6 +369,10 @@ function BrowserContent({ archived, announce, focusHeading }: ContentProps) {
               actions={actions}
               busy={busyIds.has(item.id)}
               onChoose={choose}
+              onPresent={
+                canPresent ? (id, button) => void presentation.present(id, button) : undefined
+              }
+              presenting={presentation.presenting?.id === item.id ? presentation.presenting : null}
             />
           ))}
         </ul>
@@ -384,6 +400,12 @@ function BrowserContent({ archived, announce, focusHeading }: ContentProps) {
 
   return (
     <>
+      {archived ? null : <ActiveSessions />}
+      <PresentDialogs
+        shown={presentation.shown}
+        openerRef={presentation.openerRef}
+        onClose={presentation.close}
+      />
       <div className="library-toolbar">
         <div className="library-toolbar__field library-toolbar__search">
           <label htmlFor={searchId}>{t('presentations.toolbar.searchLabel')}</label>

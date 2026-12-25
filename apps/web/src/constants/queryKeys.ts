@@ -13,6 +13,10 @@ export const QUERY_KEYS = {
     ['presentations', workspaceId, list] as const,
   presentation: (workspaceId: string, presentationId: string) =>
     ['presentation', workspaceId, presentationId] as const,
+  activeSessions: (workspaceId: string) => ['active-sessions', workspaceId] as const,
+  /** `read` counts the reads of one visit, so an earlier answer is never shown again. */
+  hostSession: (workspaceId: string, sessionId: string, read: number) =>
+    ['host-session', workspaceId, sessionId, read] as const,
   me: ['me'],
   liveCode: (code: string) => ['live-code', code] as const,
   /** One key per dialog opening, so a check is never reused from an earlier opening. */

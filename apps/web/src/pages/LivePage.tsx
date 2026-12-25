@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router';
 import { z } from 'zod';
+import { ConnectionBanners } from '../components/live/ConnectionBanners';
 import { Countdown } from '../components/live/Countdown';
 import { HeadingScreen } from '../components/live/HeadingScreen';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
@@ -75,19 +76,7 @@ function SessionView({ live, views }: SessionViewProps) {
 
   return (
     <>
-      {live.reconnecting ? <p className="live-banner">{t('live.reconnecting')}</p> : null}
-      {outOfDate ? (
-        <div className="live-banner">
-          <p role="alert">{t('live.outOfDate')}</p>
-          <button
-            type="button"
-            className="button button--primary"
-            onClick={() => window.location.reload()}
-          >
-            {t('live.reload')}
-          </button>
-        </div>
-      ) : null}
+      <ConnectionBanners reconnecting={live.reconnecting} outOfDate={outOfDate} />
       {!state ? (
         <>
           <h1>{t('live.heading')}</h1>

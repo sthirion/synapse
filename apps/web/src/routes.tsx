@@ -15,6 +15,8 @@ import { AcceptInvitationPage } from './pages/AcceptInvitationPage';
 import { LandingPage } from './pages/LandingPage';
 import { MembersPage } from './pages/MembersPage';
 import { NotFoundPage } from './pages/NotFoundPage';
+import { PresenterPage } from './pages/PresenterPage';
+import { RemotePage } from './pages/RemotePage';
 import { ResetPasswordPage } from './pages/ResetPasswordPage';
 import { SignInPage } from './pages/SignInPage';
 import { SignUpPage } from './pages/SignUpPage';
@@ -63,6 +65,8 @@ const pageRoutes: RouteObject[] = [
       { index: true, element: <LibraryPage /> },
       { path: 'archive', element: <ArchivePage /> },
       { path: 'p/:presentationId', element: <EditorPage /> },
+      { path: 's/:sessionId/present', element: <PresenterPage /> },
+      { path: 's/:sessionId/remote', element: <RemotePage /> },
       { path: 'members', element: <MembersPage /> },
       { path: 'settings', element: <WorkspaceSettingsPage /> },
       { path: '*', element: <NotFoundPage /> },
