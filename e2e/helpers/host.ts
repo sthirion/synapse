@@ -54,6 +54,8 @@ export async function createSignedInHost(
   const link = await waitForMailLink(request, host.email, 'verify-email');
   await page.goto(link);
   await expect(userMenuButton(page, host.displayName)).toBeVisible();
+  // The library is still loading here; navigating away now would abort its list request.
+  await expect(page.getByText('There are no presentations here yet.')).toBeVisible();
   return host;
 }
 
