@@ -94,6 +94,8 @@ test.describe('Editor with the keyboard only @TEST', () => {
 
     // Then
     expect((await dropped).status()).toBe(200);
+    // A new drag is ignored until the drop animation has ended.
+    await expect(dragged(page)).toHaveCount(0);
     await expectSlideOrder(page, ['Charlie', 'Alpha', 'Bravo']);
     await expect(announced(page, 'Slide 3 moved to position 1 of 3.')).toBeAttached();
     await expectVisibleFocus(control(page, 'Reorder slide 1'));
