@@ -49,14 +49,33 @@ The outbox route exists only where the outbox transport runs, never in productio
 
 ## Scripts
 
-| Script           | What it does                                                |
-| ---------------- | ----------------------------------------------------------- |
-| `npm run dev`    | Runs the `dev` script of every workspace that defines one   |
-| `npm run build`  | Builds every workspace that defines a `build` script        |
-| `npm run lint`   | ESLint, then `prettier --check .`                           |
-| `npm run format` | Formats the repository with Prettier                        |
-| `npm run audit`  | `npm audit --omit=dev --audit-level=high`                   |
-| `npm start`      | Runs the `start` script of every workspace that defines one |
+| Script            | What it does                                                |
+| ----------------- | ----------------------------------------------------------- |
+| `npm run dev`     | Runs the `dev` script of every workspace that defines one   |
+| `npm run build`   | Builds every workspace that defines a `build` script        |
+| `npm run lint`    | ESLint, then `prettier --check .`                           |
+| `npm run format`  | Formats the repository with Prettier                        |
+| `npm run audit`   | `npm audit --omit=dev --audit-level=high`                   |
+| `npm start`       | Runs the `start` script of every workspace that defines one |
+| `npm run release` | Prepares a new version; see [Releases](#releases)           |
+
+## Releases
+
+All packages share one `MAJOR.MINOR.PATCH` version ([Semantic Versioning](https://semver.org/)). CI fails
+when a `package.json`, an `@synapse/shared` pin or `package-lock.json` differs, or when
+[CHANGELOG.md](CHANGELOG.md) has no entry for the version. Add a line under `## Unreleased` with each
+change that users or operators notice.
+
+To release:
+
+1. Start a branch from an up-to-date `main` with a clean working tree.
+2. Run `npm run release -- <major|minor|patch>`. It raises the version everywhere and moves the unreleased
+   lines to a dated changelog entry. It commits, tags and pushes nothing.
+3. Commit the changes, open a pull request and merge it.
+
+On the merge, `.github/workflows/release.yml` creates the tag `v<version>` on the merge commit and a
+GitHub release with the changelog entry as its text. A merge that keeps the version publishes nothing. If
+a run stops part way, re-run it: it creates only what is missing and never moves a tag.
 
 ## Checks and CI
 
@@ -89,8 +108,8 @@ Before opening a pull request, repeat the end-to-end suite to catch flaky tests:
 GitHub Actions (`.github/workflows/ci.yml`) runs on every pull request to `main` and every push to `main`.
 Its job names are a stable contract for the branch ruleset's required checks, so do not rename them:
 
-- `checks (22)` and `checks (24)`: install, lint, build, unit, integration and frontend tests, and the
-  dependency audit on Node.js 22 and 24.
+- `checks (22)` and `checks (24)`: version check, install, lint, build, unit, integration and frontend
+  tests, and the dependency audit on Node.js 22 and 24.
 - `e2e`: the Playwright suite in Chromium and WebKit.
 
 When `e2e` fails, the run uploads an `e2e-report` artifact (run log, results and traces, kept 7 days).

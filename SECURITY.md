@@ -13,7 +13,8 @@ as soon as the maintainer can, and the fix is coordinated with you before detail
 
 ## Supported versions
 
-Synapse has no tagged releases yet. Fixes land on `main`.
+Only the latest [release](https://github.com/sthirion/synapse/releases) is supported. Fixes land on
+`main` and ship in the next release.
 
 ## Scope
 
