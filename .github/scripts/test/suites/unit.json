@@ -4,11 +4,13 @@
   "config": "vitest.unit.config.ts",
   "testFileGlobs": [
     "apps/server/**/*.test.ts",
-    "packages/shared/**/*.test.ts"
+    "packages/shared/**/*.test.ts",
+    "scripts/**/*.test.ts"
   ],
   "sourceGlobs": [
     "apps/server/src/**/*.ts",
-    "packages/shared/src/**/*.ts"
+    "packages/shared/src/**/*.ts",
+    "scripts/**/*.mjs"
   ],
   "timeoutSeconds": 600
 }
