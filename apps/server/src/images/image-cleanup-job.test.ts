@@ -596,7 +596,10 @@ describe('image cleanup: lifecycle', () => {
 
   it('runs one minute after start and then every hour, on unref timers', async () => {
     vi.useFakeTimers();
-    const s = setup();
+    // A real folder read can outlast the faked hour, and the job then skips the second run.
+    const s = setup({
+      store: (real) => ({ ...real, listWorkspaceFolders: () => Promise.resolve([]) }),
+    });
     const listing = vi.spyOn(s.f.repository, 'listWorkspaceIds');
 
     s.job.start();
