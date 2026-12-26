@@ -90,6 +90,13 @@
   email, verifies the email through the dev outbox (`e2e/helpers/outbox.ts` reads
   `GET /api/dev/outbox?to=<email>`) and returns the email, display name and password together with a
   browser context that is signed in.
+- **E2E live sessions**: participants and displays need no account; each is a browser context of its own.
+  `e2e/support/live.ts` starts a session (`hostSession`, `startSessionByApi`), joins it (`joinByApi`,
+  `joinThroughUi`) and waits for command acks (`watchCommandAcks`); `e2e/support/bigscreen.ts` and
+  `e2e/support/phone.ts` hold the big-screen and phone checks. Contexts and API joins send their own client
+  IP (`clientIpHeaders` in `e2e/helpers/identity.ts`), so tests do not share the join limit. The
+  `desktop-webkit` and `phone-chromium` projects run only the specs listed in their `testMatch` in
+  `e2e/playwright.config.ts`.
 
 ### Ticket Tracker — GitHub Issues
 
@@ -127,11 +134,13 @@ apps/server/src/
 ├── services/            # Business logic
 ├── repositories/        # The only code that touches the database
 ├── middleware/          # Request id, logging, origin check
+├── live/                # Live sessions: host and join routes, Socket.IO `/live`, runtime, limits, restore
 ├── slides/              # Server slide-type registry
 └── db/                  # Database open, migrations, Drizzle schema
 packages/shared/src/
 ├── api-error.ts         # ApiError, ApiErrorCode, ApiErrorDetail
 ├── health.ts            # HealthResponse
+├── live/                # Live contract: HTTP and socket schemas, role views, join code, nickname
 └── slides/              # Slide types and registry (defineSlideType, createSlideRegistry)
 ```
 
@@ -144,7 +153,7 @@ apps/web/src/
 ├── hooks/               # Custom hooks
 ├── services/            # API client
 ├── i18n/                # Typed translations
-├── slides/              # Slide editor modules and their registry
+├── slides/              # Slide editor modules and live views, with their registries
 └── styles/              # Plain CSS theme and global files
 ```
 
@@ -181,6 +190,16 @@ apps/web/src/
   The token is the credential, and accept also requires the session's verified email to match.
 - Later features declare `content.edit` or `session.run` (or `workspace.view` for reads) on their workspace
   routes. Audience session routes are not workspace routes.
+- Live sessions: starting, reading, ending and creating a display link are workspace routes with
+  `session.run`; all but starting also require the caller to be the host (`403 forbidden`). Listing the
+  active sessions needs `workspace.view`.
+- The public live routes (`GET /api/live/codes/:code`, `POST /api/live/join`, `POST /api/live/display`) need
+  no account: the join code or display token is the credential, with a per-IP limit on failed tries.
+- The Socket.IO namespace `/live` accepts only `PUBLIC_ORIGIN` and authenticates each connection by role:
+  host (sign-in session, host of the session, `session.run`), participant (`synapse_p_<sessionId>` cookie) or
+  display (`synapse_d_<sessionId>` cookie). Host commands and participant answers check the rights again.
+- `GET /api/live/sessions/:sessionId/images/:imageId` serves a session's image to an active participant, the
+  current display link or the host.
 
 ## Local Development
 

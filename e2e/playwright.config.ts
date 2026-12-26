@@ -47,7 +47,7 @@ export default defineConfig({
     },
     {
       name: 'desktop-webkit',
-      testMatch: ['account.spec.ts', 'smoke.spec.ts'],
+      testMatch: ['account.spec.ts', 'live-webkit.spec.ts', 'smoke.spec.ts'],
       use: { ...devices['Desktop Safari'] },
     },
   ],

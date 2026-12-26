@@ -11,6 +11,7 @@ import { createSignedInHost, type Host } from '../helpers/host';
 import { clientIpHeaders } from '../helpers/identity';
 import { seedPresentation, type SlideSeed } from './editor';
 import { updateSlideByApi, uploadImageByApi } from './presentations';
+import { PRESENTER_URL } from './sessions';
 import {
   apiActorOf,
   callApi,
@@ -79,8 +80,8 @@ export async function startSessionByApi(
   return { id: session.id, joinCode: session.joinCode };
 }
 
-/** A new host in a context of its own, with a started session in the lobby and a live socket. */
-export async function hostSession(options: HostOptions): Promise<HostedSession> {
+/** A new host signed in on a page of `context`, with a ready presentation. */
+async function hostWithPresentation(options: HostOptions) {
   const { context, request, title, image } = options;
   const page = await context.newPage();
   const host = await createSignedInHost(page, request);
@@ -99,6 +100,50 @@ export async function hostSession(options: HostOptions): Promise<HostedSession> 
       ({ version } = await updateSlideByApi(api, workspace.id, presentation, slideId, changes));
     }
   }
+  return { page, host, api, workspace, deck };
+}
+
+/** A new display link as `/display/<token>`; the one before stops working. */
+async function newDisplayLink(api: ApiActor, workspaceId: string, sessionId: string) {
+  const route = `/api/workspaces/${workspaceId}/sessions/${sessionId}/display-link`;
+  return displayLinkResponse.parse(await callApi(api, 'POST', route, {})).url;
+}
+
+/**
+ * Like `hostSession`, but the host chooses "Present" in the library and no socket is opened: `page`
+ * is left on the presenter view, to act through it, and `commands` watches its command acks.
+ */
+export async function presentThroughUi(options: HostOptions) {
+  const { page, host, api, workspace } = await hostWithPresentation(options);
+  const commands = await watchCommandAcks(page);
+  await page.goto(`/w/${workspace.id}`);
+  await page.getByRole('button', { name: `Present ${options.title}`, exact: true }).click();
+  await expect(page).toHaveURL(PRESENTER_URL);
+  const sessionId = new URL(page.url()).pathname.split('/').at(-2) ?? '';
+  const route = `/api/workspaces/${workspace.id}/sessions/${sessionId}`;
+  const { session } = sessionResponse.parse(await callApi(api, 'GET', route));
+  if (session.status === 'ended') throw new Error('The new session has already ended.');
+  await commands.ready();
+  const sessionPath = `/w/${workspace.id}/s/${sessionId}`;
+  return {
+    page,
+    commands,
+    host,
+    api,
+    workspace,
+    sessionId,
+    code: session.joinCode,
+    presentPath: `${sessionPath}/present`,
+    remotePath: `${sessionPath}/remote`,
+    screenPath: `${sessionPath}/screen`,
+    createDisplayLink: () => newDisplayLink(api, workspace.id, sessionId),
+  };
+}
+
+/** A new host in a context of its own, with a started session in the lobby and a live socket. */
+export async function hostSession(options: HostOptions): Promise<HostedSession> {
+  const { context } = options;
+  const { host, api, workspace, deck } = await hostWithPresentation(options);
   const session = await startSessionByApi(api, workspace.id, deck.id);
   const sessionPath = `/w/${workspace.id}/s/${session.id}`;
 
@@ -129,10 +174,7 @@ export async function hostSession(options: HostOptions): Promise<HostedSession> 
     remotePath: `${sessionPath}/remote`,
     screenPath: `${sessionPath}/screen`,
     host,
-    async createDisplayLink() {
-      const route = `/api/workspaces/${workspace.id}/sessions/${session.id}/display-link`;
-      return displayLinkResponse.parse(await callApi(api, 'POST', route, {})).url;
-    },
+    createDisplayLink: () => newDisplayLink(api, workspace.id, session.id),
     async command(command) {
       const ack: unknown = await socket.timeout(ACK_TIMEOUT_MS).emitWithAck('control', command);
       expect(liveAck.parse(ack), command.cmd).toEqual({ ok: true });
