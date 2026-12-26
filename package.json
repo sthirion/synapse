@@ -1,6 +1,6 @@
 {
   "name": "synapse",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "license": "MIT",
@@ -19,6 +19,7 @@
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
     "audit": "npm audit --omit=dev --audit-level=high",
+    "release": "node scripts/release/release.mjs",
     "start": "npm run start --workspaces --if-present"
   },
   "devDependencies": {

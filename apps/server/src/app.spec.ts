@@ -122,7 +122,9 @@ describe('GET /api/health', () => {
     // Then
     expect(response.status).toBe(200);
     expect(response.headers.get('content-type')).toContain('application/json');
-    const body = HealthResponse.parse(await response.json());
+    const body: unknown = await response.json();
+    expect(HealthResponse.safeParse(body).success).toBe(true);
+    // Compared unparsed, so that an extra field fails too.
     expect(body).toEqual({ status: 'ok', version: packageVersion });
   });
 
