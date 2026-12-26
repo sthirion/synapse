@@ -56,6 +56,11 @@ See AC-1 to AC-4 in `context.md` (approved and marked `adlc:refined` on 2026-12-
 
 Full text: `requirements.md` in this folder.
 
+## Blocked
+
+PR not created (2026-12-26): auto mode denied writing `pr-body.md`. Branch is pushed (f6c52c8). Do not merge the PR
+until the quiz stories are on `main` if `v1.0.0` must include them.
+
 ## Agent Sequence
 
 1. @requirements, gated by @requirements-review
