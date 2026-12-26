@@ -2,6 +2,29 @@
 
 Decisions that shape the features and stories. Newest first. Dates in UTC.
 
+## 2026-12-26: First load test with 500 participants
+
+`node e2e/load/live-load.mjs` (after `npm run build`) runs one session with 500 participants on the built
+server. First run, all targets met:
+
+- **Machine:** Intel Core Ultra 9 275HX, 24 cores, 31 GB, Windows_NT 10.0.26300 x64. The clients ran on the
+  same machine as the server. These are not the numbers of the VPS.
+- **Node:** v26.2.0 (newer than the supported 22 and 24).
+- **Commit:** `7cdb2d3` plus uncommitted changes (the load script itself; the server code is that commit's).
+- **Participants:** 500 joined and connected.
+- **Slide change:** p50 12.5 ms, p95 16.0 ms, maximum 17.8 ms (target p95 at most 1000 ms: met).
+- **Ack time:** p50 26.1 ms, p95 42.1 ms (design target 300 ms: met).
+- **Answers:** 500 acknowledged and 500 stored, spread 1505 ms (target at most 2000 ms: met).
+- **Errors:** none.
+- **Deviation from the live engine design and tasks:** an ack p95 over 300 ms is reported as "missed" and
+  does not fail the run.
+
+## 2026-12-26: Weighted voting belongs to ranking
+
+- **Ranking** (a later feature) includes a "top 3" mode: a participant picks a first, second and third
+  choice, worth 5, 3 and 1 points. Example: choosing a meeting day.
+- **Polls** (first release) offer single and multiple choice only, without weighting.
+
 ## 2026-12-25: Live session engine
 
 - **Session model:** starting a session copies the presentation's slides into the session, so later edits
