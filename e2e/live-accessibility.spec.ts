@@ -1,19 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import type { Page } from '@playwright/test';
 import { expect, test } from './helpers/fixtures';
-import { blockingAxeRules } from './support/accessibility';
+import { blockingAxeRules, expectNoViolationsInBothSchemes } from './support/accessibility';
 import { bigScreenHeading } from './support/bigscreen';
 import { control } from './support/editor';
 import { expectVisibleFocus, tabTo, walkTo } from './support/keyboard';
 import { PHONE } from './support/layout';
 import { hostSession, joinThroughUi, presentThroughUi, type HostedSession } from './support/live';
 import { uniquePresentationTitle } from './support/presentations';
-import { DARK_BACKGROUND, LIGHT_BACKGROUND } from './support/theme';
 
-const SCHEMES = [
-  { scheme: 'light', background: LIGHT_BACKGROUND },
-  { scheme: 'dark', background: DARK_BACKGROUND },
-] as const;
 const BODY = 'Only for the big screen.';
 const NOTES = 'Say hello, then walk through the agenda.';
 
@@ -22,11 +17,7 @@ const level1 = (page: Page, name: string) =>
 
 /** AC-9: no serious or critical violation in the light and in the dark theme. */
 async function expectNoViolations(page: Page): Promise<void> {
-  for (const { scheme, background } of SCHEMES) {
-    await page.emulateMedia({ colorScheme: scheme });
-    await expect(page.locator('body')).toHaveCSS('background-color', background);
-    expect(await blockingAxeRules(page), `${scheme} theme`).toEqual([]);
-  }
+  await expectNoViolationsInBothSchemes(page, { rules: blockingAxeRules });
 }
 
 let session: HostedSession | undefined;

@@ -11,9 +11,10 @@ import {
 } from './support/bigscreen';
 import { control } from './support/editor';
 import { PHONE } from './support/layout';
-import { joinThroughUi, presentThroughUi } from './support/live';
+import { hostSession, joinThroughUi, presentThroughUi, tapLiveSocket } from './support/live';
 import { expectPhoneSlide } from './support/phone';
 import { uniquePresentationTitle } from './support/presentations';
+import { watchForText } from './support/watch';
 
 const SLIDES = [
   { title: 'Welcome', body: 'Three questions, one after another.' },
@@ -26,6 +27,8 @@ const ENDED = 'This session has ended';
 const REMOVED = 'You were removed from this session';
 const TAKEN = 'Someone in this session already uses this nickname. Choose another.';
 const BROKEN = 'This display link does not work';
+const BLANKED = 'The host has blanked the screen';
+const RECONNECTING = 'Reconnecting...';
 
 const heading = (page: Page, name: string) =>
   page.getByRole('heading', { level: 1, name, exact: true });
@@ -120,11 +123,25 @@ test.describe('Host controls a session that others follow @TEST', () => {
 
     // Then
     for (const screen of screens) {
-      await expect(bigScreenHeading(screen)).toHaveText('The host has blanked the screen');
+      await expect(bigScreenHeading(screen)).toHaveText(BLANKED);
       await expect(screen.locator('.live-slide')).toHaveCount(0);
     }
     for (const [index, phone] of phones.entries()) {
       await expect(phone.getByRole('main')).toHaveText(before[index] ?? '', { useInnerText: true });
+    }
+
+    // When a phone reloads while the big screen is blank
+    const [reloaded] = phones;
+    if (!reloaded) throw new Error('There is no phone.');
+    await reloaded.reload();
+
+    // Then it shows the current slide, and the big screens stay blank
+    await expectPhoneSlide(reloaded, FIRST.title, FIRST.body);
+    await expect(reloaded.getByText(BLANKED)).toHaveCount(0);
+    await expect(reloaded.getByLabel('Nickname')).toHaveCount(0);
+    for (const screen of screens) {
+      await expect(bigScreenHeading(screen)).toHaveText(BLANKED);
+      await expect(screen.locator('.live-slide')).toHaveCount(0);
     }
 
     // When
@@ -254,6 +271,12 @@ test.describe('Host controls a session that others follow @TEST', () => {
     // Then the open display keeps following
     await expectScreenSlide(venue.page, FIRST.title, FIRST.body);
     await commands.acknowledged(1);
+    await expectPhoneSlide(phone, FIRST.title, FIRST.body);
+    await expectScreenSlide(hostScreen, FIRST.title, FIRST.body);
+    const reconnections = [
+      await watchForText(phone, RECONNECTING),
+      await watchForText(hostScreen, RECONNECTING),
+    ];
 
     // When
     await control(presenter, 'Copy display link').click();
@@ -284,6 +307,10 @@ test.describe('Host controls a session that others follow @TEST', () => {
     await expectScreenSlide(hostScreen, SECOND.title, SECOND.body);
     await expectScreenSlide(replacement, SECOND.title, SECOND.body);
     await expect(reconnectingBanner(hostScreen)).toHaveCount(0);
+    for (const sawReconnecting of reconnections) {
+      // `false`: never disconnected, and still the same document.
+      expect(await sawReconnecting()).toBe(false);
+    }
 
     // When the old link is opened again
     const late = await (await newClientContext()).newPage();
@@ -291,5 +318,55 @@ test.describe('Host controls a session that others follow @TEST', () => {
 
     // Then
     await expect(heading(late, BROKEN)).toBeVisible();
+  });
+
+  test('a connection drop that has recovered is still noticed', async ({
+    page,
+    request,
+    baseURL,
+    newClientContext,
+  }) => {
+    // Given a watched phone and host big-screen window
+    const session = await hostSession({
+      context: page.context(),
+      request,
+      baseURL,
+      title: uniquePresentationTitle(),
+      slides: SLIDES,
+    });
+    try {
+      const hostScreen = await page.context().newPage();
+      const phone = await newPhone(newClientContext);
+      const taps = [await tapLiveSocket(hostScreen), await tapLiveSocket(phone)];
+      await hostScreen.goto(session.screenPath);
+      await joinThroughUi(phone, session.code, 'Ada');
+      await session.command({ cmd: 'start' });
+      await expectScreenSlide(hostScreen, FIRST.title, FIRST.body);
+      await expectPhoneSlide(phone, FIRST.title, FIRST.body);
+      for (const tap of taps) await tap.upgraded();
+      const reconnections = [
+        await watchForText(hostScreen, RECONNECTING),
+        await watchForText(phone, RECONNECTING),
+      ];
+      const banners = [
+        reconnectingBanner(hostScreen),
+        phone.locator('.live-banner').filter({ hasText: RECONNECTING }),
+      ];
+
+      // When each connection is dropped and restored
+      for (const [index, tap] of taps.entries()) {
+        await tap.drop();
+        await expect(banners[index]!).toBeVisible();
+        await tap.restore();
+        await expect(banners[index]!).toHaveCount(0);
+      }
+
+      // Then
+      for (const sawReconnecting of reconnections) {
+        expect(await sawReconnecting()).toBe(true);
+      }
+    } finally {
+      session.close();
+    }
   });
 });

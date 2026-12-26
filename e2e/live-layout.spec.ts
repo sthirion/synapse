@@ -67,6 +67,9 @@ let session: HostedSession | undefined;
 test.afterEach(() => session?.close());
 
 test.describe('Phone layout of a live session at 320 by 568 px @TEST', () => {
+  // Several browser contexts and many states.
+  test.slow();
+
   test('every state fits and has large enough targets', async ({
     request,
     baseURL,
@@ -138,6 +141,9 @@ test.describe('Phone layout of a live session at 320 by 568 px @TEST', () => {
 });
 
 test.describe('Layout of the remote, presenter view and dialogs @TEST', () => {
+  // Several slides, viewports and reloads.
+  test.slow();
+
   test('remote keeps large buttons in view, also when one is disabled', async ({
     page,
     request,

@@ -1,17 +1,11 @@
 import { expect, type Page } from '@playwright/test';
-import { allAxeRules } from './accessibility';
+import { allAxeRules, expectNoViolationsInBothSchemes } from './accessibility';
 import { hasHorizontalOverflow, MIN_TAP_TARGET } from './layout';
-import { DARK_BACKGROUND, LIGHT_BACKGROUND } from './theme';
 
 /** The longest names AC-14 allows, without spaces and in a wide letter. */
 export const LONG_NICKNAME = 'W'.repeat(24);
 export const LONG_TITLE = 'W'.repeat(120);
 export const LONG_SLIDE_TITLE = 'W'.repeat(150);
-
-const SCHEMES = [
-  { scheme: 'light', background: LIGHT_BACKGROUND },
-  { scheme: 'dark', background: DARK_BACKGROUND },
-] as const;
 
 /** A phone follows: it shows the slide's title, and never the body text. */
 export async function expectPhoneSlide(page: Page, title: string, body: string): Promise<void> {
@@ -41,11 +35,7 @@ export async function expectTapTargets(page: Page): Promise<void> {
  */
 export async function expectAccessibleState(page: Page): Promise<void> {
   await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
-  for (const { scheme, background } of SCHEMES) {
-    await page.emulateMedia({ colorScheme: scheme });
-    await expect(page.locator('body')).toHaveCSS('background-color', background);
-    expect(await allAxeRules(page), `${scheme} theme`).toEqual([]);
-  }
+  await expectNoViolationsInBothSchemes(page, { rules: allAxeRules });
   expect(await hasHorizontalOverflow(page)).toBe(false);
 }
 
