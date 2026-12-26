@@ -33,6 +33,10 @@ jobs:
           node-version: ${{ matrix.node-version }}
           cache: npm
 
+      # Before the install, which can fail on a mismatched lockfile without naming the file.
+      - name: Version check
+        run: node scripts/release/check-version.mjs
+
       - name: Install
         run: npm ci
 
