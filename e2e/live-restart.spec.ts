@@ -1,4 +1,6 @@
-import { createServer, type Server } from 'node:net';
+import { once } from 'node:events';
+import { existsSync } from 'node:fs';
+import { connect } from 'node:net';
 import type { Page } from '@playwright/test';
 import { expect, test } from './helpers/fixtures';
 import { submitSignIn, userMenuButton } from './helpers/host';
@@ -11,8 +13,10 @@ import {
 import { control } from './support/editor';
 import { PHONE } from './support/layout';
 import { joinThroughUi, presentThroughUi } from './support/live';
+import { blockPort } from './support/own-server';
 import { expectPhoneSlide } from './support/phone';
 import { uniquePresentationTitle } from './support/presentations';
+import { watchForText } from './support/watch';
 
 /** Tries are up to 5 seconds apart, so a client may need longer than the default wait. */
 const RECONNECT_MS = 20_000;
@@ -24,25 +28,14 @@ const SLIDES = [
 const [, SECOND, THIRD] = SLIDES;
 const REMOVED = 'You were removed from this session';
 
-interface RestartWatch extends Window {
-  /** Set once "This session has ended" was on the page; lost by a reload. */
-  sawEnded?: boolean;
-}
-
-async function watchForEnd(page: Page): Promise<void> {
-  await page.evaluate(() => {
-    const seen = window as RestartWatch;
-    const look = () => {
-      if (document.body.textContent?.includes('This session has ended')) seen.sawEnded = true;
-    };
-    seen.sawEnded = false;
-    new MutationObserver(look).observe(document.body, {
-      subtree: true,
-      childList: true,
-      characterData: true,
-    });
-    look();
-  });
+/** A TCP connection to the port, closed at once; rejects with the cause when there is none. */
+async function connectTo(port: number): Promise<void> {
+  const socket = connect(port, '127.0.0.1');
+  try {
+    await once(socket, 'connect');
+  } finally {
+    socket.destroy();
+  }
 }
 
 const reconnecting = (page: Page) =>
@@ -103,7 +96,10 @@ test.describe('The server restarts during a session @TEST', () => {
       .getByRole('listitem')
       .locator('bdi');
     await expect(listed).toHaveText(['Ada', 'Grace', 'Mallory']);
-    for (const page of clients) await watchForEnd(page);
+    const endedWatches = [];
+    for (const page of clients) {
+      endedWatches.push(await watchForText(page, 'This session has ended'));
+    }
 
     // When the server process stops
     await ownServer.stop();
@@ -123,9 +119,9 @@ test.describe('The server restarts during a session @TEST', () => {
     await expect(hostScreen.locator('.bigscreen__join')).toContainText(groupedCode(code));
     await expect(listed).toHaveText(['Ada', 'Grace', 'Mallory']);
     await expect(presenter.getByText('Participants: 2', { exact: true })).toBeVisible();
-    for (const page of clients) {
+    for (const sawEnded of endedWatches) {
       // `false`: never ended, and still the same document.
-      expect(await page.evaluate(() => (window as RestartWatch).sawEnded)).toBe(false);
+      expect(await sawEnded()).toBe(false);
     }
 
     // When
@@ -150,8 +146,7 @@ test.describe('The server restarts during a session @TEST', () => {
     ownServer,
   }) => {
     // Given another process on the port
-    const blocker: Server = createServer();
-    await new Promise<void>((resolve) => blocker.listen(ownServer.port, '127.0.0.1', resolve));
+    const blocker = await blockPort(ownServer.port);
 
     try {
       // When
@@ -165,5 +160,53 @@ test.describe('The server restarts during a session @TEST', () => {
     } finally {
       await new Promise((resolve) => blocker.close(resolve));
     }
+  });
+
+  test('a blocker that cannot listen fails with the port and the cause', async ({ ownServer }) => {
+    // Given the port is already in use
+    const holder = await blockPort(ownServer.port);
+
+    try {
+      // When
+      const blocked = blockPort(ownServer.port);
+
+      // Then
+      await expect(blocked).rejects.toThrow(
+        new RegExp(`could not listen on port ${ownServer.port}: .*EADDRINUSE`),
+      );
+      expect(ownServer.running).toBe(false);
+    } finally {
+      await new Promise((resolve) => holder.close(resolve));
+    }
+  });
+});
+
+test.describe('Disposing the restart server @TEST', () => {
+  test('stops the process and removes the data folder', async ({ ownServer, request }) => {
+    // Given a started server that answers
+    await ownServer.start();
+    expect((await request.get(ownServer.baseURL)).ok()).toBe(true);
+    expect(existsSync(ownServer.dataDir)).toBe(true);
+
+    // When
+    await ownServer.dispose();
+
+    // Then
+    expect(ownServer.running).toBe(false);
+    await expect(connectTo(ownServer.port)).rejects.toThrow(/ECONNREFUSED/);
+    expect(existsSync(ownServer.dataDir)).toBe(false);
+  });
+
+  test('of a server that never started removes the data folder', async ({ ownServer }) => {
+    // Given
+    expect(ownServer.running).toBe(false);
+    expect(existsSync(ownServer.dataDir)).toBe(true);
+
+    // When
+    const disposed = ownServer.dispose();
+
+    // Then
+    await expect(disposed).resolves.toBeUndefined();
+    expect(existsSync(ownServer.dataDir)).toBe(false);
   });
 });
