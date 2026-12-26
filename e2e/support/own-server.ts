@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
-import { createServer } from 'node:net';
+import { createServer, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,6 +24,20 @@ function freePort(): Promise<number> {
         else reject(new Error('Could not determine a free port'));
       });
     });
+  });
+}
+
+/**
+ * Takes the port as another process would. Rejects with the port and the cause when it cannot, so
+ * a test stops there instead of waiting for its time limit. The caller closes the returned server.
+ */
+export function blockPort(port: number): Promise<Server> {
+  return new Promise((resolve, reject) => {
+    const blocker = createServer();
+    blocker.once('error', (error) =>
+      reject(new Error(`The blocker could not listen on port ${port}: ${error.message}`)),
+    );
+    blocker.listen(port, HOST, () => resolve(blocker));
   });
 }
 

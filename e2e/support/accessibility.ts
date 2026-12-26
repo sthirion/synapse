@@ -1,5 +1,11 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page } from '@playwright/test';
+import { DARK_BACKGROUND, LIGHT_BACKGROUND } from './theme';
+
+const SCHEMES = [
+  { scheme: 'light', background: LIGHT_BACKGROUND },
+  { scheme: 'dark', background: DARK_BACKGROUND },
+] as const;
 
 const WCAG_22_AA_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 const BLOCKING_IMPACTS = new Set(['serious', 'critical']);
@@ -63,6 +69,34 @@ async function axeRules(
       (violation) =>
         `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`,
     );
+}
+
+interface SchemeCheck {
+  /** `allAxeRules` or `blockingAxeRules`: which violations fail the check. */
+  readonly rules: (page: Page) => Promise<string[]>;
+  /** The background expected in both themes; default: the theme's own. */
+  readonly background?: string;
+  /** Runs in each theme, after the switch and before axe. */
+  readonly beforeAxe?: () => Promise<void>;
+}
+
+/**
+ * No axe violation in the light and in the dark system theme. For pages that follow the system
+ * theme: no reload is needed, so a passing state is checked as it is.
+ */
+export async function expectNoViolationsInBothSchemes(
+  page: Page,
+  { rules, background, beforeAxe }: SchemeCheck,
+): Promise<void> {
+  for (const theme of SCHEMES) {
+    await page.emulateMedia({ colorScheme: theme.scheme });
+    await expect(page.locator('body')).toHaveCSS(
+      'background-color',
+      background ?? theme.background,
+    );
+    await beforeAxe?.();
+    expect(await rules(page), `${theme.scheme} theme`).toEqual([]);
+  }
 }
 
 const MIN_TARGET = 24;

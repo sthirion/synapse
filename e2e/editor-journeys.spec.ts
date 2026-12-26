@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './helpers/fixtures';
 import { createSignedInHost } from './helpers/host';
-import { blockingAxeRules } from './support/accessibility';
+import { blockingAxeRules, expectNoViolationsInBothSchemes } from './support/accessibility';
 import {
   control,
   expectSaved,
@@ -24,7 +24,6 @@ import {
   storedImages,
   uniquePresentationTitle,
 } from './support/presentations';
-import { DARK_BACKGROUND, LIGHT_BACKGROUND } from './support/theme';
 import {
   addMember,
   apiActorOf,
@@ -340,15 +339,10 @@ test.describe('Editor journeys @TEST', () => {
     await expect(kept).toHaveAttribute('readonly', '');
     for (const viewport of [DESKTOP, TABLET]) {
       await page.setViewportSize(viewport);
-      for (const [scheme, background] of [
-        ['light', LIGHT_BACKGROUND],
-        ['dark', DARK_BACKGROUND],
-      ] as const) {
-        await page.emulateMedia({ colorScheme: scheme });
-        await expect(page.locator('body')).toHaveCSS('background-color', background);
-        await expect(dialog).toBeVisible();
-        expect(await blockingAxeRules(page)).toEqual([]);
-      }
+      await expectNoViolationsInBothSchemes(page, {
+        rules: blockingAxeRules,
+        beforeAxe: () => expect(dialog).toBeVisible(),
+      });
     }
 
     // When

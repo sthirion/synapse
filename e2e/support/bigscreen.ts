@@ -1,7 +1,6 @@
 import { expect, type BrowserContext, type Locator, type Page } from '@playwright/test';
-import { allAxeRules } from './accessibility';
+import { allAxeRules, expectNoViolationsInBothSchemes } from './accessibility';
 import { joinByApi, type HostedSession } from './live';
-import { DARK_BACKGROUND, LIGHT_BACKGROUND } from './theme';
 
 export const FULL_HD = { width: 1920, height: 1080 };
 export const BLACK = 'rgb(0, 0, 0)';
@@ -204,11 +203,6 @@ export async function coveredBy(page: Page, selector: string): Promise<string[]>
   }, selector);
 }
 
-const SCHEMES = [
-  { scheme: 'light', background: LIGHT_BACKGROUND },
-  { scheme: 'dark', background: DARK_BACKGROUND },
-] as const;
-
 /**
  * AC-13: the state has one `h1`, no axe violation in either theme and no scrolling; AC-10: its texts
  * are large enough. A blank screen is black in both themes.
@@ -218,11 +212,10 @@ export async function expectBigScreenState(
   { blank = false }: { readonly blank?: boolean } = {},
 ): Promise<void> {
   await expect(bigScreenHeading(page)).toHaveCount(1);
-  for (const { scheme, background } of SCHEMES) {
-    await page.emulateMedia({ colorScheme: scheme });
-    await expect(page.locator('body')).toHaveCSS('background-color', blank ? BLACK : background);
-    expect(await allAxeRules(page), `${scheme} theme`).toEqual([]);
-  }
+  await expectNoViolationsInBothSchemes(page, {
+    rules: allAxeRules,
+    ...(blank ? { background: BLACK } : {}),
+  });
   await expectTextSizes(page);
   await expectNoScroll(page);
 }
