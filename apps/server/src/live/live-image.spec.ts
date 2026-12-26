@@ -201,6 +201,26 @@ describe('refused live images (AC-9)', () => {
     ['no cookie at all', (r) => r.get(undefined)],
     ['the workspace owner who is not the host', (r) => r.get(r.owner.cookie)],
     [
+      'a host who signed out',
+      async (r) => {
+        const { cookie } = r.host;
+        const signedOut = await r.w.request('POST', '/api/auth/sign-out', { cookie, body: {} });
+        expect(signedOut.status).toBe(200);
+        return r.get(cookie);
+      },
+    ],
+    [
+      'a host whose sign-in session has expired',
+      (r) => {
+        const expired = r.w
+          .sqlite()
+          .prepare('UPDATE auth_sessions SET expires_at = ? WHERE user_id = ?')
+          .run(Date.now() - 1, r.host.id);
+        expect(expired.changes).toBe(1);
+        return r.get(r.host.cookie);
+      },
+    ],
+    [
       'a host whose role lost session.run',
       changed(
         "UPDATE memberships SET role = 'viewer' WHERE user_id = ?",
@@ -239,6 +259,17 @@ describe('refused live images (AC-9)', () => {
         const person = await r.w.join(other, 'Grace');
         const renamed = person.cookie.replace(other.id, r.session.id);
         return r.get(`${person.cookie}; ${renamed}`);
+      },
+    ],
+    [
+      'a display cookie of another session',
+      async (r) => {
+        const other: LiveSession = await r.w.startSession(r.host, [
+          { type: 'content', config: { title: 'Other', body: '' } },
+        ]);
+        const screen = await r.w.displayLink(other);
+        const renamed = screen.cookie.replace(other.id, r.session.id);
+        return r.get(`${screen.cookie}; ${renamed}`);
       },
     ],
     [
