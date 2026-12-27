@@ -301,6 +301,16 @@ describe('LivePage answer states', () => {
     expect(await violations()).toEqual([]);
   });
 
+  it('shows no alert on the next slide when the earlier answer fails', async () => {
+    open(fixture({ phase: 'open' }));
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Choose A' }));
+    latestSocket().send('state', fixture({ seq: 3, slideId: SLIDE_TWO, index: 1, phase: 'open' }));
+
+    await latestSocket().emitted[0]!.reply({ ok: false, error: 'not_current_slide' });
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('shows the closed message when the phase is not open', async () => {
     open(fixture({ phase: 'closed' }));
 
