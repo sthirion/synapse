@@ -166,7 +166,11 @@ test.describe('Editor drag announcements @TEST', () => {
     const { api, workspace } = await ownerWithWorkspace(page, request, baseURL);
     const deck = await seedPresentation(api, workspace.id, THREE_SLIDES);
     await page.goto(deck.path);
-    await control(page, 'Reorder slide 1').focus();
+    const handle = control(page, 'Reorder slide 1');
+    // The drag library adds its live region a frame after the list, together with this description;
+    // a pick-up before that is not announced.
+    await expect(handle).toHaveAttribute('aria-describedby', /^dnd-kit-description/);
+    await handle.focus();
 
     // When
     await page.keyboard.press('Space');
