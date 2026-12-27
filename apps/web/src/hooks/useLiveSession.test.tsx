@@ -507,6 +507,92 @@ describe('useLiveSession answers', () => {
     expect(result.current.answerError).toBeNull();
   });
 
+  const slideTwo = () => slideState({ seq: 3, slideId: SLIDE_TWO, index: 1, phase: 'open' });
+
+  it.each([
+    ['is refused', { ok: false, error: 'not_current_slide' }, 'not_current_slide'],
+    ['has an unreadable ack', { nonsense: true }, 'invalid_ack'],
+  ])('shows no alert on the next slide when the earlier answer %s', async (_name, ack, error) => {
+    const { result, respond, outcome } = answering();
+    respond('A');
+    latestSocket().send('state', slideTwo());
+
+    await latestSocket().emitted[0]!.reply(ack);
+
+    await expect(outcome()).resolves.toEqual({ ok: false, error });
+    expect(result.current.answerError).toBeNull();
+  });
+
+  it('shows no alert on the next slide when both attempts time out', async () => {
+    const { result, respond, outcome } = answering();
+    respond('A');
+    latestSocket().send('state', slideTwo());
+
+    await wait(10_000);
+
+    await expect(outcome()).resolves.toEqual({ ok: false, error: 'timeout' });
+    expect(result.current.answerError).toBeNull();
+  });
+
+  it('shows no alert on the next slide when the connection drops before the second attempt', async () => {
+    const { result, respond, outcome } = answering();
+    respond('A');
+    latestSocket().send('state', slideTwo());
+
+    latestSocket().drop();
+
+    await act(async () => {
+      await expect(outcome()).resolves.toEqual({ ok: false, error: 'not_connected' });
+    });
+    expect(result.current.answerError).toBeNull();
+  });
+
+  it('shows the alert when the phase of the answered slide changed before the failure', async () => {
+    const { result, respond } = answering();
+    respond('A');
+    latestSocket().send('state', slideState({ seq: 3, phase: 'closed' }));
+
+    await latestSocket().emitted[0]!.reply({ ok: false, error: 'answers_closed' });
+
+    expect(result.current.answerError?.error).toBe('answers_closed');
+  });
+
+  it('shows the alert when the host returned to the answered slide before the failure', async () => {
+    const { result, respond } = answering();
+    respond('A');
+    latestSocket().send('state', slideTwo());
+    latestSocket().send('state', slideState({ seq: 4, phase: 'open' }));
+
+    await latestSocket().emitted[0]!.reply({ ok: false, error: 'rate_limited' });
+
+    expect(result.current.answerError?.error).toBe('rate_limited');
+  });
+
+  it('keeps the accepted answer of the new slide when the earlier answer fails later', async () => {
+    const { result, respond } = answering();
+    respond('A');
+    latestSocket().send('state', slideTwo());
+    respond('B');
+    await latestSocket().emitted[1]!.reply({ ok: true });
+
+    await latestSocket().emitted[0]!.reply({ ok: false, error: 'not_current_slide' });
+
+    expect(result.current.state?.me.response).toBe('B');
+    expect(result.current.answerError).toBeNull();
+  });
+
+  it('keeps the alert of the new slide when the earlier answer fails later', async () => {
+    const { result, respond } = answering();
+    respond('A');
+    latestSocket().send('state', slideTwo());
+    respond('B');
+    await latestSocket().emitted[1]!.reply({ ok: false, error: 'rate_limited' });
+
+    await wait(5000);
+
+    expect(result.current.answerError?.error).toBe('rate_limited');
+  });
+
   it.each(['closed', 'results', 'idle'] as const)(
     'sends nothing in phase %s and reports answers_closed',
     (phase) => {

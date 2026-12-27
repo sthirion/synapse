@@ -293,13 +293,16 @@ export function useLiveSession<R extends LiveRole>(role: R, sessionId: string) {
     async (payload: unknown): Promise<LiveOutcome> => {
       const key = ++answers.current;
       const current = stateRef.current;
-      const openSlideId = current?.phase === 'open' ? slideIdOf(current) : null;
+      const answeredSlideId = slideIdOf(current);
+      const openSlideId = current?.phase === 'open' ? answeredSlideId : null;
       setData((previous) => ({ ...previous, answerError: null, sending: true }));
       let outcome: LiveOutcome;
       if (!socketRef.current?.connected) outcome = NOT_CONNECTED;
       else if (openSlideId === null) outcome = { ok: false, error: 'answers_closed' };
       else outcome = await answer(payload, openSlideId, key);
       const latest = key === answers.current;
+      // The host may have moved on while the answer was on its way.
+      const stillCurrent = slideIdOf(stateRef.current) === answeredSlideId;
       setData((previous) => ({
         ...previous,
         sending: latest ? false : previous.sending,
@@ -307,7 +310,10 @@ export function useLiveSession<R extends LiveRole>(role: R, sessionId: string) {
           latest && outcome.ok && openSlideId !== null
             ? { slideId: openSlideId, payload }
             : previous.accepted,
-        answerError: latest && !outcome.ok ? { error: outcome.error, key } : previous.answerError,
+        answerError:
+          latest && stillCurrent && !outcome.ok
+            ? { error: outcome.error, key }
+            : previous.answerError,
       }));
       return outcome;
     },
