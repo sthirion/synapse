@@ -196,6 +196,54 @@ html:has(.editor) {
   padding: 0 var(--space-2);
 }
 
+.option-rows {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-1);
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.option-rows__list {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.option-row__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  margin-top: var(--space-1);
+}
+
+.option-row__correct {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--tap-target);
+}
+
+.option-row__correct input {
+  width: 1.5rem;
+  height: 1.5rem;
+}
+
+.preview-frame__options {
+  margin: 0;
+  padding-left: 1.25rem;
+  overflow-wrap: anywhere;
+}
+
 .editor-image {
   display: flex;
   flex-direction: column;

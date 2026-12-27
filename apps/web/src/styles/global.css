@@ -641,6 +641,12 @@ main:focus {
   white-space: pre-wrap;
 }
 
+/* Long words wrap, so that a narrow phone never scrolls sideways. */
+.live-options {
+  padding-left: 1.5rem;
+  overflow-wrap: anywhere;
+}
+
 .live-image {
   max-width: 100%;
   height: auto;

@@ -453,6 +453,30 @@ export const en = {
     },
     types: {
       content: 'Content',
+      quiz: 'Quiz question',
+    },
+    quiz: {
+      question: 'Question',
+      questionTooLong: 'The question can be at most {{max, number}} characters.',
+      timeLimit: 'Time limit in seconds',
+      timeLimitInvalid:
+        'Enter a whole number from {{min}} to {{max}}. The limit is still {{n}} seconds.',
+    },
+    options: {
+      legend: 'Options',
+      text: 'Option {{n}}',
+      tooLong: 'An option can be at most {{max, number}} characters.',
+      correct: 'Correct',
+      correctLabel: 'Correct, option {{n}}',
+      moveUp: 'Move option {{n}} up',
+      moveDown: 'Move option {{n}} down',
+      remove: 'Remove',
+      removeLabel: 'Remove option {{n}}',
+      add: 'Add option',
+      max: 'A slide can have at most {{max, number}} options.',
+      added: 'Option {{n}} added.',
+      removed: 'Option {{n}} removed.',
+      moved: 'Option {{from}} moved to position {{to}} of {{count}}.',
     },
     content: {
       title: 'Title',
@@ -466,6 +490,10 @@ export const en = {
     },
     issues: {
       titleOrBody: 'Add a title or body text.',
+      questionRequired: 'Enter a question.',
+      optionTextRequired: 'Enter text for this option, or remove it.',
+      tooFewOptions: 'Add at least 2 options.',
+      correctOptionRequired: 'Mark at least one option as correct.',
       imageAlt: 'Add alt text, or mark the image as decorative.',
       unknown: 'This slide is not ready to present.',
       refused: 'This value could not be saved.',
@@ -525,6 +553,7 @@ export const en = {
       screen: 'Big screen',
       phone: 'Phone',
       empty: 'Empty slide',
+      option: 'Option {{n}}',
     },
     conflict: {
       heading: 'This presentation changed',
@@ -540,7 +569,9 @@ export const en = {
       notes: 'Unsaved speaker notes of slide {{n}}',
       imageAlt: 'Unsaved alt text of slide {{n}}',
       optionText: 'Unsaved text of option {{item}} of slide {{n}}',
+      question: 'Unsaved question of slide {{n}}',
       deleted: {
+        question: 'Unsaved question of deleted slide {{n}}',
         optionText: 'Unsaved text of option {{item}} of deleted slide {{n}}',
         slideTitle: 'Unsaved title of deleted slide {{n}}',
         body: 'Unsaved body of deleted slide {{n}}',

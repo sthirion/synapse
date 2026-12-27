@@ -580,7 +580,7 @@ describe('feedback with the stored score (story 100 AC-6)', () => {
 describe('types without both new members (story 100 AC-8)', () => {
   it('keeps acks, counts, results and two-argument feedback for a type with neither', async () => {
     // Given
-    const room = await liveRoom([slide('quiz', LIMIT)]);
+    const room = await liveRoom([slide('graded', LIMIT)]);
 
     // When
     const ack = await room.phone.respond(room.slideId, ONE);

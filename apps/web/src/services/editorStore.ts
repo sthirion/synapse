@@ -5,7 +5,7 @@ import {
   type UpdateSlideRequest,
   type VersionConflictMeta,
 } from '@synapse/shared';
-import type { FieldRules } from '../slides/defineSlideEditor';
+import type { FieldRules, SlideEditorModule } from '../slides/defineSlideEditor';
 import { ApiRequestError } from './api';
 import {
   altTooLong,
@@ -89,6 +89,8 @@ export interface EditorStoreOptions {
   readonly presentationId: string;
   /** The declared config fields of a slide type, with the limits of its texts. */
   readonly configLimits: (type: string) => FieldRules;
+  /** The unsaved labels of a slide type whose `title` is not called a title. */
+  readonly titleLabels?: (type: string) => SlideEditorModule['titleLabels'];
   /** A `401`, `403 forbidden` or `404 workspace_not_found` answer. */
   readonly onAccessError: (error: ApiRequestError) => void;
   /** A request answered after the editor was left. */
@@ -425,7 +427,13 @@ export class EditorStore {
         if (value !== before) texts.push({ field, ...place, value });
       };
       if (this.fieldPending(slideId, 'config')) {
-        add('slideTitle', textOf(slide.config.title), textOf(saved?.config.title));
+        const titleLabels = this.options.titleLabels?.(slide.type);
+        const title = textOf(slide.config.title);
+        if (!titleLabels) add('slideTitle', title, textOf(saved?.config.title));
+        else if (title !== textOf(saved?.config.title)) {
+          const label = index < 0 ? titleLabels.deletedLabel : titleLabels.unsavedLabel;
+          texts.push({ field: 'config', path: 'title', item: null, label, ...place, value: title });
+        }
         add('body', textOf(slide.config.body), textOf(saved?.config.body));
         for (const [pattern, rule] of Object.entries(this.options.configLimits(slide.type))) {
           if (rule === null || typeof rule === 'number') continue;

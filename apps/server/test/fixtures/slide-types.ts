@@ -123,13 +123,13 @@ const broken = defineSlideType({
 
 /**
  * `answering`: one answer, not shared, no feedback. `changeable`: change allowed, otherwise the
- * same. `quiz`: one answer, shared, feedback. `poll`: change allowed, shared, feedback.
+ * same. `graded`: one answer, shared, feedback. `poll`: change allowed, shared, feedback.
  */
 export const fixtureDefinitions: readonly AnySlideTypeDefinition[] = [
   ...slideTypeDefinitions,
   answeringType('answering'),
   answeringType('changeable', { allowAnswerChange: true }),
-  answeringType('quiz', { shareResultsWithAudience: true, feedback: gradeChoice }),
+  answeringType('graded', { shareResultsWithAudience: true, feedback: gradeChoice }),
   answeringType('poll', {
     allowAnswerChange: true,
     shareResultsWithAudience: true,
@@ -157,4 +157,4 @@ export const scoredRegistry = createSlideRegistry([
 ]);
 
 export type FixtureType =
-  'content' | 'answering' | 'changeable' | 'quiz' | 'poll' | 'scored' | 'broken';
+  'content' | 'quiz' | 'answering' | 'changeable' | 'graded' | 'poll' | 'scored' | 'broken';

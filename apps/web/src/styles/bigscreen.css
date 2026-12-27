@@ -200,6 +200,14 @@
   font-size: calc(var(--u) * 40);
 }
 
+.bigscreen .live-slide .live-options {
+  flex: 0 1 auto;
+  min-height: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: calc(var(--u) * 40);
+}
+
 /* The full-screen button, its alert and "Reconnecting..." never go below 16 px. */
 .bigscreen__controls {
   display: flex;
