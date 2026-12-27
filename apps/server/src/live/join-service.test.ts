@@ -168,6 +168,44 @@ describe('JoinService.join', () => {
     expect(countOf(f.sqlite, 'participants')).toBe(1);
   });
 
+  it('refuses a look-alike of the nickname of a removed participant', () => {
+    const { f, join, remove } = setup();
+    join('\u00E9');
+    remove('\u00E9');
+
+    expect(() => join('e\u200B\u0301')).toThrow(NicknameTakenError);
+    expect(countOf(f.sqlite, 'participants')).toBe(1);
+  });
+
+  /** A participant whose key was stored before keys were normalized a second time. */
+  function withOldKey() {
+    const context = setup();
+    const first = context.join('\u00E9');
+    context.f.sqlite.prepare('UPDATE participants SET nickname_key = ?').run('e\u0301');
+    return { ...context, first };
+  }
+
+  it('returns a participant with an old key to the same seat and leaves the key', () => {
+    const { f, join, first } = withOldKey();
+
+    const again = join('\u00E9', () => first.token);
+
+    expect(again.body.participant).toEqual({ id: first.body.participant.id, nickname: '\u00E9' });
+    expect(again.token).toBeUndefined();
+    expect(rowOf(f.sqlite, 'SELECT nickname_key FROM participants')).toEqual({
+      nickname_key: 'e\u0301',
+    });
+  });
+
+  it('does not reserve the composed spelling for an old key', () => {
+    const { f, join } = withOldKey();
+
+    const result = join('\u00E9');
+
+    expect(result.token).toBeDefined();
+    expect(countOf(f.sqlite, 'participants')).toBe(2);
+  });
+
   it('refuses an unknown code', () => {
     const { joins } = setup();
 

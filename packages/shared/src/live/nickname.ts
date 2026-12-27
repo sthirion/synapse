@@ -8,7 +8,9 @@ const CONTROL = /\p{Cc}/u;
 
 /** What makes two nicknames the same: look-alikes and invisible characters do not tell them apart. */
 export function nicknameKey(nickname: string): string {
-  return nickname.normalize('NFKC').replace(INVISIBLE, '').toLowerCase().trim();
+  const visible = nickname.normalize('NFKC').replace(INVISIBLE, '');
+  // Removing and lowercasing can leave a letter and its mark uncomposed, so normalize again.
+  return visible.toLowerCase().normalize('NFKC').trim();
 }
 
 export const nicknameSchema = z

@@ -43,4 +43,26 @@ describe('nicknameKey', () => {
   ])('gives "ada" for %s', (_name, value) => {
     expect(nicknameKey(value)).toBe('ada');
   });
+
+  it.each([
+    ['a precomposed e-acute', '\u00E9', '\u00E9'],
+    ['a decomposed e-acute', 'e\u0301', '\u00E9'],
+    ['an invisible character before the accent', 'e\u200B\u0301', '\u00E9'],
+    ['a capital with an invisible character before the accent', 'E\u200B\u0301', '\u00E9'],
+    ['a precomposed h with line below', '\u1E96', '\u1E96'],
+    ['a capital H with a combining line below', 'H\u0331', '\u1E96'],
+    ['a capital H with an invisible character before the line', 'H\u200B\u0331', '\u1E96'],
+    ['a precomposed Hangul syllable', '\uAC00', '\uAC00'],
+    ['Hangul jamo around an invisible character', '\u1100\u200B\u1161', '\uAC00'],
+    ['a letter that becomes a capital only through NFKC', '\u210C', 'h'],
+  ])('gives one stable key for %s', (_name, value, key) => {
+    const result = nicknameKey(value);
+
+    expect(result).toBe(key);
+    expect(nicknameKey(result)).toBe(key);
+  });
+
+  it('keeps names apart that differ in a visible mark', () => {
+    expect(nicknameKey('e')).not.toBe(nicknameKey('\u00E9'));
+  });
 });
