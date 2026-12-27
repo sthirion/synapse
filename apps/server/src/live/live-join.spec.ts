@@ -363,6 +363,113 @@ describe('join refused (AC-10)', () => {
   });
 });
 
+describe('look-alike nicknames', () => {
+  /** U+00E9, and the same letter as `e`, a zero-width space and a combining acute accent. */
+  const COMPOSED = '\u00e9';
+  const LOOK_ALIKE = 'e\u200b\u0301';
+  /** The key that was stored for `LOOK_ALIKE` before the key was normalized again. */
+  const OLD_KEY = 'e\u0301';
+
+  const storedKey = (participantId: string): string | undefined =>
+    h.queryAll<{ nickname_key: string }>(
+      'SELECT nickname_key FROM participants WHERE id = ?',
+      participantId,
+    )[0]?.nickname_key;
+
+  const seatWithOldKey = async (code: string) => {
+    const seat = await joined(h, code, LOOK_ALIKE);
+    h.sqlite.prepare('UPDATE participants SET nickname_key = ? WHERE id = ?').run(OLD_KEY, seat.id);
+    return seat;
+  };
+
+  it.each([
+    { label: 'the composed spelling first', first: COMPOSED, second: LOOK_ALIKE },
+    { label: 'the look-alike first', first: LOOK_ALIKE, second: COMPOSED },
+  ])('with $label answers 409 nickname_taken and stores nothing', async ({ first, second }) => {
+    // Given
+    const { code } = await startSession(lib);
+    await joined(h, code, first);
+    const before = liveRows(lib);
+
+    // When
+    const response = await join(h, code, second);
+
+    // Then
+    await expectRefusal(response, 409, 'nickname_taken');
+    expect(liveRows(lib)).toBe(before);
+  });
+
+  it('refuses the look-alike of a removed participant’s nickname and stores nothing', async () => {
+    // Given
+    const { code } = await startSession(lib);
+    setParticipantStatus(lib, (await joined(h, code, COMPOSED)).id, 'removed');
+    const before = liveRows(lib);
+
+    // When
+    const response = await join(h, code, LOOK_ALIKE);
+
+    // Then
+    await expectRefusal(response, 409, 'nickname_taken');
+    expect(liveRows(lib)).toBe(before);
+  });
+
+  it('accepts a nickname that differs in a visible mark', async () => {
+    // Given
+    const { code } = await startSession(lib);
+    await joined(h, code, COMPOSED);
+
+    // When
+    const response = await join(h, code, 'e');
+
+    // Then
+    expect(response.status).toBe(201);
+    expect(joinSessionResponse.parse(await response.json()).participant.nickname).toBe('e');
+  });
+
+  it('accepts the look-alike in another session and returns it as typed', async () => {
+    // Given
+    const first = await startSession(lib);
+    const second = await startSession(lib);
+    await joined(h, first.code, COMPOSED);
+
+    // When
+    const response = await join(h, second.code, LOOK_ALIKE);
+
+    // Then
+    expect(response.status).toBe(201);
+    expect(joinSessionResponse.parse(await response.json()).participant.nickname).toBe(LOOK_ALIKE);
+  });
+
+  it('returns a participant with an old key to the same seat and keeps the key', async () => {
+    // Given
+    const { code } = await startSession(lib);
+    const seat = await seatWithOldKey(code);
+
+    // When
+    const response = await join(h, code, COMPOSED, { cookie: seat.cookie });
+
+    // Then
+    expect(response.status).toBe(200);
+    expect(joinSessionResponse.parse(await response.json()).participant).toEqual({
+      id: seat.id,
+      nickname: LOOK_ALIKE,
+    });
+    expect(storedKey(seat.id)).toBe(OLD_KEY);
+  });
+
+  it('accepts the composed spelling while another participant holds an old key', async () => {
+    // Given
+    const { code } = await startSession(lib);
+    await seatWithOldKey(code);
+
+    // When
+    const response = await join(h, code, COMPOSED);
+
+    // Then
+    expect(response.status).toBe(201);
+  });
+});
+
 describe('capacity (AC-11)', () => {
   it('does not count removed participants', async () => {
     // Given

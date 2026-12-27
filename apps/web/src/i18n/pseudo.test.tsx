@@ -1,6 +1,10 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+// The big screen routes load these lazily. Loading them up front keeps a slow first import, as in a
+// full run, out of the time limit of `waitFor`.
+import '../pages/DisplayPage';
+import '../pages/ScreenPage';
 import { createRoutes } from '../routes';
 import { DISPLAY_TOKEN, EXCHANGE, displayLobby, displaySlide } from '../test/bigScreenFixtures';
 import {
