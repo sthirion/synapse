@@ -5,16 +5,18 @@ import {
   type UpdateSlideRequest,
   type VersionConflictMeta,
 } from '@synapse/shared';
+import type { FieldRules } from '../slides/defineSlideEditor';
 import { ApiRequestError } from './api';
 import {
   altTooLong,
-  configTooLong,
   notesTooLong,
+  overLimitPaths,
   textOf,
   titleProblem,
   toEditorSlide,
   type EditorSlide,
 } from './editorModel';
+import { fieldValues, ownValue, topField } from './fieldPaths';
 import { fileProblem, uploadProblem, type UploadProblem } from './imageUpload';
 import { presentationErrorKey, isPresentationGone } from './presentationErrors';
 import { renamePresentation } from './presentations';
@@ -46,8 +48,20 @@ export type Stop =
   | { readonly kind: 'session' | 'access' | 'gone' }
   | { readonly kind: 'failed'; readonly titleError: MessageKey | null };
 
-export interface UnsavedText {
-  readonly field: 'title' | 'slideTitle' | 'body' | 'notes' | 'imageAlt';
+export type UnsavedText = UnsavedPlace &
+  (
+    | { readonly field: 'title' | 'slideTitle' | 'body' | 'notes' | 'imageAlt' }
+    | {
+        /** A config text the slide type declares. */
+        readonly field: 'config';
+        readonly path: string;
+        /** 1-based position in its list; `null` outside a list. */
+        readonly item: number | null;
+        readonly label: MessageKey;
+      }
+  );
+
+interface UnsavedPlace {
   /** Absent for the presentation title, like `slide`. */
   readonly slideId?: string;
   /** 1-based slide number; for a deleted slide, the one it has on the server. */
@@ -73,8 +87,8 @@ export interface EditorSnapshot {
 export interface EditorStoreOptions {
   readonly workspaceId: string;
   readonly presentationId: string;
-  /** Maximum lengths of the config text fields of a slide type. */
-  readonly configLimits: (type: string) => Readonly<Record<string, number>>;
+  /** The declared config fields of a slide type, with the limits of its texts. */
+  readonly configLimits: (type: string) => FieldRules;
   /** A `401`, `403 forbidden` or `404 workspace_not_found` answer. */
   readonly onAccessError: (error: ApiRequestError) => void;
   /** A request answered after the editor was left. */
@@ -99,6 +113,8 @@ type Op = {
       readonly slideId: string;
       body: UpdateSlideRequest;
       readonly text: boolean;
+      /** The number of the last config change that `body.config` can hold. */
+      configChange?: number;
     }
   | {
       readonly kind: 'add';
@@ -128,6 +144,16 @@ interface Server {
   slides: Map<string, Slide>;
 }
 
+/** `config` with one field as `source` has it, absent when `source` lacks it. */
+function withFieldOf(
+  config: EditorSlide['config'],
+  source: EditorSlide['config'],
+  name: string,
+): EditorSlide['config'] {
+  if (Object.hasOwn(source, name)) return { ...config, [name]: ownValue(source, name) };
+  return Object.fromEntries(Object.entries(config).filter(([key]) => key !== name));
+}
+
 /**
  * The editor's state and its save queue: local changes show at once, requests go out one at a time
  * in the order the host made them, each with the latest known version.
@@ -148,6 +174,11 @@ export class EditorStore {
   private savedOnce = false;
   private limitReached = false;
   private focused: string | null = null;
+  /** Config paths the server refused, by slide id. */
+  private refused = new Map<string, readonly string[]>();
+  private configChanges = 0;
+  /** The number of the last change of each top-level config field, by `{slideId}:{name}`. */
+  private changedAt = new Map<string, number>();
   private uploading = false;
   private uploadError: EditorSnapshot['uploadError'] = null;
   /** Changes on Reload and when the editor is left: earlier answers are ignored. */
@@ -175,10 +206,19 @@ export class EditorStore {
     this.schedule(PRESENTATION, 'title');
   }
 
-  setConfig(slideId: string, name: string, value: string): void {
+  setConfig(slideId: string, name: string, value: unknown): void {
     const slide = this.slides.get(slideId);
     if (!slide) return;
     this.patchLocal(slideId, { config: { ...slide.config, [name]: value } });
+    this.configChanges += 1;
+    this.changedAt.set(`${slideId}:${name}`, this.configChanges);
+    const refused = this.refused.get(slideId);
+    if (refused) {
+      this.refused.set(
+        slideId,
+        refused.filter((path) => topField(path) !== name),
+      );
+    }
     this.schedule(slideId, 'config');
   }
 
@@ -192,7 +232,7 @@ export class EditorStore {
     this.schedule(slideId, 'imageAlt');
   }
 
-  /** Field keys: `title`, or `{slideId}:config.{name}`, `{slideId}:notes`, `{slideId}:imageAlt`. */
+  /** Field keys: `title`, or `{slideId}:config.{path}`, `{slideId}:notes`, `{slideId}:imageAlt`. */
   focus(key: string): void {
     this.focused = key;
   }
@@ -224,8 +264,8 @@ export class EditorStore {
         ) {
           this.patchLocal(slideId, { imageAlt: from.imageAlt });
         } else if (field.startsWith('config.') && !this.fieldPending(slideId, 'config')) {
-          const name = field.slice('config.'.length);
-          this.patchLocal(slideId, { config: { ...slide.config, [name]: from.config[name] } });
+          const name = topField(field.slice('config.'.length));
+          this.patchLocal(slideId, { config: withFieldOf(slide.config, from.config, name) });
         }
       }
     }
@@ -348,6 +388,16 @@ export class EditorStore {
     }
   }
 
+  /** The config of a slide in the server's last answer. */
+  savedConfig(slideId: string): Readonly<Record<string, unknown>> | undefined {
+    return this.server.slides.get(slideId)?.config;
+  }
+
+  /** The config paths the server refused and the host has not changed since. */
+  refusedPaths(slideId: string): readonly string[] {
+    return this.refused.get(slideId) ?? [];
+  }
+
   /** Every text the server does not have yet, for the conflict and failure notices. */
   unsavedTexts(): UnsavedText[] {
     const texts: UnsavedText[] = [];
@@ -362,14 +412,32 @@ export class EditorStore {
       const index = this.order.indexOf(slideId);
       const number = (index >= 0 ? index : this.server.order.indexOf(slideId)) + 1;
       const saved = server ? toEditorSlide(server) : undefined;
-      const add = (field: UnsavedText['field'], value: string, before: string) => {
-        if (value === before) return;
-        const deleted = index < 0 ? ({ deleted: true } as const) : {};
-        texts.push({ field, slideId, slide: number, ...deleted, value });
+      const place = {
+        slideId,
+        slide: number,
+        ...(index < 0 ? ({ deleted: true } as const) : {}),
+      };
+      const add = (
+        field: Exclude<UnsavedText['field'], 'config'>,
+        value: string,
+        before: string,
+      ) => {
+        if (value !== before) texts.push({ field, ...place, value });
       };
       if (this.fieldPending(slideId, 'config')) {
         add('slideTitle', textOf(slide.config.title), textOf(saved?.config.title));
         add('body', textOf(slide.config.body), textOf(saved?.config.body));
+        for (const [pattern, rule] of Object.entries(this.options.configLimits(slide.type))) {
+          if (rule === null || typeof rule === 'number') continue;
+          const label = index < 0 ? rule.deletedLabel : rule.unsavedLabel;
+          for (const found of fieldValues(pattern, slide.config, saved?.config)) {
+            const { path, item, value } = found;
+            if (typeof value !== 'string') continue;
+            // A text the server does not have at all is listed only when it says something.
+            if (typeof found.saved === 'string' ? value === found.saved : !value.trim()) continue;
+            texts.push({ field: 'config', path, item, label, ...place, value });
+          }
+        }
       }
       if (this.fieldPending(slideId, 'notes')) add('notes', slide.notes, saved?.notes ?? '');
       if (this.fieldPending(slideId, 'imageAlt')) {
@@ -394,6 +462,8 @@ export class EditorStore {
     this.savedOnce = false;
     this.limitReached = false;
     this.uploadError = null;
+    this.refused.clear();
+    this.changedAt.clear();
   }
 
   private cancel(): void {
@@ -469,7 +539,7 @@ export class EditorStore {
     if (!slide) return false;
     if (field === 'notes') return !notesTooLong(slide.notes);
     if (field === 'imageAlt') return !altTooLong(slide.imageAlt);
-    return !configTooLong(slide.config, this.options.configLimits(slide.type));
+    return overLimitPaths(slide.config, this.options.configLimits(slide.type)).size === 0;
   }
 
   /** Queues the valid fields of one target; held fields stay dirty. */
@@ -514,8 +584,25 @@ export class EditorStore {
     const op = this.mergeTarget(
       (candidate) => candidate.kind === 'patch' && candidate.slideId === slideId,
     );
-    if (op?.kind === 'patch') op.body = { ...op.body, ...body };
-    else this.ops.push({ kind: 'patch', slideId, body, text: true });
+    const change = body.config === undefined ? {} : { configChange: this.configChanges };
+    if (op?.kind === 'patch') {
+      op.body = { ...op.body, ...body };
+      Object.assign(op, change);
+    } else this.ops.push({ kind: 'patch', slideId, body, text: true, ...change });
+  }
+
+  /** Remembers the refused config fields, except those changed since the request was built. */
+  private refuse(op: Op, error: ApiRequestError): void {
+    if (op.kind !== 'patch' || op.body.config === undefined) return;
+    if (error.status !== 400 || error.code !== 'validation_failed') return;
+    const paths = (error.details ?? [])
+      .filter(({ path }) => path.startsWith('config.'))
+      .map(({ path }) => path.slice('config.'.length))
+      .filter(
+        (path) =>
+          (this.changedAt.get(`${op.slideId}:${topField(path)}`) ?? 0) <= (op.configChange ?? 0),
+      );
+    this.refused.set(op.slideId, paths);
   }
 
   private commit(): void {
@@ -636,7 +723,8 @@ export class EditorStore {
       const name = this.focused?.startsWith(focusPrefix)
         ? this.focused.slice(focusPrefix.length)
         : null;
-      config = name === null ? server.config : { ...server.config, [name]: local.config[name] };
+      config =
+        name === null ? server.config : withFieldOf(server.config, local.config, topField(name));
     }
     const keeps = (field: 'notes' | 'imageAlt') =>
       this.fieldPending(slide.id, field) || this.focused === `${slide.id}:${field}`;
@@ -716,6 +804,7 @@ export class EditorStore {
       this.pump();
       return;
     }
+    this.refuse(op, error);
     const titleError =
       op.kind === 'rename' &&
       (error.code === 'validation_failed' || error.code === 'version_required')

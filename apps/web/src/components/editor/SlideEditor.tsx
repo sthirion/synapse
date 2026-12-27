@@ -1,8 +1,9 @@
 import { SLIDE_NOTES_MAX_LENGTH, type ConfigIssue } from '@synapse/shared';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
-import { notesTooLong, type EditorSlide } from '../../services/editorModel';
+import { notesTooLong, overLimitPaths, type EditorSlide } from '../../services/editorModel';
 import type { EditorSnapshot, EditorStore } from '../../services/editorStore';
+import { matchField, ownValue, sameJson, topField } from '../../services/fieldPaths';
 import type { MessageKey } from '../../services/validation';
 import type { SlideEditorModule } from '../../slides/defineSlideEditor';
 import { EditorTextField } from './EditorTextField';
@@ -25,6 +26,7 @@ function placeIssues(
   issues: readonly ConfigIssue[],
   module: SlideEditorModule | undefined,
   t: TFunction,
+  isStale: (path: string) => boolean,
 ): PlacedIssues {
   const config: Record<string, string> = {};
   const notes: string[] = [];
@@ -32,11 +34,12 @@ function placeIssues(
   let unknown = false;
   const known = { ...IMAGE_ISSUES, ...module?.issueMessages };
   for (const { path, code } of issues) {
+    if (isStale(path)) continue;
     const key = Object.hasOwn(known, code) ? known[code] : undefined;
     if (!key) unknown = true;
     else if (path === 'notes') notes.push(t(key));
     else if (IMAGE_PATHS.has(path)) image.push(t(key));
-    else if (module?.fields && Object.hasOwn(module.fields, path)) config[path] = t(key);
+    else if (matchField(module?.fields ?? {}, path) !== undefined) config[path] = t(key);
     else unknown = true;
   }
   return {
@@ -45,6 +48,40 @@ function placeIssues(
     image: image.join(' ') || undefined,
     unknown,
   };
+}
+
+/**
+ * The messages the panel shows, by config path: readiness issues, with refused values over them.
+ * A text over its limit shows its own message instead of a refusal, and inside a list or object
+ * instead of an issue too.
+ */
+function placeMessages(
+  store: EditorStore,
+  slide: EditorSlide,
+  module: SlideEditorModule | undefined,
+  t: TFunction,
+): PlacedIssues {
+  const fields = module?.fields ?? {};
+  const saved = store.savedConfig(slide.id);
+  // Issue positions are those of the saved list, so they wait while the local one differs.
+  const isStale = (path: string) => {
+    const name = topField(path);
+    return (
+      (matchField(fields, path)?.includes('*') ?? false) &&
+      !sameJson(ownValue(slide.config, name), ownValue(saved, name))
+    );
+  };
+  const placed = placeIssues(slide.issues, module, t, isStale);
+  const over = overLimitPaths(slide.config, fields);
+  const config = Object.fromEntries(
+    Object.entries(placed.config).filter(([path]) => !(path.includes('.') && over.has(path))),
+  );
+  for (const path of store.refusedPaths(slide.id)) {
+    if (matchField(fields, path) !== undefined && !over.has(path)) {
+      config[path] = t('editor.issues.refused');
+    }
+  }
+  return { ...placed, config };
 }
 
 interface SlideEditorProps {
@@ -57,7 +94,7 @@ interface SlideEditorProps {
 
 export function SlideEditor({ store, slide, module, uploading, uploadError }: SlideEditorProps) {
   const { t } = useTranslation();
-  const issues = placeIssues(slide.issues, module, t);
+  const issues = placeMessages(store, slide, module, t);
   return (
     <div className="slide-editor">
       {issues.unknown ? <p className="editor-field__issue">{t('editor.issues.unknown')}</p> : null}
@@ -66,8 +103,8 @@ export function SlideEditor({ store, slide, module, uploading, uploadError }: Sl
           config={slide.config}
           issues={issues.config}
           onChange={(name, value) => store.setConfig(slide.id, name, value)}
-          onFocus={(name) => store.focus(`${slide.id}:config.${name}`)}
-          onBlur={(name) => store.blur(`${slide.id}:config.${name}`)}
+          onFocus={(path) => store.focus(`${slide.id}:config.${path}`)}
+          onBlur={(path) => store.blur(`${slide.id}:config.${path}`)}
         />
       ) : (
         <p>{t('editor.unsupportedType')}</p>
