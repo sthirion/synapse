@@ -301,6 +301,8 @@ export const responses = sqliteTable(
       .references(() => participants.id, { onDelete: 'cascade' }),
     payload: text('payload', { mode: 'json' }).notNull(),
     score: integer('score'),
+    /** The server-measured answer time of a scored, timed slide. */
+    responseMs: integer('response_ms'),
     submittedAt: timestamp('submitted_at').notNull(),
     updatedAt: timestamp('updated_at').notNull(),
   },

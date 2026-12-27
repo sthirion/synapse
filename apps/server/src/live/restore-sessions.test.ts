@@ -65,6 +65,8 @@ function world() {
         slideId,
         participantId,
         payload: { choice },
+        score: null,
+        responseMs: null,
         submittedAt: at,
         updatedAt: at,
       },

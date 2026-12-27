@@ -27,7 +27,9 @@ const full: SlideLiveDefinition<{ label: string }, { choice: number }, number[],
   displayConfig: (value) => ({ display: value.label }),
   createAggregator: aggregator,
   shareResultsWithAudience: true,
-  feedback: (_value, answer) => `chose ${answer.choice}`,
+  acceptsResponse: (_value, answer) => answer.choice > 0,
+  score: (_value, _answer, { elapsedMs }) => elapsedMs,
+  feedback: (_value, answer, { score }) => `chose ${answer.choice} for ${score}`,
 };
 
 function fixture(live?: AnySlideTypeDefinition['live'], overrides = {}): AnySlideTypeDefinition {
@@ -61,7 +63,9 @@ describe('registry.live', () => {
       live.timeLimitMs,
       live.createAggregator,
       live.feedback,
-    ]).toEqual([false, false, undefined, undefined, undefined]);
+      live.acceptsResponse,
+      live.score,
+    ]).toEqual([false, false, undefined, undefined, undefined, undefined, undefined]);
   });
 
   it('leaks no config through the default audience and display configs', () => {

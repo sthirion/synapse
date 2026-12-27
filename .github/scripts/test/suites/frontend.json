@@ -9,7 +9,8 @@
   ],
   "sourceGlobs": [
     "apps/web/src/**/*.ts",
-    "apps/web/src/**/*.tsx"
+    "apps/web/src/**/*.tsx",
+    "packages/shared/src/**/*.ts"
   ],
   "timeoutSeconds": 600
 }

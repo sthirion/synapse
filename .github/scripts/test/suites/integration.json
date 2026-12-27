@@ -6,7 +6,8 @@
     "apps/server/**/*.spec.ts"
   ],
   "sourceGlobs": [
-    "apps/server/src/**/*.ts"
+    "apps/server/src/**/*.ts",
+    "packages/shared/src/**/*.ts"
   ],
   "timeoutSeconds": 600
 }

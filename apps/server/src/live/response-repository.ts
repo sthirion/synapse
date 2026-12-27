@@ -9,6 +9,10 @@ export interface ResponseWrite {
   slideId: string;
   participantId: string;
   payload: unknown;
+  /** `null` for a type that does not score. */
+  score: number | null;
+  /** `null` without a score or a time limit. */
+  responseMs: number | null;
   submittedAt: number;
   updatedAt: number;
 }
@@ -16,6 +20,7 @@ export interface ResponseWrite {
 export interface SlideResponseRow {
   participantId: string;
   payload: unknown;
+  score: number | null;
 }
 
 /** The only code that touches the responses table. */
@@ -27,8 +32,8 @@ export interface ResponseRepository {
   countForSlide(sessionId: string, slideId: string): number;
   listForParticipant(participantId: string): { slideId: string; payload: unknown }[];
   /**
-   * Stores all rows in one transaction. A second answer replaces the payload and `updatedAt` and
-   * keeps `submittedAt`.
+   * Stores all rows in one transaction. A second answer replaces the payload, score, answer time
+   * and `updatedAt`, and keeps `submittedAt`.
    */
   save(rows: readonly ResponseWrite[]): void;
 }
@@ -53,7 +58,11 @@ export function createResponseRepository(db: Database): ResponseRepository {
 
     listForSlide(sessionId, slideId) {
       return db
-        .select({ participantId: responses.participantId, payload: responses.payload })
+        .select({
+          participantId: responses.participantId,
+          payload: responses.payload,
+          score: responses.score,
+        })
         .from(responses)
         .innerJoin(participants, itsParticipant)
         .where(activeOnSlide(sessionId, slideId))
@@ -86,13 +95,17 @@ export function createResponseRepository(db: Database): ResponseRepository {
             .values({
               ...row,
               id: randomUUID(),
-              score: null,
               submittedAt: new Date(row.submittedAt),
               updatedAt: new Date(row.updatedAt),
             })
             .onConflictDoUpdate({
               target: [responses.participantId, responses.slideId],
-              set: { payload: sql`excluded.payload`, updatedAt: sql`excluded.updated_at` },
+              set: {
+                payload: sql`excluded.payload`,
+                score: sql`excluded.score`,
+                responseMs: sql`excluded.response_ms`,
+                updatedAt: sql`excluded.updated_at`,
+              },
             })
             .run();
         }

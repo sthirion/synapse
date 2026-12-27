@@ -1,5 +1,6 @@
 import { createSlideRegistry, type ControlCommand, type LiveAck } from '@synapse/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 import {
   answeringType,
   countingAggregator,
@@ -80,7 +81,7 @@ function room({ type = 'poll', config = { correct: 1 }, custom }: RoomOptions = 
   const stored = () =>
     f.sqlite
       .prepare(
-        'SELECT participant_id AS participantId, slide_id AS slideId, payload, score, submitted_at AS submittedAt, updated_at AS updatedAt FROM responses ORDER BY submitted_at, participant_id',
+        'SELECT participant_id AS participantId, slide_id AS slideId, payload, score, response_ms AS responseMs, submitted_at AS submittedAt, updated_at AS updatedAt FROM responses ORDER BY submitted_at, participant_id',
       )
       .all() as Record<string, unknown>[];
   const payloadOf = (participantId: string) =>
@@ -173,6 +174,7 @@ describe('storing an answer (AC-1)', () => {
         slideId: f.slideId,
         payload: '{"choice":2}',
         score: null,
+        responseMs: null,
         submittedAt: at,
         updatedAt: at,
       },
@@ -1270,6 +1272,441 @@ describe('failing slide types (AC-11)', () => {
     const screen = f.connectDisplay();
 
     expect(lastResults(screen)).toEqual(votes({ 1: 1 }, 1));
+  });
+});
+
+const LIMIT = 20_000;
+const BAD = no('invalid_response');
+
+/** A room on a scored slide type; `clock` puts the server `offset` ms after the slide opened. */
+function scoredRoom(custom: AnsweringOptions = {}, config: Record<string, unknown> = {}) {
+  const score = vi.fn<NonNullable<AnsweringOptions['score']>>(
+    (_config, { choice }) => choice * 100,
+  );
+  const f = room({
+    type: 'custom',
+    config: { limitMs: LIMIT, ...config },
+    custom: { allowAnswerChange: true, score, ...custom },
+  });
+  const opening = (f.storedState().deadline ?? Date.now() + LIMIT) - LIMIT;
+  const clock = (offset: number) => vi.setSystemTime(opening + offset);
+  const scores = () => f.stored().map((row) => [row['score'], row['responseMs']]);
+  return { ...f, score, clock, scores };
+}
+
+/** What a failure of a slide type member logs: ids and the error name, nothing else. */
+const failureLine = (f: Room, event: string, name = 'Error') => [
+  event,
+  { sessionId: f.sessionId, slideId: f.slideId, participantId: f.ada.id, error: { name } },
+];
+const errorLines = (f: Room) => vi.mocked(f.logger.error).mock.calls;
+const fail = (): never => {
+  throw new Error('marker-member');
+};
+
+describe('the slide check (story 100 AC-1)', () => {
+  const onlyListed = () =>
+    vi.fn((_config: unknown, { choice }: { choice: number }) => choice === 1);
+
+  it('refuses an answer the slide does not accept, then takes a fitting one', () => {
+    const accepts = onlyListed();
+    const f = scoredRoom({ acceptsResponse: accepts });
+
+    const refused = f.answer(f.ada.id, 2);
+    settled();
+    const afterRefusal = f.stored().length;
+    const accepted = f.answer(f.ada.id, 1);
+    flushed();
+
+    expect([refused, afterRefusal, accepted]).toEqual([[BAD], 0, [OK]]);
+    expect(f.score).toHaveBeenCalledOnce();
+  });
+
+  it('gets the config of the slide and the answer as the schema parsed it', () => {
+    const accepts = onlyListed();
+    const f = scoredRoom({ acceptsResponse: accepts });
+
+    f.adaSocket.send({ slideId: f.slideId, payload: { choice: 1, text: '  spaced  ' } });
+
+    expect(accepts).toHaveBeenCalledWith({ limitMs: LIMIT }, { choice: 1, text: 'spaced' });
+  });
+
+  it('is not called for an answer that fails the schema', () => {
+    const accepts = onlyListed();
+    const f = scoredRoom({ acceptsResponse: accepts });
+
+    const acks = f.adaSocket.send({ slideId: f.slideId, payload: 'x' });
+
+    expect(acks).toEqual([BAD]);
+    expect(accepts).not.toHaveBeenCalled();
+  });
+
+  it('comes before the earlier answer and the closed slide, and leaves the answer', () => {
+    const f = scoredRoom({ acceptsResponse: onlyListed(), allowAnswerChange: false });
+    f.answer(f.ada.id, 1);
+    flushed();
+    f.run({ cmd: 'closeAnswers' });
+
+    const acks = f.answer(f.ada.id, 2);
+    settled();
+
+    expect(acks).toEqual([BAD]);
+    expect(f.payloadOf(f.ada.id)).toBe('{"choice":1}');
+  });
+
+  it('refuses the answer when it throws and logs ids and the error name only', () => {
+    const f = scoredRoom({ acceptsResponse: fail });
+
+    const acks = f.answer(f.ada.id, 2);
+    settled();
+
+    expect(acks).toEqual([BAD]);
+    expect(f.stored()).toEqual([]);
+    expect(f.score).not.toHaveBeenCalled();
+    expect(errorLines(f)).toEqual([failureLine(f, 'live_response_check_failed')]);
+  });
+
+  it('logs a ZodError of the check too, unlike one of the schema', () => {
+    // A check that parses with a schema of its own, and fails.
+    const f = scoredRoom({ acceptsResponse: () => z.boolean().parse('marker-member') });
+
+    const acks = f.answer(f.ada.id, 2);
+    settled();
+
+    expect(acks).toEqual([BAD]);
+    expect(errorLines(f)).toEqual([failureLine(f, 'live_response_check_failed', 'ZodError')]);
+  });
+});
+
+describe('scoring an answer (story 100 AC-2)', () => {
+  it.each([875, 0, -5])('stores the score %i with the answer before the plain ack', (value) => {
+    const f = scoredRoom({ score: () => value });
+    const atAck: unknown[] = [];
+
+    f.runtime.respond(f.ada.id, { slideId: f.slideId, payload: { choice: 1 } }, (ack) =>
+      atAck.push(ack, f.stored()[0]?.['score']),
+    );
+    settled();
+
+    expect(atAck).toEqual([OK, value]);
+    const events = f.clients.flatMap(names);
+    expect(events).not.toContain('state');
+    expect(events).not.toContain('feedback');
+  });
+
+  it.each<[string, (f: Room) => LiveAck[]]>([
+    ['a left slide', (f) => f.answer(f.ada.id, 1, f.slideIds[0])],
+    ['a payload of the wrong shape', (f) => f.adaSocket.send({ slideId: f.slideId, payload: 'x' })],
+    [
+      'a closed slide',
+      (f) => {
+        f.run({ cmd: 'closeAnswers' });
+        return f.answer(f.ada.id, 1);
+      },
+    ],
+    [
+      'a removed participant',
+      (f) => {
+        f.run({ cmd: 'removeParticipant', participantId: f.ada.id });
+        return f.adaSocket.send({ slideId: f.slideId, payload: { choice: 1 } });
+      },
+    ],
+    [
+      'an ended session',
+      (f) => {
+        f.repository.end(f.sessionId, new Date(), 'host');
+        return f.adaSocket.send({ slideId: f.slideId, payload: { choice: 1 } });
+      },
+    ],
+  ])('does not score %s', (_name, act) => {
+    const f = scoredRoom();
+
+    const acks = act(f);
+    settled();
+
+    expect(acks).toMatchObject([{ ok: false }]);
+    expect(f.score).not.toHaveBeenCalled();
+  });
+
+  it.each<[string, string, () => number]>([
+    ['throws', 'Error', fail],
+    ['returns NaN', 'InvalidScoreError', () => Number.NaN],
+    ['returns 1.5', 'InvalidScoreError', () => 1.5],
+    ['returns no number', 'InvalidScoreError', () => '7' as unknown as number],
+  ])('refuses only the answer for which score %s', (_name, errorName, broken) => {
+    const f = scoredRoom({ score: (_config, { choice }) => (choice === 1 ? broken() : 7) });
+
+    const failed = f.answer(f.ada.id, 1);
+    const kept = f.answer(f.grace.id, 2);
+    settled();
+
+    expect([failed, kept]).toEqual([[BAD], [OK]]);
+    expect(f.stored()).toMatchObject([{ participantId: f.grace.id, score: 7 }]);
+    expect(errorLines(f)).toEqual([failureLine(f, 'live_response_score_failed', errorName)]);
+  });
+
+  it('refuses the answer without scoring it when the time limit throws', () => {
+    const timeLimitMs = vi.fn((): number | null => LIMIT);
+    const f = scoredRoom({ timeLimitMs });
+    timeLimitMs.mockImplementation(fail);
+
+    const acks = f.answer(f.ada.id, 1);
+    settled();
+
+    expect(acks).toEqual([BAD]);
+    expect(f.stored()).toEqual([]);
+    expect(f.score).not.toHaveBeenCalled();
+    expect(errorLines(f)).toEqual([failureLine(f, 'live_response_score_failed')]);
+  });
+
+  it('does not ask for the time limit of a type without score', () => {
+    const timeLimitMs = vi.fn((): number | null => LIMIT);
+    const f = room({ type: 'custom', custom: { timeLimitMs } });
+    timeLimitMs.mockClear();
+
+    f.answer(f.ada.id, 1);
+    flushed();
+
+    expect(timeLimitMs).not.toHaveBeenCalled();
+    expect(f.stored()).toMatchObject([{ score: null, responseMs: null }]);
+  });
+});
+
+describe('the answer time (story 100 AC-3)', () => {
+  it.each([
+    [-1000, 0],
+    [0, 0],
+    [5000, 5000],
+    [LIMIT - 1, LIMIT - 1],
+  ])('takes an answer %i ms after the opening as %i ms', (offset, elapsedMs) => {
+    const f = scoredRoom();
+    f.clock(offset);
+
+    f.answer(f.ada.id, 1);
+    flushed();
+
+    expect(f.score).toHaveBeenCalledWith(
+      { limitMs: LIMIT },
+      { choice: 1 },
+      { elapsedMs, limitMs: LIMIT },
+    );
+    expect(f.scores()).toEqual([[100, elapsedMs]]);
+  });
+
+  it('refuses an answer at the deadline without scoring it', () => {
+    const f = scoredRoom();
+    f.clock(LIMIT);
+
+    const acks = f.answer(f.ada.id, 1);
+    flushed();
+
+    expect(acks).toEqual([no('answers_closed')]);
+    expect(f.score).not.toHaveBeenCalled();
+    expect(f.stored()).toEqual([]);
+  });
+
+  it('stores no time for a slide opened without a deadline, whatever the limit is later', () => {
+    // `null` at the opening, so the slide has no deadline; a limit when the answer is timed.
+    let limit: number | null = null;
+    const f = scoredRoom({ timeLimitMs: () => limit });
+    limit = LIMIT;
+
+    f.answer(f.ada.id, 1);
+    flushed();
+
+    expect(f.score.mock.calls[0]?.[2]).toEqual({ elapsedMs: 0, limitMs: null });
+    expect(f.scores()).toEqual([[100, null]]);
+  });
+
+  it('counts from the first opening after the host left and returned', () => {
+    const f = scoredRoom();
+    f.clock(3000);
+    f.run({ cmd: 'next' });
+    f.clock(6000);
+    f.run({ cmd: 'prev' });
+    f.clock(8000);
+
+    f.answer(f.ada.id, 1);
+    flushed();
+
+    expect(f.scores()).toEqual([[100, 8000]]);
+  });
+
+  it.each<[string, AnsweringOptions]>([
+    ['returns null', { timeLimitMs: () => null }],
+    ['is absent', { timeLimitMs: null }],
+  ])('stores no time when the time limit %s', (_name, custom) => {
+    const f = scoredRoom(custom);
+
+    f.answer(f.ada.id, 1);
+    flushed();
+
+    expect(f.score.mock.calls[0]?.[2]).toEqual({ elapsedMs: 0, limitMs: null });
+    expect(f.scores()).toEqual([[100, null]]);
+  });
+
+  it.each(['elapsedMs', 'score'])('refuses a message that brings its own %s', (key) => {
+    const f = scoredRoom();
+
+    const acks = f.adaSocket.send({ slideId: f.slideId, payload: { choice: 1 }, [key]: 1 });
+    settled();
+
+    expect(acks).toEqual([BAD]);
+    expect(f.stored()).toEqual([]);
+    expect(f.score).not.toHaveBeenCalled();
+  });
+});
+
+describe('changing a scored answer (story 100 AC-4)', () => {
+  /** Ada's answer 1 is stored 2000 ms after the opening. */
+  function answered(custom: AnsweringOptions = {}) {
+    const f = scoredRoom(custom);
+    f.clock(2000);
+    const at = Date.now();
+    f.answer(f.ada.id, 1);
+    flushed();
+    f.clock(9000);
+    return { ...f, at };
+  }
+
+  it('replaces payload, score, time and updated_at and keeps submitted_at', () => {
+    const f = answered();
+
+    f.answer(f.ada.id, 2);
+    const changedAt = Date.now();
+    flushed();
+
+    expect(f.stored()).toMatchObject([
+      {
+        payload: '{"choice":2}',
+        score: 200,
+        responseMs: 9000,
+        submittedAt: f.at,
+        updatedAt: changedAt,
+      },
+    ]);
+  });
+
+  it('stores the score and time of the last of two waiting answers', () => {
+    const f = scoredRoom();
+    f.clock(2000);
+    const first = f.answer(f.ada.id, 1);
+    f.clock(2010);
+
+    const second = f.answer(f.ada.id, 2);
+    flushed();
+
+    expect([first, second]).toEqual([[OK], [OK]]);
+    expect(f.scores()).toEqual([[200, 2010]]);
+  });
+
+  it('keeps score, time and updated_at for an equal answer', () => {
+    const f = answered();
+
+    const acks = f.answer(f.ada.id, 1);
+    settled();
+
+    expect(acks).toEqual([OK]);
+    expect(f.stored()).toMatchObject([{ score: 100, responseMs: 2000, updatedAt: f.at }]);
+    expect(f.score).toHaveBeenCalledOnce();
+  });
+
+  it('keeps the first score when a second answer is not allowed', () => {
+    const f = answered({ allowAnswerChange: false });
+
+    const acks = f.answer(f.ada.id, 2);
+    settled();
+
+    expect(acks).toEqual([no('already_answered')]);
+    expect(f.scores()).toEqual([[100, 2000]]);
+    expect(f.score).toHaveBeenCalledOnce();
+  });
+
+  it('keeps the earlier payload, score and time when storing the change fails', () => {
+    const f = answered();
+    f.failAnswerWrites(f.ada.id, 'UPDATE');
+
+    const acks = f.answer(f.ada.id, 2);
+    settled();
+
+    expect(acks).toEqual([]);
+    expect(f.stored()).toMatchObject([{ payload: '{"choice":1}', score: 100, responseMs: 2000 }]);
+  });
+
+  it('stores nothing when a replaced waiting answer fails, and takes a later one', () => {
+    const f = scoredRoom();
+    const repair = f.failAnswerWrites(f.ada.id);
+    const first = f.answer(f.ada.id, 1);
+    const second = f.answer(f.ada.id, 2);
+    settled();
+    const afterFailure = f.stored().length;
+    repair();
+
+    const third = f.answer(f.ada.id, 2);
+    flushed();
+
+    expect([first, second, afterFailure, third]).toEqual([[], [], 0, [OK]]);
+  });
+});
+
+describe('feedback with the score (story 100 AC-6)', () => {
+  const echo: NonNullable<AnsweringOptions['feedback']> = (_config, { choice }, { score }) => ({
+    correct: true,
+    choice,
+    score,
+  });
+  const scoreSent = (client: FakeClient) =>
+    payloadsOf(client, 'feedback').map(
+      (event) => (event['feedback'] as { score: number | null }).score,
+    );
+
+  it('passes the stored score at the reveal, on return and on connect, without scoring', () => {
+    const f = scoredRoom({ feedback: echo });
+    f.answer(f.ada.id, 1);
+    flushed();
+    // Unlike anything `score` returns, so a second scoring would show.
+    f.sqlite.prepare('UPDATE responses SET score = 42').run();
+
+    f.run({ cmd: 'revealResults' });
+    f.run({ cmd: 'next' });
+    f.run({ cmd: 'prev' });
+    const late = f.connectParticipant(f.ada.id);
+
+    expect(scoreSent(f.phone)).toEqual([42, 42]);
+    expect(scoreSent(late)).toEqual([42]);
+    expect(f.score).toHaveBeenCalledOnce();
+    expect(names(f.other)).not.toContain('feedback');
+  });
+
+  it('passes null for a type without score', () => {
+    const f = room({ type: 'custom', custom: { feedback: echo } });
+    f.answer(f.ada.id, 1);
+
+    f.run({ cmd: 'revealResults' });
+
+    expect(scoreSent(f.phone)).toEqual([null]);
+  });
+});
+
+describe('types with one of the new members (story 100 AC-8)', () => {
+  it('stores no score for a type that only checks answers', () => {
+    const f = room({ type: 'custom', custom: { acceptsResponse: () => true } });
+
+    const acks = f.answer(f.ada.id, 1);
+    flushed();
+
+    expect(acks).toEqual([OK]);
+    expect(f.stored()).toMatchObject([{ score: null, responseMs: null }]);
+  });
+
+  it('accepts every answer that fits the schema for a type that only scores', () => {
+    const f = scoredRoom();
+
+    const acks = f.answer(f.ada.id, 99);
+    flushed();
+
+    expect(acks).toEqual([OK]);
+    expect(f.scores()).toMatchObject([[9900, expect.any(Number)]]);
   });
 });
 

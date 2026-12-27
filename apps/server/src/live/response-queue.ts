@@ -44,6 +44,8 @@ export class ResponseQueue {
     const waiting = this.answers.get(key);
     if (waiting) {
       waiting.payload = answer.payload;
+      waiting.score = answer.score;
+      waiting.responseMs = answer.responseMs;
       waiting.updatedAt = answer.updatedAt;
       waiting.waiting.push(settled);
       return;
@@ -78,6 +80,8 @@ export class ResponseQueue {
       slideId: answer.slideId,
       participantId: answer.participantId,
       payload: answer.payload,
+      score: answer.score,
+      responseMs: answer.responseMs,
       submittedAt: answer.submittedAt,
       updatedAt: answer.updatedAt,
     });
