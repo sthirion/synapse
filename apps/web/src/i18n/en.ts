@@ -468,6 +468,7 @@ export const en = {
       titleOrBody: 'Add a title or body text.',
       imageAlt: 'Add alt text, or mark the image as decorative.',
       unknown: 'This slide is not ready to present.',
+      refused: 'This value could not be saved.',
     },
     list: {
       label: 'Slides',
@@ -538,13 +539,15 @@ export const en = {
       body: 'Unsaved body of slide {{n}}',
       notes: 'Unsaved speaker notes of slide {{n}}',
       imageAlt: 'Unsaved alt text of slide {{n}}',
+      optionText: 'Unsaved text of option {{item}} of slide {{n}}',
       deleted: {
+        optionText: 'Unsaved text of option {{item}} of deleted slide {{n}}',
         slideTitle: 'Unsaved title of deleted slide {{n}}',
         body: 'Unsaved body of deleted slide {{n}}',
         notes: 'Unsaved speaker notes of deleted slide {{n}}',
         imageAlt: 'Unsaved alt text of deleted slide {{n}}',
       },
-      lost: 'Other unsaved changes (added, moved or deleted slides, images) will be lost.',
+      lost: 'Other unsaved changes (added, moved or deleted slides, slide settings, images) will be lost.',
     },
     leave: {
       title: 'Leave without saving?',

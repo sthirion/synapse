@@ -8,6 +8,7 @@ import {
   field,
   ORDER_PATH,
   PRESENTATION_PATH,
+  refuseSlideSaves,
   responseTo,
   seedPresentation,
   SLIDE_PATH,
@@ -356,6 +357,50 @@ test.describe('Editor version conflict @TEST', () => {
     await expect(field(page, 'Body')).toHaveValue('');
     await expect(slideButton(page, 2, 'Bravo')).toBeFocused();
     await expect(slideButton(page, 2, 'Bravo')).toHaveAttribute('aria-current', 'true');
+  });
+});
+
+test.describe('Editor refused value @TEST', () => {
+  test('a refused title is marked at the field until Reload', async ({
+    page,
+    request,
+    baseURL,
+  }) => {
+    // Given
+    const { api, workspace } = await ownerWithWorkspace(page, request, baseURL);
+    const deck = await seedPresentation(api, workspace.id, [{ title: 'Alpha' }]);
+    await page.goto(deck.path);
+    await expect(field(page, 'Title')).toHaveValue('Alpha');
+    await refuseSlideSaves(page, 'config.title', 'Server wording that is never shown');
+    const atField = page.getByText('This value could not be saved.');
+    const notice = page.getByText('Your changes could not be saved.');
+
+    // When
+    const refused = responseTo(page, 'PATCH', SLIDE_PATH);
+    await field(page, 'Title').fill('Refused title');
+    expect((await refused).status()).toBe(400);
+
+    // Then
+    await expect(atField).toHaveCount(1);
+    await expect(field(page, 'Title')).toHaveAccessibleDescription(
+      /This value could not be saved\./,
+    );
+    await expect(field(page, 'Body')).not.toHaveAccessibleDescription(
+      /This value could not be saved\./,
+    );
+    await expect(notice).toBeVisible();
+    await expect(page.getByLabel('Unsaved title of slide 1')).toHaveValue('Refused title');
+    await expect(page.getByText('Server wording that is never shown')).toHaveCount(0);
+
+    // When
+    const reread = responseTo(page, 'GET', PRESENTATION_PATH);
+    await control(page, 'Reload').click();
+    expect((await reread).status()).toBe(200);
+
+    // Then
+    await expect(field(page, 'Title')).toHaveValue('Alpha');
+    await expect(atField).toHaveCount(0);
+    await expect(notice).toHaveCount(0);
   });
 });
 

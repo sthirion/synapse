@@ -56,6 +56,24 @@ export const PRESENTATION_PATH = /\/presentations\/[^/]+$/;
 export const SLIDE_PATH = /\/slides\/[^/]+$/;
 export const ORDER_PATH = /\/slide-order$/;
 
+/**
+ * Answers every slide save with `400 validation_failed` for one detail path, without reaching the
+ * server. The editor holds over-limit text, so a real server does not refuse what it sends.
+ */
+export async function refuseSlideSaves(page: Page, path: string, message: string): Promise<void> {
+  await page.route('**/presentations/*/slides/*', (route) =>
+    route.request().method() === 'PATCH'
+      ? route.fulfill({
+          status: 400,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            error: { code: 'validation_failed', message, details: [{ path, message }] },
+          }),
+        })
+      : route.fallback(),
+  );
+}
+
 /** The queue is empty and nothing failed. Wait for the write's response first. */
 export async function expectSaved(page: Page): Promise<void> {
   await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();

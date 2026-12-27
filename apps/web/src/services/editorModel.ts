@@ -6,6 +6,8 @@ import {
   type ConfigIssue,
   type Slide,
 } from '@synapse/shared';
+import type { FieldRules } from '../slides/defineSlideEditor';
+import { fieldValues } from './fieldPaths';
 
 export interface SlideImage {
   readonly id: string;
@@ -62,10 +64,18 @@ export function altTooLong(alt: string): boolean {
   return codePointLength(alt.trim()) > IMAGE_ALT_MAX_LENGTH;
 }
 
-/** `limits` are the maximum lengths of the config's text fields. */
-export function configTooLong(
+/** The paths of the config texts that are over their limit. */
+export function overLimitPaths(
   config: Readonly<Record<string, unknown>>,
-  limits: Readonly<Record<string, number>>,
-): boolean {
-  return Object.entries(limits).some(([name, max]) => codePointLength(textOf(config[name])) > max);
+  fields: FieldRules,
+): Set<string> {
+  return new Set(
+    Object.entries(fields).flatMap(([pattern, rule]) => {
+      if (rule === null) return [];
+      const max = typeof rule === 'number' ? rule : rule.max;
+      return fieldValues(pattern, config)
+        .filter(({ value }) => codePointLength(textOf(value)) > max)
+        .map(({ path }) => path);
+    }),
+  );
 }

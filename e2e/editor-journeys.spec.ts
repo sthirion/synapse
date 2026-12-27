@@ -337,6 +337,12 @@ test.describe('Editor journeys @TEST', () => {
     const kept = dialog.getByLabel('Unsaved body of slide 1');
     await expect(kept).toHaveValue(unsaved);
     await expect(kept).toHaveAttribute('readonly', '');
+    await expect(
+      dialog.getByText(
+        'Other unsaved changes (added, moved or deleted slides, slide settings, images) will be lost.',
+        { exact: true },
+      ),
+    ).toBeVisible();
     for (const viewport of [DESKTOP, TABLET]) {
       await page.setViewportSize(viewport);
       await expectNoViolationsInBothSchemes(page, {

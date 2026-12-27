@@ -28,6 +28,26 @@ describe('createSlideEditorRegistry', () => {
     expect(() => createSlideEditorRegistry(modules, definitions)).toThrow(message);
   });
 
+  it.each([
+    ['a text without unsaved labels', { 'options.*.text': 80 }],
+    [
+      'labels on the title, which has its own',
+      {
+        title: {
+          max: 80,
+          unsavedLabel: 'editor.unsaved.optionText',
+          deletedLabel: 'editor.unsaved.deleted.optionText',
+        },
+      },
+    ],
+  ] as const)('rejects %s', (_label, fields) => {
+    const module: SlideEditorModule = { ...content, fields };
+
+    expect(() => createSlideEditorRegistry([module], [{ type: 'content' }])).toThrow(
+      'Invalid field rule of slide editor content',
+    );
+  });
+
   it('ships exactly one editor for every shared slide type', () => {
     expect(slideEditors.list().map((module) => module.type)).toEqual(
       slideTypeDefinitions.map((definition) => definition.type),
