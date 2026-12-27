@@ -210,7 +210,7 @@
 
 .bigscreen .live-slide--quiz .live-slide__title {
   margin-bottom: calc(var(--u) * 16);
-  font-size: calc(var(--u) * 48);
+  font-size: calc(var(--u) * 40);
 }
 
 .bigscreen .live-slide .quiz-options {
@@ -236,8 +236,12 @@
   flex: 1 1 0;
 }
 
+/* "Correct" above the count: side by side they take a third line from the label in a wide font. */
 .bigscreen .quiz-option__marks {
+  display: flex;
   flex: none;
+  flex-direction: column;
+  align-items: flex-end;
   white-space: nowrap;
 }
 
