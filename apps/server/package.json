@@ -16,7 +16,7 @@
     "better-sqlite3": "^13.2.0",
     "drizzle-orm": "^0.45.4",
     "hono": "^5.0.3",
-    "nodemailer": "^10.6.8",
+    "nodemailer": "^11.1.0",
     "sharp": "^0.35.6",
     "socket.io": "^4.8.4",
     "zod": "^4.6.7"
