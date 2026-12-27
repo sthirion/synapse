@@ -159,6 +159,8 @@ function Editor({ workspaceId, initial }: EditorProps) {
   const [archived, setArchived] = useState(initial.archivedAt !== null);
   const [reloading, setReloading] = useState(false);
   const [reloadFailed, setReloadFailed] = useState(false);
+  // Grows with each Reload: the panel then drops what it kept beside the config.
+  const [reloads, setReloads] = useState(0);
 
   const rootRef = useRef<HTMLDivElement>(null);
   const [focusRequest, setFocusRequest] = useState<FocusRequest | null>(null);
@@ -242,6 +244,7 @@ function Editor({ workspaceId, initial }: EditorProps) {
       const detail = await fetchPresentation(workspaceId, initial.id);
       queryClient.setQueryData(QUERY_KEYS.presentation(workspaceId, initial.id), detail);
       store.reload(detail);
+      setReloads((count) => count + 1);
       // An open delete confirmation refers to the replaced slide list.
       setDeleting(null);
       setArchived(detail.archivedAt !== null);
@@ -395,7 +398,7 @@ function Editor({ workspaceId, initial }: EditorProps) {
             <div className="editor__main">
               {editable ? (
                 <SlideEditor
-                  key={selected.id}
+                  key={`${selected.id}:${reloads}`}
                   store={store}
                   slide={selected}
                   module={module}

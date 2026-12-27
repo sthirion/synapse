@@ -135,7 +135,7 @@ describe('slide types of the real server (AC-12)', () => {
   it('creates, starts and answers a fixture slide with the given registry', async () => {
     // Given
     const t = await start(fixtureRegistry);
-    const added = await t.addSlide('quiz');
+    const added = await t.addSlide('graded');
     await t.removeFirstContentSlide();
     const started = await t.send(
       'POST',
@@ -171,11 +171,11 @@ describe('slide types of the real server (AC-12)', () => {
     // Then
     expect([added.status, started.status]).toEqual([201, 201]);
     expect(participant.nickname).toBe('Ada');
-    expect(slide.type).toBe('quiz');
+    expect(slide.type).toBe('graded');
     expect(ack).toEqual({ ok: true });
   });
 
-  it.each(['answering', 'changeable', 'quiz', 'poll', 'broken'])(
+  it.each(['answering', 'changeable', 'graded', 'poll', 'broken'])(
     'refuses the fixture type %s as unknown without a registry',
     async (type) => {
       // Given

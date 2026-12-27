@@ -289,7 +289,7 @@ describe('storing an answer (AC-1)', () => {
   });
 
   it('refuses a second answer when change is not allowed, also on a closed slide', () => {
-    const f = room({ type: 'quiz' });
+    const f = room({ type: 'graded' });
     f.answer(f.ada.id, 1);
     flushed();
     f.run({ cmd: 'closeAnswers' });
@@ -532,7 +532,7 @@ describe('changing an answer (AC-3)', () => {
   it.each([2, 1])(
     'answers a second tab with payload %i only after the first answer is stored',
     (choice) => {
-      const f = room({ type: 'quiz' });
+      const f = room({ type: 'graded' });
       f.answer(f.ada.id, 1);
       const order: unknown[] = [];
 
@@ -685,7 +685,7 @@ describe('answers that cannot be stored (AC-5)', () => {
   });
 
   it('acks neither an answer that failed nor the message waiting for it', () => {
-    const f = room({ type: 'quiz' });
+    const f = room({ type: 'graded' });
     f.failAnswerWrites(f.ada.id);
 
     const first = f.answer(f.ada.id, 1);

@@ -108,7 +108,7 @@ describe('a restart on the same database (AC-4)', () => {
     async (transport) => {
       // Given: non-default joinLocked, bannerVisible, blank and a slide showing its results
       const w = createWorld();
-      const live = await liveSession(w, [slide('quiz', 600_000)], ['Ada', 'Grace', 'Alan']);
+      const live = await liveSession(w, [slide('graded', 600_000)], ['Ada', 'Grace', 'Alan']);
       const { session, host, slideId, user } = live;
       const [ada, grace, alan] = live.people as [
         (typeof live.people)[number],
@@ -632,7 +632,7 @@ describe('deletions after a restore (AC-10)', () => {
     await w.start();
     const user = await w.signUp();
     const quiz = {
-      type: 'quiz' as const,
+      type: 'graded' as const,
       config: { title: 'marker-slide', correct: 1, secret: 'marker-secret' },
       notes: 'marker-notes',
     };

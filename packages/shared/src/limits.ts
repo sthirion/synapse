@@ -1,6 +1,14 @@
 export const PRESENTATION_TITLE_MAX_LENGTH = 120;
 export const CONTENT_TITLE_MAX_LENGTH = 150;
 export const CONTENT_BODY_MAX_LENGTH = 1000;
+export const QUIZ_QUESTION_MAX_LENGTH = 200;
+export const QUIZ_OPTION_MAX_LENGTH = 100;
+/** A ready quiz needs this many options; a draft may hold fewer. */
+export const QUIZ_MIN_OPTIONS = 2;
+export const QUIZ_MAX_OPTIONS = 6;
+export const QUIZ_TIME_LIMIT_MIN_SECONDS = 5;
+export const QUIZ_TIME_LIMIT_MAX_SECONDS = 120;
+export const QUIZ_TIME_LIMIT_DEFAULT_SECONDS = 20;
 export const SLIDE_NOTES_MAX_LENGTH = 2000;
 export const IMAGE_ALT_MAX_LENGTH = 250;
 export const MAX_SLIDES_PER_PRESENTATION = 100;

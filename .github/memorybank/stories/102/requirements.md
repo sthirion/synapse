@@ -21,14 +21,8 @@ No new HTTP route, socket event, error code, database change or environment vari
 
 ## Open Questions
 
-1. **Blocking**: AC-4 refers to a **Readiness issues** table that is not in the tracker story, `context.md` or
-   `.github/memorybank/features/quiz-slides/`. The issue codes and message texts are therefore not in the approved text.
-   The table was found in the local, uncommitted refinement of this story
-   (`.github/scratch/refine/102/requirements.md`), whose AC are the ones that were sent to the tracker. #107 repeats three
-   of its four rows and says "The codes and messages are those of #102". Options:
-   - Use the table as found, copied under **Readiness issues** below (recommended). Nothing in the approved AC contradicts
-     it, and this document is written on it.
-   - Give other codes or messages. #107 must then change too.
+None. The **Readiness issues** table that AC-4 refers to was missing from the tracker story; the user approved it on
+2026-12-27 and it is now part of AC-4 in the tracker.
 
 ## Codebase Findings
 
@@ -76,7 +70,7 @@ Unknown keys are refused at both levels. `null` is refused everywhere.
 
 ### Readiness issues
 
-Source: the local refinement of this story, not the tracker (open question 1).
+Source: AC-4.
 
 | Condition | Path | Code | Message |
 | --- | --- | --- | --- |
@@ -214,6 +208,15 @@ All are priority Must, tracker story #102. "The host" is a member with `content.
 - Negative: given a presentation with a quiz slide that is not ready, when a host presents it, then the session is refused
   with `409 presentation_not_ready`, as for other slides.
 - Two options with the same text do not make a slide not ready.
+
+**Readiness issues** ("blank" means empty or only white space; `N` is the zero-based position of the option):
+
+| Condition | Path | Code | Message |
+| --- | --- | --- | --- |
+| Question blank | `title` | `question_required` | Enter a question. |
+| Option text blank | `options.N.text` | `option_text_required` | Enter text for this option, or remove it. |
+| Fewer than 2 options | `options` | `too_few_options` | Add at least 2 options. |
+| At least 2 options, none correct | `options` | `correct_option_required` | Mark at least one option as correct. |
 
 ### AC-5: Copy, duplicate and reorder
 

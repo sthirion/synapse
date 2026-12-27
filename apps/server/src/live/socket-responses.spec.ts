@@ -349,7 +349,7 @@ describe.each(TRANSPORTS)('waiting answers over %s (AC-4)', (transport) => {
     'stores them and acks before the state of %s',
     async (cmd) => {
       // Given
-      const room = await liveRoom([slide('quiz'), contentSlide], { transport });
+      const room = await liveRoom([slide('graded'), contentSlide], { transport });
       const held = holdAnswers();
       const ack = room.phone.respond(room.slideId, ANSWER);
       await held.accepted();
@@ -570,7 +570,7 @@ describe('answers that cannot be stored (AC-5)', () => {
 
   it('runs a command although the waiting answers could not be stored', async () => {
     // Given
-    const room = await liveRoom([slide('quiz')]);
+    const room = await liveRoom([slide('graded')]);
     failAnswerWrites(room.t, room.ada.id);
     const held = holdAnswers();
     let acked = false;
@@ -675,7 +675,7 @@ describe('deletions with a waiting answer (AC-4, AC-5)', () => {
 describe('logs of answers (AC-11)', () => {
   it('writes only codes, ids and sizes, and no private value', async () => {
     // Given
-    const room = await liveRoom([slide('quiz')], { names: ['marker-nick', 'Grace'] });
+    const room = await liveRoom([slide('graded')], { names: ['marker-nick', 'Grace'] });
     const from = room.t.lines.length;
     const payload = { choice: 1, text: 'marker-payload' };
 

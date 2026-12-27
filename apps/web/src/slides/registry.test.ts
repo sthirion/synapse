@@ -2,6 +2,7 @@ import { slideTypeDefinitions } from '@synapse/shared';
 import { describe, expect, it } from 'vitest';
 import { content } from './content/contentEditor';
 import type { SlideEditorModule } from './defineSlideEditor';
+import { quizEditor } from './quiz/quizEditor';
 import { createSlideEditorRegistry, slideEditors } from './registry';
 
 const other: SlideEditorModule = { ...content, type: 'other' };
@@ -52,6 +53,6 @@ describe('createSlideEditorRegistry', () => {
     expect(slideEditors.list().map((module) => module.type)).toEqual(
       slideTypeDefinitions.map((definition) => definition.type),
     );
-    expect(slideEditors.list()).toEqual([content]);
+    expect(slideEditors.list()).toEqual([content, quizEditor]);
   });
 });

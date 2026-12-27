@@ -36,7 +36,7 @@ function processWorld() {
   /** A live answering slide with a connected participant. */
   async function liveRoom() {
     const user = await kit.signUp();
-    const session = await kit.startSession(user, [slide('quiz', 3_600_000)]);
+    const session = await kit.startSession(user, [slide('graded', 3_600_000)]);
     const person = await kit.join(session, 'Ada');
     const host = await kit.connected(session, 'host', user.cookie);
     const phone = await kit.connected(session, 'participant', person.cookie);

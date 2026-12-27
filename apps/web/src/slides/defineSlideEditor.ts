@@ -41,6 +41,8 @@ export interface SlideEditorModule {
   readonly Preview: ComponentType<PreviewProps>;
   /** The fields of the config that can hold a message; an issue on one of them shows there. */
   readonly fields?: FieldRules;
+  /** Names the unsaved copy of `title` when it is not called a title, such as a question. */
+  readonly titleLabels?: Pick<TextRule, 'unsavedLabel' | 'deletedLabel'>;
   /** Message of each config issue code the panel knows. */
   readonly issueMessages?: Readonly<Record<string, MessageKey>>;
 }
