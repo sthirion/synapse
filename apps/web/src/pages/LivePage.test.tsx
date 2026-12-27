@@ -332,6 +332,21 @@ describe('LivePage answer states', () => {
   });
 });
 
+describe('LivePage status area', () => {
+  it('has no docked status area on a content slide, and an empty confirmation region', () => {
+    join(slideState({ phase: 'open' }));
+
+    expect(document.querySelector('.live-dock')).toBeNull();
+    expect(screen.queryByText('Answer received')).not.toBeInTheDocument();
+  });
+
+  it('docks time, alerts and confirmation on a slide that takes answers', () => {
+    join(slideState({ type: 'quiz', phase: 'open', deadline: SERVER_NOW + 30_000 }));
+
+    expect(document.querySelector('.live-dock')).toContainElement(screen.getByText('0:30'));
+  });
+});
+
 describe('LivePage removed, ended and not joined', () => {
   const REMOVED = 'You were removed from this session';
   const ENDED = 'This session has ended';

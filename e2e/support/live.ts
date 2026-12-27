@@ -9,7 +9,7 @@ import {
 import { io, type Socket } from 'socket.io-client';
 import { createSignedInHost, type Host } from '../helpers/host';
 import { clientIpHeaders } from '../helpers/identity';
-import { seedPresentation, type SlideSeed } from './editor';
+import { seedPresentation, type SeededPresentation, type SlideSeed } from './editor';
 import { updateSlideByApi, uploadImageByApi } from './presentations';
 import { PRESENTER_URL } from './sessions';
 import {
@@ -66,6 +66,12 @@ interface HostOptions {
   };
   /** A new organization workspace, to which members can be invited; default: the personal one. */
   readonly organization?: boolean;
+  /** Seeds the presentation itself, for other slide types than `content`. */
+  readonly seedDeck?: (
+    api: ApiActor,
+    workspaceId: string,
+    title: string,
+  ) => Promise<SeededPresentation>;
 }
 
 /** `POST .../presentations/:presentationId/sessions`: starts a session in the lobby. */
@@ -90,7 +96,9 @@ async function hostWithPresentation(options: HostOptions) {
     ? await createWorkspace(api)
     : { id: await personalWorkspaceId(api), name: 'Personal' };
   const seeds = options.slides ?? (options.slideTitles ?? []).map((slide) => ({ title: slide }));
-  const deck = await seedPresentation(api, workspace.id, seeds, title);
+  const deck = options.seedDeck
+    ? await options.seedDeck(api, workspace.id, title)
+    : await seedPresentation(api, workspace.id, seeds, title);
   if (image) {
     const { id: imageId } = await uploadImageByApi(api, workspace.id, image.path);
     let version = deck.version;

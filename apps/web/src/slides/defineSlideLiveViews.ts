@@ -27,6 +27,10 @@ export interface AudienceProps extends BigScreenProps {
   readonly answer: unknown;
   readonly respond: (payload: unknown) => Promise<LiveOutcome>;
   readonly sending: boolean;
+  /** The answer on its way, `null` when none is. */
+  readonly sentAnswer?: unknown;
+  /** The server holds an answer to this slide that is not known here. */
+  readonly answerRefused?: boolean;
   readonly feedback: unknown;
 }
 
@@ -35,6 +39,10 @@ export interface SlideLiveViews {
   readonly BigScreen: ComponentType<BigScreenProps>;
   readonly Audience: ComponentType<AudienceProps>;
   readonly Presenter: ComponentType<PresenterProps>;
+  /** Shown on the remote below the move buttons; without it the remote shows the title only. */
+  readonly Remote?: ComponentType<PresenterProps>;
+  /** The phone takes answers, so time, alerts and confirmation stay in view. */
+  readonly answerable?: boolean;
   /** A short text for announcements and headings. */
   readonly title?: (config: LiveSlide['config']) => string;
 }

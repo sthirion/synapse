@@ -73,6 +73,16 @@ function SessionView({ live, views }: SessionViewProps) {
   const outOfDate = live.outOfDate || (slide !== null && !module);
   const inResults = state?.phase === 'results';
   const answered = state ? state.me.response !== null : false;
+  const answerable = module?.answerable === true;
+  const received = answered && (state?.phase === 'open' || state?.phase === 'closed');
+  const alertKey = answerError?.key;
+
+  // The status area covers the bottom of the screen; the control in use moves out from under it.
+  useEffect(() => {
+    if (!answerable || (alertKey === undefined && !received)) return;
+    const used = document.activeElement?.closest('[data-answer-control]');
+    used?.scrollIntoView?.({ block: 'nearest' });
+  }, [answerable, alertKey, received]);
 
   return (
     <>
@@ -107,28 +117,31 @@ function SessionView({ live, views }: SessionViewProps) {
               answer={state.me.response}
               respond={live.respond}
               sending={live.sending}
+              sentAnswer={live.sentAnswer}
+              answerRefused={live.answerRefused}
               results={inResults ? (live.results[slide.id] ?? null) : null}
               feedback={inResults ? (live.feedback[slide.id] ?? null) : null}
             />
           ) : null}
-          {state.phase === 'closed' ? <p>{t('live.phase.closed')}</p> : null}
-          {answered && (state.phase === 'open' || state.phase === 'closed') ? (
-            <p>{t('live.answer.received')}</p>
-          ) : null}
-          {inResults ? <p>{t('live.phase.results')}</p> : null}
-          {answerError ? (
-            <p key={answerError.key} role="alert" className="form__error">
-              {t(ANSWER_MESSAGES[answerError.error] ?? 'live.answer.failed')}
-            </p>
-          ) : null}
         </>
       )}
-      <Countdown
-        phase={state?.phase ?? 'idle'}
-        deadline={state?.deadline ?? null}
-        serverNow={state?.serverNow ?? 0}
-        receivedAt={live.receivedAt}
-      />
+      <div className={answerable ? 'live-dock' : undefined}>
+        {state?.phase === 'closed' && slide ? <p>{t('live.phase.closed')}</p> : null}
+        {/* Always mounted, so that the confirmation is announced when it appears. */}
+        <div role="status">{slide && received ? <p>{t('live.answer.received')}</p> : null}</div>
+        {inResults && slide ? <p>{t('live.phase.results')}</p> : null}
+        {answerError && slide ? (
+          <p key={answerError.key} role="alert" className="form__error">
+            {t(ANSWER_MESSAGES[answerError.error] ?? 'live.answer.failed')}
+          </p>
+        ) : null}
+        <Countdown
+          phase={state?.phase ?? 'idle'}
+          deadline={state?.deadline ?? null}
+          serverNow={state?.serverNow ?? 0}
+          receivedAt={live.receivedAt}
+        />
+      </div>
     </>
   );
 }

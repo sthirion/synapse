@@ -200,12 +200,61 @@
   font-size: calc(var(--u) * 40);
 }
 
-.bigscreen .live-slide .live-options {
-  flex: 0 1 auto;
+/*
+ * A quiz slide shows all of its texts: the image gives way first, down to nothing. One column with a
+ * thin bar under each option, so that the longest texts fit beside the join area.
+ */
+.live-slide--quiz .live-slide__image {
   min-height: 0;
+}
+
+.bigscreen .live-slide--quiz .live-slide__title {
+  margin-bottom: calc(var(--u) * 16);
+  font-size: calc(var(--u) * 48);
+}
+
+.bigscreen .live-slide .quiz-options {
+  flex: none;
+  gap: calc(var(--u) * 6);
+  margin: 0 0 calc(var(--u) * 8);
+  font-size: calc(var(--u) * 34);
+  line-height: 1.25;
+}
+
+.bigscreen .quiz-option {
+  flex-wrap: nowrap;
+  gap: 0 calc(var(--u) * 16);
+  padding: 0 calc(var(--u) * 12);
+  border-width: max(1px, calc(var(--u) * 2));
+}
+
+.bigscreen .quiz-option:has(.quiz-bar) {
+  flex-wrap: wrap;
+}
+
+.bigscreen .quiz-option__label {
+  flex: 1 1 0;
+}
+
+.bigscreen .quiz-option__marks {
+  flex: none;
+  white-space: nowrap;
+}
+
+.quiz-bar {
+  flex: 0 0 100%;
+  height: calc(var(--u) * 10);
+  margin-bottom: calc(var(--u) * 2);
+  border: max(1px, calc(var(--u) * 2)) solid var(--color-border);
+}
+
+.quiz-bar__fill {
+  fill: var(--color-primary);
+}
+
+.bigscreen .quiz-answered {
+  flex: none;
   margin: 0;
-  overflow: hidden;
-  font-size: calc(var(--u) * 40);
 }
 
 /* The full-screen button, its alert and "Reconnecting..." never go below 16 px. */

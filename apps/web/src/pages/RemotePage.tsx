@@ -23,6 +23,7 @@ function Remote({ live, onEnded }: HostPageProps) {
     noteCommand(command);
     void send(command);
   };
+  const module = slide ? slideLiveViews.get(slide.type) : undefined;
   const participants = (
     <p>{t('sessions.host.participants', { n: live.participants?.count ?? '-' })}</p>
   );
@@ -39,11 +40,18 @@ function Remote({ live, onEnded }: HostPageProps) {
           {/* Above the title, so a long one never pushes them off a small screen. */}
           <MoveControls state={state} send={move} nextFirst nextRef={nextRef} />
           <CommandAlert error={error} />
-          <h2 className="remote__title">
-            <bdi>
-              {slideLiveViews.get(slide.type)?.title?.(slide.config) || t('editor.list.untitled')}
-            </bdi>
+          {/* A title is cut after three lines, unless the slide's options follow it. */}
+          <h2 className={module?.Remote ? 'remote__question' : 'remote__title'}>
+            <bdi>{module?.title?.(slide.config) || t('editor.list.untitled')}</bdi>
           </h2>
+          {module?.Remote ? (
+            <module.Remote
+              key={slide.id}
+              config={slide.config}
+              phase={state.phase}
+              results={live.results[slide.id] ?? null}
+            />
+          ) : null}
           {participants}
           {state.phase === 'idle' ? null : (
             <p>{t('sessions.host.answers', { n: live.counts?.responses ?? '-' })}</p>
