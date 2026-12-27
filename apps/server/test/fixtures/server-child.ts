@@ -6,9 +6,9 @@
 import { RESPONSE_FLUSH_MS, ResponseQueue } from '../../src/live/response-queue.js';
 import { main } from '../../src/main.js';
 import { slideRegistry } from '../../src/slides/registry.js';
-import { fixtureRegistry } from './slide-types.js';
+import { scoredRegistry } from './slide-types.js';
 
-Object.assign(slideRegistry, fixtureRegistry);
+Object.assign(slideRegistry, scoredRegistry);
 
 if (process.env['ZQ_HOLD_ANSWERS']) {
   const real = globalThis.setTimeout;

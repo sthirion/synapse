@@ -4,7 +4,9 @@ export { HealthResponse } from './health.js';
 export * from './limits.js';
 export * from './live/index.js';
 export type {
+  AnswerTiming,
   ResolvedSlideLiveDefinition,
+  ScoredAnswer,
   SlideAggregator,
   SlideLiveDefinition,
 } from './slides/live.js';

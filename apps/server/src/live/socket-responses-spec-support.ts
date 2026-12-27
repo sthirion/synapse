@@ -54,6 +54,7 @@ export interface ResponseRow {
   score: number | null;
   submitted_at: number;
   updated_at: number;
+  response_ms: number | null;
 }
 
 export function storedResponses(t: LiveServer): ResponseRow[] {

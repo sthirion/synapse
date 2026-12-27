@@ -48,6 +48,7 @@ describe('answering (AC-1)', () => {
       participant_id: room.ada.id,
       payload: { choice: 1, text: 'yes' },
       score: null,
+      response_ms: null,
     });
     expect(storedAtAck[0]?.submitted_at).toBeGreaterThanOrEqual(from - 1000);
     expect(storedAtAck[0]?.submitted_at).toBeLessThanOrEqual(Date.now());

@@ -46,11 +46,45 @@ interface AnsweringSlide extends CurrentSlide {
   live: ResolvedSlideLiveDefinition;
 }
 
+interface Scoring {
+  score: number | null;
+  responseMs: number | null;
+}
+
+const UNSCORED: Scoring = { score: null, responseMs: null };
+
+/** A `score` that is not an integer; the name is logged, the value is not. */
+class InvalidScoreError extends Error {
+  override name = 'InvalidScoreError';
+}
+
 const OK: LiveAck = { ok: true };
 const refusal = (error: LiveErrorCode): LiveAck => ({ ok: false, error });
 
 /** Plain JSON, so an answer compares and aggregates the same before and after it is stored. */
 const asJson = (value: unknown): unknown => JSON.parse(JSON.stringify(value)) as unknown;
+
+/**
+ * The score and answer time of an answer received `at` on an open slide; nothing for a type without
+ * `score`. Throws when the slide type does, or gives a score that is not an integer.
+ */
+function scoreAnswer(
+  live: ResolvedSlideLiveDefinition,
+  { slide, deadline }: CurrentSlide,
+  response: unknown,
+  at: number,
+): Scoring {
+  if (!live.score) return UNSCORED;
+  const limit = live.timeLimitMs?.(slide.config) ?? null;
+  // The deadline counts from the first opening, so `deadline - limit` is when the slide opened.
+  const timing =
+    limit === null || deadline === null
+      ? { elapsedMs: 0, limitMs: null }
+      : { elapsedMs: Math.min(Math.max(at - (deadline - limit), 0), limit), limitMs: limit };
+  const score = live.score(slide.config, response, timing);
+  if (!Number.isInteger(score)) throw new InvalidScoreError();
+  return { score, responseMs: timing.limitMs === null ? null : timing.elapsedMs };
+}
 
 /**
  * The answers of one active session: intake, batched writes, the aggregate of the current slide,
@@ -117,6 +151,16 @@ export class SessionResponses {
       return reply(refusal('invalid_response'));
     }
 
+    // Not in the schema's `try`: every throw of the slide check is logged.
+    try {
+      if (live.acceptsResponse && !live.acceptsResponse(current.slide.config, parsed)) {
+        return reply(refusal('invalid_response'));
+      }
+    } catch (error) {
+      this.failed('live_response_check_failed', error, { slideId, participantId });
+      return reply(refusal('invalid_response'));
+    }
+
     const waiting = this.queue.find(participantId, slideId);
     const previous = waiting ?? responses.find(participantId, slideId);
     if (previous) {
@@ -135,11 +179,27 @@ export class SessionResponses {
     const open = current.phase === 'open' && (current.deadline === null || at < current.deadline);
     if (!open) return reply(refusal('answers_closed'));
 
+    let scoring: Scoring;
+    try {
+      scoring = scoreAnswer(live, current, parsed, at);
+    } catch (error) {
+      this.failed('live_response_score_failed', error, { slideId, participantId });
+      return reply(refusal('invalid_response'));
+    }
+
     const settled: Settled = (stored) => {
       if (stored) reply(OK);
     };
     this.queue.accept(
-      { sessionId, slideId, participantId, payload: parsed, submittedAt: at, updatedAt: at },
+      {
+        sessionId,
+        slideId,
+        participantId,
+        payload: parsed,
+        ...scoring,
+        submittedAt: at,
+        updatedAt: at,
+      },
       !previous,
       settled,
     );
@@ -355,15 +415,20 @@ export class SessionResponses {
     const feedback = current?.live.feedback;
     if (!current || !feedback) return;
     const { id: slideId, config } = current.slide;
-    const answers = this.answersOf(slideId);
+    const { sessionId, responses } = this.options;
+    const answers = new Map(
+      responses.listForSlide(sessionId, slideId).map((row) => [row.participantId, row]),
+    );
     for (const client of only ? [only] : this.options.clients()) {
       const { identity } = client;
       if (identity.role !== 'participant') continue;
       const { participantId } = identity;
-      if (!answers.has(participantId)) continue;
+      const answer = answers.get(participantId);
+      if (!answer) continue;
       // One failure costs that participant their feedback, and nobody else.
       try {
-        const own = feedback.call(current.live, config, answers.get(participantId));
+        const { payload, score } = answer;
+        const own = feedback.call(current.live, config, payload, { score });
         client.send('feedback', { slideId, feedback: own });
       } catch (error) {
         this.failed('live_feedback_failed', error, { slideId, participantId });

@@ -1,8 +1,7 @@
-import { spawn, type ChildProcess } from 'node:child_process';
 import { request as httpRequest } from 'node:http';
 import { connect } from 'node:net';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
+import { spawnServer, type Child } from './live/server-process-spec-support.js';
 import {
   createClientKit,
   createDataDir,
@@ -18,62 +17,8 @@ registerRestartCleanup();
 /** A child compiles the sources on start, which is slow on a shared runner. */
 vi.setConfig({ testTimeout: 180_000 });
 
-const START_MS = 90_000;
-const SERVER_ROOT = fileURLToPath(new URL('..', import.meta.url));
 /** Windows has no signals: `kill('SIGTERM')` ends a process without running its handlers. */
 const NO_SIGNALS = process.platform === 'win32';
-
-interface Child {
-  process: ChildProcess;
-  output: () => string;
-  /** Resolves once a line holds the text; rejects when the process ends without it. */
-  printed: (text: string) => Promise<void>;
-  exit: Promise<{ code: number | null; signal: NodeJS.Signals | null }>;
-}
-
-function spawnServer(env: Record<string, string>): Child {
-  const child = spawn(process.execPath, ['--import', 'tsx', 'test/fixtures/server-child.ts'], {
-    cwd: SERVER_ROOT,
-    env: { ...process.env, ...env },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  let output = '';
-  const waiters = new Set<() => void>();
-  const record = (chunk: Buffer): void => {
-    output += chunk.toString();
-    for (const check of [...waiters]) check();
-  };
-  child.stdout.on('data', record);
-  child.stderr.on('data', record);
-  // `close`, so all output has been read.
-  const exit = new Promise<Awaited<Child['exit']>>((resolve) =>
-    child.once('close', (code, signal) => resolve({ code, signal })),
-  );
-  onCleanup(async () => {
-    child.kill('SIGKILL');
-    await exit;
-  });
-  const printed = (text: string): Promise<void> =>
-    new Promise((resolve, reject) => {
-      const timer = setTimeout(
-        () => reject(new Error(`no "${text}" within ${START_MS} ms; output: ${output}`)),
-        START_MS,
-      );
-      const check = (): void => {
-        if (!output.includes(text)) return;
-        clearTimeout(timer);
-        waiters.delete(check);
-        resolve();
-      };
-      waiters.add(check);
-      void exit.then(() => {
-        clearTimeout(timer);
-        reject(new Error(`the server ended without "${text}"; output: ${output}`));
-      });
-      check();
-    });
-  return { process: child, output: () => output, printed, exit };
-}
 
 /** A database and the means to run server processes on it, one after the other. */
 function processWorld() {
