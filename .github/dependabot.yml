@@ -17,9 +17,6 @@ updates:
       - dependency-name: typescript
         update-types:
           - version-update:semver-major
-      # Dev-only and transitive (drizzle-kit pins it through @esbuild-kit); accepted until drizzle-kit drops it.
-      - dependency-name: esbuild
-
   - package-ecosystem: github-actions
     directory: /
     schedule:
