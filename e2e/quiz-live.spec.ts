@@ -1,4 +1,4 @@
-import type { BrowserContext, Locator, Page } from '@playwright/test';
+import type { BrowserContext, Page } from '@playwright/test';
 import { expect, test } from './helpers/fixtures';
 import {
   allAxeRules,
@@ -20,7 +20,7 @@ import { watchForProblems } from './support/console';
 import { tabTo } from './support/keyboard';
 import { hasHorizontalOverflow, MIN_TAP_TARGET, PHONE } from './support/layout';
 import { hostSession, type HostedSession } from './support/live';
-import { expectAccessibleState } from './support/phone';
+import { expectAccessibleState, expectUncovered, scrollTo } from './support/phone';
 import { expectImageLoaded, SQUARE_IMAGE } from './support/presentations';
 import { seedQuizDeck, type QuizSeed } from './support/quiz';
 import {
@@ -35,6 +35,7 @@ import {
   RECEIVED,
   result,
 } from './support/quiz-views';
+import { ordinaryText } from './support/text';
 
 const PRESENTER = { width: 1024, height: 768 };
 const SCHEMES = ['light', 'dark'] as const;
@@ -127,36 +128,6 @@ async function expectFitsPhone(page: Page): Promise<void> {
     expect(box?.width ?? 0).toBeGreaterThanOrEqual(MIN_TAP_TARGET);
     expect(box?.height ?? 0).toBeGreaterThanOrEqual(MIN_TAP_TARGET);
   }
-}
-
-/** The element is wholly in the viewport and nothing of the status area or alert lies over it. */
-async function expectUncovered(target: Locator, cover: Locator): Promise<void> {
-  await expect(target).toBeInViewport({ ratio: 0.99 });
-  await expect
-    .poll(async () => {
-      const under = await target.boundingBox();
-      const over = await cover.boundingBox();
-      if (!under || !over) return 'missing';
-      const overlaps =
-        under.y + under.height > over.y + 0.5 && under.y < over.y + over.height - 0.5;
-      return overlaps ? `covered: ${JSON.stringify({ under, over })}` : 'uncovered';
-    })
-    .toBe('uncovered');
-}
-
-const scrollTo = (page: Page, where: 'top' | 'bottom') =>
-  page.evaluate(
-    (end) => window.scrollTo(0, end === 'top' ? 0 : document.documentElement.scrollHeight),
-    where,
-  );
-
-/** Words of at most 9 letters, cut to exactly `length` characters that do not end in a space. */
-function ordinaryText(length: number, seed: number): string {
-  const words = ['which', 'wonderful', 'planet', 'of', 'mountain', 'system', 'the', 'largest'];
-  let text = '';
-  for (let n = seed; text.length < length; n += 1) text += `${words[n % words.length]} `;
-  const cut = text.slice(0, length);
-  return cut.endsWith(' ') ? `${cut.slice(0, -1)}s` : cut;
 }
 
 test.describe('Live quiz round @TEST', () => {

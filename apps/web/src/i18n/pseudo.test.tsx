@@ -227,6 +227,41 @@ describe('join and live strings come from the English file', () => {
     expect(unwrappedBesides(...data)).toEqual([]);
   });
 
+  it('wraps the poll texts on a phone, from hint to results', async () => {
+    const config = { title: 'Welcome', multiple: true, options: [{ id: 'a', text: 'Kick-off' }] };
+    const poll = (
+      seq: number,
+      phase: 'open' | 'closed' | 'results',
+      response: { optionIds: string[] } | null,
+    ) => slideState({ seq, type: 'poll', config, phase, response });
+    const data = ['Team kick-off', 'Welcome', 'Kick-off'];
+    const shows = (...texts: string[]) => {
+      for (const text of texts) expect(screen.getAllByText(marked(text))[0]).toBeInTheDocument();
+      expect(unwrappedBesides(...data)).toEqual([]);
+    };
+    const stored = { optionIds: ['a'] };
+    const user = userEvent.setup();
+    renderApp(`/live/${SESSION_ID}`);
+    latestSocket().accept(slideState({ seq: 1 }));
+
+    latestSocket().send('state', poll(2, 'open', null));
+    shows(en.live.poll.open, en.live.poll.hint, en.live.poll.vote);
+    await user.click(screen.getByRole('button', { name: 'Kick-off' }));
+    await user.click(screen.getByRole('button', { name: marked(en.live.poll.vote) }));
+    shows(en.live.quiz.sending);
+    await latestSocket().emitted[0]!.reply({ ok: true });
+    shows(en.live.poll.change, en.live.poll.yourVote, en.live.poll.received);
+    latestSocket().send('state', poll(3, 'closed', stored));
+    shows(en.live.poll.closed);
+    latestSocket().send('state', poll(4, 'results', stored));
+    latestSocket().send('results', {
+      slideId: SLIDE_ONE,
+      results: { answered: 1, counts: { a: 1 } },
+    });
+
+    shows(en.live.poll.yourVote, en.live.poll.votes.replace('{{n}}', marked('1')), '1', '100%');
+  });
+
   it.each([
     ['answers_closed', en.live.answer.closed],
     ['not_current_slide', en.live.answer.moved],
@@ -1121,6 +1156,25 @@ describe('shell strings come from the English file', () => {
       latestSocket().drop();
       expect(rest()).toEqual([]);
       latestSocket().send('state', displaySlide({ seq: 3, extra: { blank: true } }));
+      expect(rest()).toEqual([]);
+    });
+
+    it('wraps the result rows of a poll', async () => {
+      const config = { title: 'Agenda', options: [{ id: 'a', text: 'Hello' }] };
+      await open();
+      latestSocket().accept(
+        displaySlide({
+          phase: 'results',
+          extra: { slide: { id: SLIDE_ONE, type: 'poll', config, image: null } },
+        }),
+      );
+
+      latestSocket().send('results', {
+        slideId: SLIDE_ONE,
+        results: { answered: 1, counts: { a: 1 } },
+      });
+
+      expect(screen.getByRole('listitem')).toHaveTextContent(`${marked('1')} ${marked('100%')}`);
       expect(rest()).toEqual([]);
     });
 

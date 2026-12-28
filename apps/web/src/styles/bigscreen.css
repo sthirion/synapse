@@ -208,8 +208,7 @@
   min-height: 0;
 }
 
-.bigscreen .live-slide--quiz .live-slide__title,
-.bigscreen .live-slide--poll .live-slide__title {
+.bigscreen .live-slide--quiz .live-slide__title {
   margin-bottom: calc(var(--u) * 16);
   font-size: calc(var(--u) * 40);
 }
@@ -220,13 +219,6 @@
   margin: 0 0 calc(var(--u) * 8);
   font-size: calc(var(--u) * 34);
   line-height: 1.25;
-}
-
-/* A poll keeps its image; long options are cut off at the bottom instead. */
-.bigscreen .live-slide--poll .quiz-options {
-  flex: 0 1 auto;
-  min-height: 0;
-  overflow: hidden;
 }
 
 .bigscreen .quiz-option {
@@ -267,6 +259,43 @@
 .bigscreen .quiz-answered {
   flex: none;
   margin: 0;
+}
+
+/*
+ * A poll shows all of its texts too: the image gives way first, down to nothing. Up to 8 options, so
+ * each bar stands beside its text, under the numbers, and takes no height of its own.
+ */
+.live-slide--poll .live-slide__image {
+  min-height: 0;
+}
+
+.bigscreen .live-slide--poll .live-slide__title {
+  margin-bottom: calc(var(--u) * 8);
+  font-size: calc(var(--u) * 36);
+}
+
+.bigscreen .live-slide--poll .quiz-options {
+  gap: calc(var(--u) * 4);
+  font-size: calc(var(--u) * 33);
+  line-height: 1.2;
+}
+
+.bigscreen .live-slide--poll .poll-row {
+  flex-wrap: nowrap;
+}
+
+.bigscreen .poll-row__side {
+  flex: 0 0 calc(var(--u) * 220);
+}
+
+.bigscreen .poll-row__values {
+  white-space: nowrap;
+}
+
+.bigscreen .poll-row .quiz-bar {
+  height: calc(var(--u) * 12);
+  margin-bottom: 0;
+  border-width: max(1px, calc(var(--u) * 2));
 }
 
 /*

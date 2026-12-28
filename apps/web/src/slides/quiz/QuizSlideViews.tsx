@@ -2,9 +2,9 @@ import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { OwnStanding } from '../../components/live/OwnStanding';
 import { BigScreenImage } from '../BigScreenImage';
+import { answerIds } from '../choices/choiceValues';
 import type { AudienceProps, BigScreenProps, PresenterProps } from '../defineSlideLiveViews';
 import {
-  answerIds,
   letteredOptions,
   quizFeedback,
   quizQuestion,

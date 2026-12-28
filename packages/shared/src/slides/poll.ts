@@ -91,7 +91,8 @@ export const poll = defineSlideType({
     audienceConfig,
     displayConfig: (pollConfig: PollConfig): PollDisplayConfig => ({
       ...audienceConfig(pollConfig),
-      hideResults: pollConfig.hideResults === true,
+      // A value that cannot be read hides the results; a saved draft defaults to `false`.
+      hideResults: pollConfig.hideResults !== false,
     }),
     createAggregator: ({ options }) => createChoiceAggregator(options),
     acceptsResponse: ({ options, multiple }, { optionIds }) => {

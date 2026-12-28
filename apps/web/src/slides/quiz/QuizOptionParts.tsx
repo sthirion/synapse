@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { ShareBar } from '../choices/ShareBar';
 import type { LetteredOption, OptionLetter, ShownResults } from './quizConfig';
 
 const SHAPES: Record<OptionLetter, { readonly name: string; readonly shape: ReactNode }> = {
@@ -57,10 +58,5 @@ export function OptionBar({
 }) {
   const count = results.countFor(option.id);
   if (count === null || results.answered === null) return null;
-  const share = results.answered === 0 ? 0 : Math.min(count / results.answered, 1);
-  return (
-    <svg className="quiz-bar" aria-hidden="true">
-      <rect className="quiz-bar__fill" width={`${share * 100}%`} height="100%" />
-    </svg>
-  );
+  return <ShareBar count={count} answered={results.answered} />;
 }

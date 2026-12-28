@@ -10,6 +10,10 @@ export interface PollSeed {
   readonly options: readonly string[];
   /** A file uploaded and attached to the slide, with this alt text. */
   readonly image?: { readonly path: string; readonly alt: string };
+  /** Default: false. */
+  readonly multiple?: boolean;
+  /** Default: false. */
+  readonly hideResults?: boolean;
 }
 
 /** A presentation with a ready content slide and then the poll slides, created through the API. */
@@ -35,6 +39,8 @@ export async function seedPollDeck(
     const config = {
       title: poll.question,
       options: poll.options.map((text) => ({ id: randomUUID(), text })),
+      multiple: poll.multiple ?? false,
+      hideResults: poll.hideResults ?? false,
     };
     const image = poll.image
       ? {
