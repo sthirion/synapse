@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './helpers/fixtures';
-import { expectFocusContrastInBothSchemes, expectNonTextContrast } from './support/accessibility';
+import { expectFocusContrastInBothSchemes } from './support/accessibility';
 import {
   expectBigScreenState,
   expectNoScroll,
@@ -20,13 +20,20 @@ import {
   setFont,
 } from './support/phone';
 import { expectImageLoaded, SQUARE_IMAGE } from './support/presentations';
-import { choice, joinVoter, openPoll, startPoll, voteReceived, votes } from './support/poll-views';
+import {
+  choice,
+  expectPollContrast,
+  joinVoter,
+  openPoll,
+  startPoll,
+  voteReceived,
+  votes,
+} from './support/poll-views';
 import { alert, goOffline, goOnline, NOT_SENT } from './support/quiz-views';
 import { ordinaryText } from './support/text';
 
 const ALT = 'A red square';
 const IMAGE = { path: SQUARE_IMAGE, alt: ALT };
-const SCHEMES = ['light', 'dark'] as const;
 const EIGHT = [1, 2, 3, 4, 5, 6, 7, 8];
 const MIN_IMAGE_HEIGHT = 240;
 
@@ -63,21 +70,6 @@ async function expectPhoneFits(page: Page): Promise<void> {
     await expectTapTargets(page);
   }
   await setFont(page, null);
-}
-
-/** Option borders, selection marks, bars and the focus indicator in both themes (AC-14). */
-async function expectPollContrast(page: Page): Promise<void> {
-  for (const colorScheme of SCHEMES) {
-    await page.emulateMedia({ colorScheme });
-    await expectNonTextContrast(page.locator('.quiz-option'), 'borderTopColor');
-    if ((await page.locator('.poll-choice__check').count()) > 0) {
-      await expectNonTextContrast(page.locator('.poll-choice__check rect'), 'stroke');
-    }
-    if ((await page.locator('.quiz-bar').count()) > 0) {
-      await expectNonTextContrast(page.locator('.quiz-bar'), 'borderTopColor');
-      await expectNonTextContrast(page.locator('.quiz-bar__fill'), 'fill');
-    }
-  }
 }
 
 /** Every text of the slide view is inside the screen, uncut and at least 32 px. */
@@ -266,13 +258,11 @@ test.describe('Live poll layout @TEST', () => {
             await expect(screen.locator('.quiz-option')).toHaveCount(8);
             await expect(screen.locator('.poll-row')).toHaveCount(rows);
             await expectScreenFits(screen);
+            // Axe in both themes before and after the reveal; closing changes nothing here.
+            if (command !== 'closeAnswers') await expectBigScreenState(screen);
           }
         }
-        // Axe, both themes and the non-text contrast, once per poll on the last phase.
-        for (const screen of screens) {
-          await expectBigScreenState(screen);
-          await expectPollContrast(screen);
-        }
+        for (const screen of screens) await expectPollContrast(screen);
       });
     }
     session.close();

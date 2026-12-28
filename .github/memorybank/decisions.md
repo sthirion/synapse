@@ -2,6 +2,22 @@
 
 Decisions that shape the features and stories. Newest first. Dates in UTC.
 
+## 2026-12-28: Polls
+
+- **No scores, time limit or weighting:** a poll asks what the room thinks, so there is no right answer to
+  reward and no reason to reward speed. Weighted choices belong to ranking (see 2026-12-26). The type has
+  no `score`, so polls do not change quiz standings.
+- **Votes can change, not be withdrawn:** a vote can be changed until voting closes, because the discussion
+  may change a mind, and only the latest one counts. A vote holds at least one option, so a participant
+  who has voted stays among the voters unless the host removes them.
+- **Percentages are of voters:** each percentage says how much of those who voted chose that option. With
+  several choices they can therefore total more than 100.
+- **Phones get results only at the reveal:** until then a phone is for voting, and the room watches the big
+  screen. A display link, like the host, receives the results in every phase, also those of a hidden poll,
+  and the poll's big screen only does not draw them. The server thus sends results to hosts and displays
+  the same way for every slide type that takes answers. "Hide results until revealed" keeps them off the screen; it does not keep them secret from
+  someone who holds the display link and reads its traffic.
+
 ## 2026-12-28: Quiz scoring and standings
 
 - **Points:** a right answer earns 1000 points at once, falling in a straight line to 500 at the time
