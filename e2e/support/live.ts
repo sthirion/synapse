@@ -112,7 +112,7 @@ async function hostWithPresentation(options: HostOptions) {
 }
 
 /** A new display link as `/display/<token>`; the one before stops working. */
-async function newDisplayLink(api: ApiActor, workspaceId: string, sessionId: string) {
+export async function newDisplayLink(api: ApiActor, workspaceId: string, sessionId: string) {
   const route = `/api/workspaces/${workspaceId}/sessions/${sessionId}/display-link`;
   return displayLinkResponse.parse(await callApi(api, 'POST', route, {})).url;
 }
@@ -253,6 +253,12 @@ export async function watchCommandAcks(page: Page) {
   );
 
   return {
+    /** Call while the server is down, so that `ready` waits for the upgrade of the next connection. */
+    async connectionLost() {
+      await page.evaluate(() => {
+        (window as CommandAckWindow).liveUpgraded = false;
+      });
+    },
     /** Resolves once the WebSocket carries the connection; an earlier ack would not be seen. */
     async ready() {
       await page.waitForFunction(() => (window as CommandAckWindow).liveUpgraded);

@@ -7,6 +7,16 @@ export const LONG_NICKNAME = 'W'.repeat(24);
 export const LONG_TITLE = 'W'.repeat(120);
 export const LONG_SLIDE_TITLE = 'W'.repeat(150);
 
+/** CI renders `system-ui` wider than Windows does, so long texts are checked in a wide font too. */
+export const FONTS = [null, 'Verdana, sans-serif'] as const;
+
+export async function setFont(page: Page, family: string | null): Promise<void> {
+  // Through the CSSOM: the content security policy refuses an added style element.
+  await page.evaluate((font) => {
+    document.body.style.fontFamily = font ?? '';
+  }, family);
+}
+
 /** A phone follows: it shows the slide's title, and never the body text. */
 export async function expectPhoneSlide(page: Page, title: string, body: string): Promise<void> {
   await expect(page.getByText('Look at the screen')).toBeVisible();
