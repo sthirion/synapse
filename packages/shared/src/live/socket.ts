@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { MAX_SLIDES_PER_PRESENTATION } from '../limits.js';
 import { jsonValue } from './json.js';
+import { standingsView } from './standings.js';
 
 const id = z.uuid();
 
@@ -24,6 +25,7 @@ export const controlCommand = z.discriminatedUnion('cmd', [
   z.strictObject({ cmd: z.literal('setJoinLocked'), locked: z.boolean() }),
   z.strictObject({ cmd: z.literal('setBanner'), visible: z.boolean() }),
   z.strictObject({ cmd: z.literal('setBlank'), blank: z.boolean() }),
+  z.strictObject({ cmd: z.literal('showStandings'), view: standingsView }),
   z.strictObject({ cmd: z.literal('removeParticipant'), participantId: id }),
   z.strictObject({ cmd: z.literal('restoreParticipant'), participantId: id }),
   bare('end'),

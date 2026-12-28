@@ -9,6 +9,7 @@ import {
   type SessionContentSnapshot,
   type SlideRegistry,
 } from '@synapse/shared';
+import { allowedStandings, isScoredSlide } from './standings.js';
 import type { LiveState } from './state-machine.js';
 
 type SnapshotSlide = SessionContentSnapshot['slides'][number];
@@ -62,6 +63,7 @@ export function createViews(input: ViewInput): Views {
     joinLocked: state.joinLocked,
     bannerVisible: state.bannerVisible,
     blank: state.blank,
+    standings: state.standings,
     status,
     slideIndex: lobby ? -1 : state.slideIndex,
     phase: lobby ? ('idle' as const) : state.phase,
@@ -87,6 +89,13 @@ export function createViews(input: ViewInput): Views {
     hostStateView.parse({
       ...common,
       joinCode,
+      allowedStandings: allowedStandings(input, {
+        count: content.slides.length,
+        isScored: (index) => {
+          const slide = content.slides[index];
+          return slide !== undefined && isScoredSlide(slide, registry);
+        },
+      }),
       nextSlide: nextSlideOf(content.slides[lobby ? 0 : state.slideIndex + 1]),
       slide: current ? { ...slideWith(current, current.config), notes: current.notes } : null,
     }),

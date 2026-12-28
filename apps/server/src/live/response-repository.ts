@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, asc, count, eq, sql } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, sql } from 'drizzle-orm';
 import type { Database } from '../db/database.js';
 import { participants, responses } from '../db/schema.js';
 
@@ -23,6 +23,15 @@ export interface SlideResponseRow {
   score: number | null;
 }
 
+/** An active participant's sums over some slides; no answer and `null` count as 0. */
+export interface PlayerTotalRow {
+  participantId: string;
+  nickname: string;
+  nicknameKey: string;
+  total: number;
+  timeMs: number;
+}
+
 /** The only code that touches the responses table. */
 export interface ResponseRepository {
   find(participantId: string, slideId: string): { payload: unknown } | undefined;
@@ -31,6 +40,8 @@ export interface ResponseRepository {
   /** Counts active participants only. */
   countForSlide(sessionId: string, slideId: string): number;
   listForParticipant(participantId: string): { slideId: string; payload: unknown }[];
+  /** One row for every active participant of the session, in one query. */
+  listTotals(sessionId: string, slideIds: readonly string[]): PlayerTotalRow[];
   /**
    * Stores all rows in one transaction. A second answer replaces the payload, score, answer time
    * and `updatedAt`, and keeps `submittedAt`.
@@ -85,6 +96,22 @@ export function createResponseRepository(db: Database): ResponseRepository {
         .select({ slideId: responses.slideId, payload: responses.payload })
         .from(responses)
         .where(eq(responses.participantId, participantId))
+        .all();
+    },
+
+    listTotals(sessionId, slideIds) {
+      return db
+        .select({
+          participantId: participants.id,
+          nickname: participants.nickname,
+          nicknameKey: participants.nicknameKey,
+          total: sql<number>`coalesce(sum(${responses.score}), 0)`,
+          timeMs: sql<number>`coalesce(sum(${responses.responseMs}), 0)`,
+        })
+        .from(participants)
+        .leftJoin(responses, and(itsParticipant, inArray(responses.slideId, [...slideIds])))
+        .where(and(eq(participants.sessionId, sessionId), eq(participants.status, 'active')))
+        .groupBy(participants.id)
         .all();
     },
 

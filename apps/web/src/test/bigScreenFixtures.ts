@@ -9,6 +9,7 @@ function withoutHostParts(view: Readonly<Record<string, unknown>>): DisplayState
   const { slide, ...rest } = view as { slide: Record<string, unknown> | null };
   const copy: Record<string, unknown> = { ...rest, slide };
   delete copy.nextSlide;
+  delete copy.allowedStandings;
   if (slide) {
     const reduced = { ...slide };
     delete reduced.notes;

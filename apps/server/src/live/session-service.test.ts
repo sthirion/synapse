@@ -76,6 +76,7 @@ describe('SessionService.start', () => {
       joinLocked: false,
       bannerVisible: true,
       blank: false,
+      standings: 'hidden',
       slideStates: {},
     });
   });

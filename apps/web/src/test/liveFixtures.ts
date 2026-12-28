@@ -16,6 +16,7 @@ const common = {
   joinLocked: false,
   bannerVisible: true,
   blank: false,
+  standings: 'hidden' as const,
 };
 
 export function lobbyState(seq = 1, nickname = 'Ada'): ParticipantStateView {
