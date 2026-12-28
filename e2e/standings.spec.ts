@@ -29,14 +29,19 @@ import {
   watchCommandAcks,
   type HostedSession,
 } from './support/live';
-import { expectAccessibleState, expectPhoneReady, LONG_NICKNAME } from './support/phone';
+import {
+  expectAccessibleState,
+  expectPhoneReady,
+  FONTS,
+  LONG_NICKNAME,
+  setFont,
+} from './support/phone';
 import { seedQuizDeck } from './support/quiz';
+import { button, heading, standingEntries as items } from './support/quiz-views';
 
 const PRESENTER = { width: 1024, height: 768 };
 const SCHEMES = ['light', 'dark'] as const;
 const VIEWS = ['leaderboard', 'podium'] as const;
-/** CI renders `system-ui` wider than Windows does, so long texts are checked in a wide font too. */
-const FONTS = [null, 'Verdana, sans-serif'] as const;
 const WAITING = 'Waiting for the standings...';
 const EMPTY = 'No participants to show.';
 const QUESTION = 'Which planet is the largest?';
@@ -88,15 +93,6 @@ const entries = (ranks: readonly number[], names: readonly string[] = []) =>
     total: 20_000,
   }));
 
-const items = (page: Page) => page.locator('.standings__entry');
-
-async function setFont(page: Page, family: string | null): Promise<void> {
-  // Through the CSSOM: the content security policy refuses an added style element.
-  await page.evaluate((font) => {
-    document.body.style.fontFamily = font ?? '';
-  }, family);
-}
-
 async function boxOf(target: Locator) {
   const box = await target.boundingBox();
   if (!box) throw new Error('The element has no box.');
@@ -115,9 +111,6 @@ async function expectStandingsUncut(page: Page): Promise<void> {
   await expectTextSizes(page);
   await expectNoScroll(page);
 }
-
-const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
-const heading = (page: Page, name: string) => page.getByRole('heading', { level: 2, name });
 
 test.describe('Quiz standings @TEST', () => {
   test('the big screen shows five widest entries of both views uncut and readable', async ({

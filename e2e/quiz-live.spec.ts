@@ -19,17 +19,27 @@ import {
 import { watchForProblems } from './support/console';
 import { tabTo } from './support/keyboard';
 import { hasHorizontalOverflow, MIN_TAP_TARGET, PHONE } from './support/layout';
-import { hostSession, joinThroughUi, type HostedSession } from './support/live';
+import { hostSession, type HostedSession } from './support/live';
 import { expectAccessibleState } from './support/phone';
 import { expectImageLoaded, SQUARE_IMAGE } from './support/presentations';
 import { seedQuizDeck, type QuizSeed } from './support/quiz';
+import {
+  alert,
+  button,
+  checkbox,
+  goOffline,
+  goOnline,
+  joinPhone,
+  NOT_SENT,
+  received,
+  RECEIVED,
+  result,
+} from './support/quiz-views';
 
 const PRESENTER = { width: 1024, height: 768 };
 const SCHEMES = ['light', 'dark'] as const;
 const SHAPES = ['circle', 'triangle', 'square', 'diamond', 'star', 'hexagon'];
 const ALT = 'A red square';
-const RECEIVED = 'Answer received';
-const NOT_SENT = 'Your answer was not sent. Try again.';
 const SELECT_ONE = 'Select at least one option.';
 
 const PLANET: QuizSeed = {
@@ -65,25 +75,7 @@ async function openFirstQuestion(session: HostedSession): Promise<void> {
   await session.command({ cmd: 'next' });
 }
 
-async function joinPhone(
-  session: HostedSession,
-  newClientContext: () => Promise<BrowserContext>,
-  nickname: string,
-) {
-  const context = await newClientContext();
-  const page = await context.newPage();
-  await page.setViewportSize(PHONE);
-  const problems = await watchForProblems(page);
-  await joinThroughUi(page, session.code, nickname);
-  return { context, page, problems };
-}
-
-const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
-const checkbox = (page: Page, name: string) => page.getByRole('checkbox', { name, exact: true });
 const submit = (page: Page) => button(page, 'Submit answer');
-const received = (page: Page) => page.getByRole('status').filter({ hasText: RECEIVED });
-const result = (page: Page) => page.locator('.quiz-result p');
-const alert = (page: Page, text: string) => page.getByRole('alert').filter({ hasText: text });
 const hostOption = (page: Page, label: string) =>
   page.locator('.quiz-option').filter({ hasText: label });
 
@@ -158,16 +150,6 @@ const scrollTo = (page: Page, where: 'top' | 'bottom') =>
     where,
   );
 
-async function goOffline(context: BrowserContext, page: Page): Promise<void> {
-  await context.setOffline(true);
-  await expect(page.locator('.live-banner').filter({ hasText: 'Reconnecting...' })).toBeVisible();
-}
-
-async function goOnline(context: BrowserContext, page: Page): Promise<void> {
-  await context.setOffline(false);
-  await expect(page.locator('.live-banner').filter({ hasText: 'Reconnecting...' })).toHaveCount(0);
-}
-
 /** Words of at most 9 letters, cut to exactly `length` characters that do not end in a space. */
 function ordinaryText(length: number, seed: number): string {
   const words = ['which', 'wonderful', 'planet', 'of', 'mountain', 'system', 'the', 'largest'];
@@ -205,8 +187,8 @@ test.describe('Live quiz round @TEST', () => {
     await venue.page.goto(venue.path);
     const screens = [hostScreen, venue.page];
     const hostViews = [presenter, remote];
-    const ada = await joinPhone(session, newClientContext, 'Ada');
-    const ben = await joinPhone(session, newClientContext, 'Ben');
+    const ada = await joinPhone(session.code, newClientContext, 'Ada');
+    const ben = await joinPhone(session.code, newClientContext, 'Ben');
     const phones = [ada.page, ben.page];
     const [jupiter, mars] = ['A: Jupiter', 'B: Mars'];
 
@@ -447,7 +429,7 @@ test.describe('Live quiz round @TEST', () => {
     await presenter.setViewportSize(PRESENTER);
     await presenter.goto(session.presentPath);
     const { context: phoneContext, page: phone } = await joinPhone(
-      session,
+      session.code,
       newClientContext,
       'Ada',
     );

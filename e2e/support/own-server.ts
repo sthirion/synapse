@@ -12,6 +12,11 @@ const HOST = '127.0.0.1';
 const START_TIMEOUT_MS = 30_000;
 /** Longer than the server's own wait on `SIGTERM`. */
 const STOP_TIMEOUT_MS = 15_000;
+/**
+ * After a restart, reconnect tries are up to 5 seconds apart, so a client may need longer than the
+ * default wait.
+ */
+export const RECONNECT_MS = 20_000;
 
 function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
