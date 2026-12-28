@@ -1,6 +1,7 @@
 import { slideTypeDefinitions, type AnySlideTypeDefinition } from '@synapse/shared';
 import { content } from './content/contentEditor';
 import type { SlideEditorModule } from './defineSlideEditor';
+import { pollEditor } from './poll/pollEditor';
 import { quizEditor } from './quiz/quizEditor';
 
 export interface SlideEditorRegistry {
@@ -35,4 +36,4 @@ export function createSlideEditorRegistry(
   return { get: (type) => byType.get(type), list: () => ordered };
 }
 
-export const slideEditors = createSlideEditorRegistry([content, quizEditor]);
+export const slideEditors = createSlideEditorRegistry([content, quizEditor, pollEditor]);

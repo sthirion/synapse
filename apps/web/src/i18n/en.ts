@@ -495,6 +495,15 @@ export const en = {
     types: {
       content: 'Content',
       quiz: 'Quiz question',
+      poll: 'Poll',
+    },
+    poll: {
+      question: 'Question',
+      questionTooLong: 'The question can be at most {{max, number}} characters.',
+      multiple: 'Allow several choices',
+      hideResults: 'Hide results until revealed',
+      hideResultsHint:
+        'The big screen shows only the number of votes until you reveal the results.',
     },
     quiz: {
       question: 'Question',
@@ -591,6 +600,7 @@ export const en = {
     },
     preview: {
       title: 'Preview',
+      frame: 'Slide preview',
       screen: 'Big screen',
       phone: 'Phone',
       empty: 'Empty slide',

@@ -90,7 +90,7 @@ describe('adding a quiz slide (AC-1)', () => {
       within(menu)
         .getAllByRole('button')
         .map((item) => item.textContent.trim()),
-    ).toEqual(['Content', 'Quiz question']);
+    ).toEqual(['Content', 'Quiz question', 'Poll']);
     await user.click(within(menu).getByRole('button', { name: 'Quiz question' }));
     expect(api.calls[0]?.body).toEqual({ type: 'quiz', position: 1 });
   });

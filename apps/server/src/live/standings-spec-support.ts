@@ -73,7 +73,7 @@ export const EXAMPLE_ENTRIES = [
 ];
 
 /** A scored slide, then one of `type`, which takes answers and can be revealed but has no scores. */
-export const unscoredSlides = (type: 'answering' | 'poll'): SlideSeed[] => [
+export const unscoredSlides = (type: 'answering' | 'shared'): SlideSeed[] => [
   slide('scored'),
   slide(type),
 ];

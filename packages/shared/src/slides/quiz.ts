@@ -10,7 +10,15 @@ import {
 } from '../limits.js';
 import type { Phase } from '../live/phase.js';
 import { cleanedTextSchema } from '../text.js';
-import type { SlideAggregator } from './live.js';
+import {
+  choiceResponse,
+  createChoiceAggregator,
+  objectEntries,
+  optionList,
+  trimmed,
+  type ChoiceResponse,
+  type ChoiceResults,
+} from './choices.js';
 import { createRandomId } from './random-id.js';
 import { defineSlideType } from './registry.js';
 
@@ -23,8 +31,6 @@ const MAX_SCORE = 1000;
 /** How much of the score an answer at the very end of the time limit has lost. */
 const TIME_PENALTY = 500;
 
-const distinct = (values: readonly string[]): boolean => new Set(values).size === values.length;
-
 const option = z.strictObject({
   id: z.uuid(),
   text: cleanedTextSchema(QUIZ_OPTION_MAX_LENGTH),
@@ -34,13 +40,7 @@ export type QuizOption = z.output<typeof option>;
 
 const draftConfig = z.strictObject({
   title: cleanedTextSchema(QUIZ_QUESTION_MAX_LENGTH).default(''),
-  options: z
-    .array(option)
-    .max(QUIZ_MAX_OPTIONS)
-    .refine((options) => distinct(options.map(({ id }) => id)), {
-      message: 'Option ids must be distinct.',
-    })
-    .default(() => []),
+  options: optionList(option, QUIZ_MAX_OPTIONS),
   timeLimitSeconds: z
     .int()
     .min(QUIZ_TIME_LIMIT_MIN_SECONDS)
@@ -61,14 +61,8 @@ const config = draftConfig.superRefine(({ title, options }, context) => {
   else if (!options.some(({ correct }) => correct)) issue(['options'], CORRECT_OPTION_REQUIRED);
 });
 
-const response = z.strictObject({
-  optionIds: z
-    .array(z.uuid())
-    .min(1)
-    .max(QUIZ_MAX_OPTIONS)
-    .refine(distinct, { message: 'Option ids must be distinct.' }),
-});
-export type QuizResponse = z.output<typeof response>;
+const response = choiceResponse(QUIZ_MAX_OPTIONS);
+export type QuizResponse = ChoiceResponse;
 
 /** What phones and displays get; `correct` is there in phase `results` only. */
 export interface QuizRoleConfig {
@@ -78,11 +72,7 @@ export interface QuizRoleConfig {
   options: { id: string; text: string; correct?: boolean }[];
 }
 
-export interface QuizResults {
-  answered: number;
-  /** Every option id of the slide, `0` included. */
-  counts: Record<string, number>;
-}
+export type QuizResults = ChoiceResults;
 
 export interface QuizFeedback {
   correct: boolean;
@@ -105,16 +95,12 @@ function isExact(quiz: QuizConfig, { optionIds }: QuizResponse): boolean {
   return optionIds.length === correct.size && optionIds.every((id) => correct.has(id));
 }
 
-const trimmed = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
-
 /**
  * The copy of the config for phones and displays. A host's big screen runs this in the browser on
  * the config as received, so a missing question or a non-list of options is left empty.
  */
 function roleConfig({ title, options }: QuizConfig, phase: Phase): QuizRoleConfig {
-  const list: Partial<QuizOption>[] = Array.isArray(options)
-    ? options.filter((entry) => typeof entry === 'object' && entry !== null)
-    : [];
+  const list = objectEntries(options);
   return {
     title: trimmed(title),
     multiple: list.filter(({ correct }) => correct === true).length > 1,
@@ -123,24 +109,6 @@ function roleConfig({ title, options }: QuizConfig, phase: Phase): QuizRoleConfi
       text: trimmed(text),
       ...(phase === 'results' ? { correct: correct === true } : {}),
     })),
-  };
-}
-
-function createAggregator({ options }: QuizConfig): SlideAggregator<QuizResponse, QuizResults> {
-  const answers = new Map<string, readonly string[]>();
-  return {
-    add: (participantId, { optionIds }) => void answers.set(participantId, optionIds),
-    remove: (participantId) => void answers.delete(participantId),
-    results: () => {
-      const counts = new Map(options.map(({ id }) => [id, 0]));
-      for (const optionIds of answers.values()) {
-        for (const id of optionIds) {
-          const count = counts.get(id);
-          if (count !== undefined) counts.set(id, count + 1);
-        }
-      }
-      return { answered: answers.size, counts: Object.fromEntries(counts) };
-    },
   };
 }
 
@@ -162,7 +130,7 @@ export const quiz = defineSlideType({
     timeLimitMs: ({ timeLimitSeconds }) => timeLimitSeconds * 1000,
     audienceConfig: roleConfig,
     displayConfig: roleConfig,
-    createAggregator,
+    createAggregator: ({ options }) => createChoiceAggregator(options),
     acceptsResponse: (quizConfig, { optionIds }) => {
       const known = new Set(quizConfig.options.map(({ id }) => id));
       const oneAnswerOnly = correctIds(quizConfig).length === 1;

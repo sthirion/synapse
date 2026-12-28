@@ -44,7 +44,7 @@ interface RoomOptions {
  * On an open answering slide (index 1) with a host, a display, Ada and Grace connected, past every
  * throttle window and with their events cleared. Index 2 is a second answering slide.
  */
-function room({ type = 'poll', config = { correct: 1 }, custom }: RoomOptions = {}) {
+function room({ type = 'shared', config = { correct: 1 }, custom }: RoomOptions = {}) {
   const registry = createSlideRegistry([...fixtureDefinitions, answeringType('custom', custom)]);
   const slides: FixtureSlide[] = [
     { type: 'content', config: { title: 'a', body: '' } },

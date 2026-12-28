@@ -16,6 +16,15 @@ export { cleanText, cleanedTextSchema, codePointLength } from './text.js';
 export { ConfigIssue } from './slides/config-issue.js';
 export { content } from './slides/content.js';
 export { slideTypeDefinitions } from './slides/definitions.js';
+export { createPollOption, poll } from './slides/poll.js';
+export type {
+  PollAudienceConfig,
+  PollConfig,
+  PollDisplayConfig,
+  PollOption,
+  PollResponse,
+  PollResults,
+} from './slides/poll.js';
 export {
   CORRECT_OPTION_REQUIRED,
   OPTION_TEXT_REQUIRED,

@@ -663,7 +663,7 @@ main:focus {
   }
 }
 
-/* Live quiz options: phone, presenter view and remote; the big screen resizes them. */
+/* Live quiz and poll options: phone, presenter view and remote; the big screen resizes them. */
 .quiz-question,
 .remote__question {
   overflow-wrap: anywhere;
