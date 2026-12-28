@@ -24,12 +24,20 @@ export function UnsavedTexts({ texts }: { readonly texts: readonly UnsavedText[]
   return (
     <div className="unsaved">
       {texts.map((text) => {
-        const fieldId = `${id}-${text.field}-${text.slideId ?? 'presentation'}`;
+        const name = text.field === 'config' ? `config-${text.path}` : text.field;
+        const fieldId = `${id}-${name}-${text.slideId ?? 'presentation'}`;
         const label =
-          text.deleted && text.field !== 'title' ? DELETED_LABELS[text.field] : LABELS[text.field];
+          text.field === 'config'
+            ? t(text.label, { item: text.item, n: text.slide })
+            : t(
+                text.deleted && text.field !== 'title'
+                  ? DELETED_LABELS[text.field]
+                  : LABELS[text.field],
+                { n: text.slide },
+              );
         return (
           <div key={fieldId} className="editor-field">
-            <label htmlFor={fieldId}>{t(label, { n: text.slide })}</label>
+            <label htmlFor={fieldId}>{label}</label>
             <textarea id={fieldId} readOnly rows={3} value={text.value} />
           </div>
         );

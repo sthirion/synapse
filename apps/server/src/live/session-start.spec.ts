@@ -135,6 +135,7 @@ describe('POST .../presentations/:presentationId/sessions (AC-1)', () => {
       joinLocked: false,
       bannerVisible: true,
       blank: false,
+      standings: 'hidden',
       slideStates: {},
     });
     expect(imageRows(lib, session.id).map((image) => image.image_id)).toEqual(

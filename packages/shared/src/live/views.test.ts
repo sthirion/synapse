@@ -12,6 +12,7 @@ const common = {
   joinLocked: false,
   bannerVisible: true,
   blank: false,
+  standings: 'hidden',
 };
 const lobby = {
   ...common,
@@ -47,7 +48,12 @@ const me = { id: ID, nickname: 'Ada', response: null };
 
 describe('hostStateView next slide', () => {
   it('accepts a next slide without a title', () => {
-    const view = { ...lobby, joinCode: '482913', nextSlide: { ...nextSlide, title: null } };
+    const view = {
+      ...lobby,
+      joinCode: '482913',
+      nextSlide: { ...nextSlide, title: null },
+      allowedStandings: [],
+    };
 
     expect(hostStateView.safeParse(view).success).toBe(true);
   });
@@ -56,8 +62,14 @@ describe('hostStateView next slide', () => {
 const roles = {
   host: {
     schema: hostStateView,
-    lobby: { ...lobby, joinCode: '482913', nextSlide },
-    live: { ...live, slide: { ...slide, notes: 'n' }, joinCode: '482913', nextSlide: null },
+    lobby: { ...lobby, joinCode: '482913', nextSlide, allowedStandings: [] },
+    live: {
+      ...live,
+      slide: { ...slide, notes: 'n' },
+      joinCode: '482913',
+      nextSlide: null,
+      allowedStandings: ['leaderboard', 'podium'],
+    },
   },
   display: {
     schema: displayStateView,
@@ -133,6 +145,23 @@ describe('fields of another role', () => {
       { ...participant.live, joinCode: '482913' },
     ],
     ['me on a host lobby', host.schema, { ...host.lobby, me }],
+    [
+      'allowedStandings on a display view',
+      display.schema,
+      { ...display.live, allowedStandings: [] },
+    ],
+    [
+      'allowedStandings on a participant view',
+      participant.schema,
+      { ...participant.live, allowedStandings: [] },
+    ],
+    ['hidden as an allowed view', host.schema, { ...host.live, allowedStandings: ['hidden'] }],
+    [
+      'a host view without allowedStandings',
+      host.schema,
+      { ...host.live, allowedStandings: undefined },
+    ],
+    ['a view without standings', display.schema, { ...display.live, standings: undefined }],
     ['nextSlide on a display lobby', display.schema, { ...display.lobby, nextSlide }],
     ['me on a display lobby', display.schema, { ...display.lobby, me }],
     [

@@ -200,6 +200,176 @@
   font-size: calc(var(--u) * 40);
 }
 
+/*
+ * A quiz slide shows all of its texts: the image gives way first, down to nothing. One column with a
+ * thin bar under each option, so that the longest texts fit beside the join area.
+ */
+.live-slide--quiz .live-slide__image {
+  min-height: 0;
+}
+
+.bigscreen .live-slide--quiz .live-slide__title {
+  margin-bottom: calc(var(--u) * 16);
+  font-size: calc(var(--u) * 40);
+}
+
+.bigscreen .live-slide .quiz-options {
+  flex: none;
+  gap: calc(var(--u) * 6);
+  margin: 0 0 calc(var(--u) * 8);
+  font-size: calc(var(--u) * 34);
+  line-height: 1.25;
+}
+
+.bigscreen .quiz-option {
+  flex-wrap: nowrap;
+  gap: 0 calc(var(--u) * 16);
+  padding: 0 calc(var(--u) * 12);
+  border-width: max(1px, calc(var(--u) * 2));
+}
+
+.bigscreen .quiz-option:has(.quiz-bar) {
+  flex-wrap: wrap;
+}
+
+.bigscreen .quiz-option__label {
+  flex: 1 1 0;
+}
+
+/* "Correct" above the count: side by side they take a third line from the label in a wide font. */
+.bigscreen .quiz-option__marks {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  white-space: nowrap;
+}
+
+.quiz-bar {
+  flex: 0 0 100%;
+  height: calc(var(--u) * 10);
+  margin-bottom: calc(var(--u) * 2);
+  border: max(1px, calc(var(--u) * 2)) solid var(--color-border);
+}
+
+.quiz-bar__fill {
+  fill: var(--color-primary);
+}
+
+.bigscreen .quiz-answered {
+  flex: none;
+  margin: 0;
+}
+
+/*
+ * A poll shows all of its texts too: the image gives way first, down to nothing. Up to 8 options, so
+ * each bar stands beside its text, under the numbers, and takes no height of its own.
+ */
+.live-slide--poll .live-slide__image {
+  min-height: 0;
+}
+
+.bigscreen .live-slide--poll .live-slide__title {
+  margin-bottom: calc(var(--u) * 8);
+  font-size: calc(var(--u) * 36);
+}
+
+.bigscreen .live-slide--poll .quiz-options {
+  gap: calc(var(--u) * 4);
+  font-size: calc(var(--u) * 33);
+  line-height: 1.2;
+}
+
+.bigscreen .live-slide--poll .poll-row {
+  flex-wrap: nowrap;
+}
+
+.bigscreen .poll-row__side {
+  flex: 0 0 calc(var(--u) * 220);
+}
+
+.bigscreen .poll-row__values {
+  white-space: nowrap;
+}
+
+.bigscreen .poll-row .quiz-bar {
+  height: calc(var(--u) * 12);
+  margin-bottom: 0;
+  border-width: max(1px, calc(var(--u) * 2));
+}
+
+/*
+ * Standings. The podium is a stack that narrows and shrinks by rank, so that it also holds five
+ * entries. Its heights leave room for a nickname of two lines: equal ranks then look equal.
+ */
+.bigscreen .standings__heading {
+  margin: 0 0 calc(var(--u) * 24);
+  font-size: calc(var(--u) * 64);
+  line-height: 1.2;
+  text-align: center;
+}
+
+.standings__list {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(var(--u) * 12);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.standings__entry {
+  display: flex;
+  box-sizing: border-box;
+  align-items: center;
+  gap: calc(var(--u) * 32);
+  width: 100%;
+  padding: calc(var(--u) * 6) calc(var(--u) * 24);
+  font-size: calc(var(--u) * 40);
+  line-height: 1.25;
+  border: max(1px, calc(var(--u) * 2)) solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.standings__rank {
+  flex: none;
+  min-width: 2ch;
+  font-weight: 700;
+}
+
+.standings__name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.standings__total {
+  flex: none;
+  white-space: nowrap;
+}
+
+.standings--podium .standings__entry {
+  width: 80%;
+  min-height: calc(var(--u) * 112);
+  font-size: calc(var(--u) * 36);
+}
+
+.standings--podium .standings__entry--second {
+  width: 90%;
+  min-height: calc(var(--u) * 124);
+  font-size: calc(var(--u) * 40);
+}
+
+.standings--podium .standings__entry--first {
+  width: 100%;
+  min-height: calc(var(--u) * 144);
+  font-size: calc(var(--u) * 48);
+  font-weight: 700;
+  border-width: max(2px, calc(var(--u) * 6));
+  border-color: var(--color-primary);
+}
+
 /* The full-screen button, its alert and "Reconnecting..." never go below 16 px. */
 .bigscreen__controls {
   display: flex;

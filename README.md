@@ -3,10 +3,35 @@
 Interactive presentations: a host presents slides live, and the audience joins from a phone with a code
 and a nickname, without an account. synapse is an early-stage open source project.
 
-Live sessions are built: the join code, link and QR code, the lobby, the host's presenter view and phone
-remote, the big screen (also on a venue PC through a display link), and reconnecting after a dropped
-connection or a server restart. The engine can take answers and show results, but the only slide type so
-far is `content`; quiz and poll slides are not built yet.
+Hosts can author and run a quiz with a leaderboard and podium: build a presentation from content and
+quiz question slides, then run it live. Live sessions offer a join code, link and QR code, a lobby, the
+host's presenter view and phone remote, the big screen (also on a venue PC through a display link), and
+reconnecting after a dropped connection or a server restart. Poll slides are not built yet.
+
+## Running a quiz
+
+In the editor, add "Quiz question" slides. Each has a question, 2 to 6 options of which at least one is
+correct, and a time limit of 5 to 120 seconds (20 by default). In the session, the audience answers on
+their phones; a sent answer cannot be changed. "Close answers" or the time limit ends the answering, and
+"Reveal results" shows the correct options and the counts.
+
+### Points
+
+- A right answer earns 1000 points at once, falling in a straight line to 500 at the time limit.
+- With several correct options, only exactly that set is right. There is no partial credit.
+- A wrong answer and no answer earn 0.
+- The time is measured on the server, from the first opening of the question to the arrival of the answer,
+  so network delay counts.
+
+### Leaderboard and podium
+
+The presenter view and the remote offer "Show leaderboard" while the current slide is a quiz question
+with revealed results, and "Show podium" only when that is also the last quiz question of the
+presentation. The big screens then show the top 5 or the top 3. Moving to another slide hides them.
+
+Totals count revealed questions only. Equal points share a rank and the next rank is skipped; among
+them, the shorter summed answer time is listed first, then the nickname. After a reveal, each phone shows
+the participant's own total and rank.
 
 ## Prerequisites
 
@@ -142,8 +167,12 @@ A backup must include both the SQLite file (`DB_PATH`) and `DATA_DIR/images`.
 The contract and versioning rules are in the
 [Presentation editor and library](.github/memorybank/decisions.md#2026-12-24-presentation-editor-and-library)
 decision, and the live rules in the
-[Live session engine](.github/memorybank/decisions.md#2026-12-25-live-session-engine) decision.
-`packages/shared/src/slides/content.ts` and `apps/web/src/slides/content/` are the example to follow.
+[Live session engine](.github/memorybank/decisions.md#2026-12-25-live-session-engine) decision; scoring
+and standings are in
+[Quiz scoring and standings](.github/memorybank/decisions.md#2026-12-28-quiz-scoring-and-standings).
+There are two examples to follow: `content` (no answers) in `packages/shared/src/slides/content.ts` and
+`apps/web/src/slides/content/`, and `quiz` (scored answers) in `packages/shared/src/slides/quiz.ts` and
+`apps/web/src/slides/quiz/`.
 
 1. Define the type in `packages/shared/src/slides/<type>.ts` with `defineSlideType`:
    - `type` and `configVersion: 1`.
@@ -164,13 +193,17 @@ decision, and the live rules in the
 3. Add the web module in `apps/web/src/slides/<type>/` with
    `defineSlideEditor({ type, labelKey, icon, EditorPanel, Preview })` and register it in
    `apps/web/src/slides/registry.ts`. The app fails at start when a shared type has no module.
-   `EditorPanel` reports changes as text values (`onChange(name, value)`).
+   `EditorPanel` reports each change with `onChange(name, value)`: `name` is a top-level config field and
+   `value` any new JSON value, never a mutated one.
 4. Add the live views in `apps/web/src/slides/<type>/` with `defineSlideLiveViews` and register them in
    `apps/web/src/slides/liveRegistry.ts`; see [Live views](#live-views). Every type needs them, with or
    without a `live` part.
 5. Add every label and issue message to `apps/web/src/i18n/en.ts`. Show each issue next to one field:
-   list the text fields in the module's `fields` (with their maximum lengths) and the message of each
-   issue code in `issueMessages`.
+   list the fields that can hold a message in the module's `fields`, keyed by config path (`*` for any
+   list position). A value is the maximum length of `title` or `body`, a text rule
+   (`{ max, unsavedLabel, deletedLabel }`) for another text, or `null` for a field that is not a text.
+   Give the message of each issue code in `issueMessages`, and set `titleLabels` when `title` is not
+   called a title.
 6. In the `Preview` component in `apps/web/src/slides/<type>/`, render slide text as text (never as
    HTML) in both variants (Big screen and Phone), with no heading and no focusable element.
 7. To change a config later, raise `configVersion` in `packages/shared/src/slides/<type>.ts` and add
@@ -180,7 +213,7 @@ decision, and the live rules in the
    - Shared unit tests in `packages/shared/src/slides/<type>.test.ts`: draft and ready boundaries,
      `defaultConfig`, migration. With a `live` part: what `audienceConfig` and `displayConfig` return in
      each phase, results that are the same for every order of answers, a changed and a removed answer,
-     and `feedback`.
+     and, where the type has them, `acceptsResponse`, `score` and `feedback`.
    - A server integration test (`*.spec.ts` under `apps/server/src/`) that adds and updates a slide of
      the type, and, for a type with answers, answers it in a live session.
    - Web unit tests (`*.test.tsx` under `apps/web/src/`): panel, preview, live views, pseudo-locale, axe.
@@ -202,7 +235,9 @@ interface SlideLiveDefinition<TConfig, TResponse, TResults, TFeedback> {
   displayConfig?(config: TConfig, phase: Phase): unknown;
   createAggregator?(config: TConfig): SlideAggregator<TResponse, TResults>;
   shareResultsWithAudience?: boolean;
-  feedback?(config: TConfig, response: TResponse): TFeedback;
+  acceptsResponse?(config: TConfig, response: TResponse): boolean;
+  score?(config: TConfig, response: TResponse, timing: AnswerTiming): number;
+  feedback?(config: TConfig, response: TResponse, answer: ScoredAnswer): TFeedback;
 }
 ```
 
@@ -218,7 +253,15 @@ gets the slide's config.
 | `displayConfig`            | The config that big screens get; without it, the same as `audienceConfig`     |
 | `createAggregator`         | Returns `add(participantId, response)`, `remove(participantId)`, `results()`  |
 | `shareResultsWithAudience` | Phones also get the results, in phase `results`                               |
+| `acceptsResponse`          | `false` refuses an answer that fits `response` but not this slide's config    |
+| `score`                    | The points of an accepted answer, as an integer                               |
 | `feedback`                 | A participant's own feedback on their answer, sent to them in phase `results` |
+
+`score` gets `{ elapsedMs, limitMs }`, the answer time as the server measured it; without a time limit
+`elapsedMs` is 0 and `limitMs` is `null`. `feedback` gets `{ score }`, the stored points, `null` for a
+type without `score`. A type with `acceptsResponses` and `score` takes part in standings: its points count
+toward each participant's total once its results are revealed, and the leaderboard and podium can be shown
+on it.
 
 The phases (`Phase`) are `idle`, `open`, `closed` and `results`. The server fails at start when a type
 with `acceptsResponses` lacks `response` or `createAggregator`.
@@ -236,23 +279,26 @@ with `acceptsResponses` lacks `response` or `createAggregator`.
 ```typescript
 // apps/web/src/slides/<type>/<type>LiveViews.ts
 export const quizLiveViews = defineSlideLiveViews({
-  type: 'quiz-choice',
+  type: 'quiz',
   BigScreen: QuizBigScreen,
   Audience: QuizAudience,
   Presenter: QuizPresenter,
-  title: (config) => (typeof config['question'] === 'string' ? config['question'] : ''),
+  Remote: QuizRemote,
+  answerable: true,
+  title: quizQuestion,
 });
 ```
 
-The quiz names above are only an illustration. Add the module to the list passed to
+Add the module to the list passed to
 `createSlideLiveViewRegistry` in `apps/web/src/slides/liveRegistry.ts`. The app fails at start when a
 shared type has no live views.
 
-| View        | Shown on                       | `config`                | Props                                                                             |
-| ----------- | ------------------------------ | ----------------------- | --------------------------------------------------------------------------------- |
-| `BigScreen` | Host's big screen and displays | `displayConfig` output  | `config`, `phase`, `results`, `image`, `imageRetry?`                              |
-| `Audience`  | Phones                         | `audienceConfig` output | `config`, `phase`, `results`, `image`, `answer`, `respond`, `sending`, `feedback` |
-| `Presenter` | Presenter view                 | The full config         | `config`, `phase`, `results`                                                      |
+| View        | Shown on                       | `config`                | Props                                                                                                                           |
+| ----------- | ------------------------------ | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `BigScreen` | Host's big screen and displays | `displayConfig` output  | `config`, `phase`, `results`, `image`, `imageRetry?`                                                                            |
+| `Audience`  | Phones                         | `audienceConfig` output | `config`, `phase`, `results`, `image`, `answer`, `respond`, `sending`, `sentAnswer?`, `answerRefused?`, `feedback`, `standing?` |
+| `Presenter` | Presenter view                 | The full config         | `config`, `phase`, `results`                                                                                                    |
+| `Remote`    | Phone remote; optional         | The full config         | `config`, `phase`, `results`                                                                                                    |
 
 - `results` belongs to the current slide and is `null` when there are none; phones get it only in phase
   `results`.
@@ -261,11 +307,19 @@ shared type has no live views.
   view draws the slide's image itself.
 - `answer` is the participant's stored answer or `null`, `respond(payload)` sends one and resolves to the
   outcome, `sending` is true while it is under way, and `feedback` is `null` outside phase `results`.
+- `sentAnswer` is the answer on its way, `null` when none is. `answerRefused` says that the server holds an
+  answer to this slide that the phone does not know.
+- `standing` is the participant's `{ total, rank, players }` while the current slide is a scored one with
+  revealed results, else `null`.
+- `Remote` shows below the remote's move and standings buttons and the title, above the answer buttons;
+  without it the remote shows the title only.
+- `answerable: true` says that the phone takes answers, so time, alerts and confirmation stay in view.
 - `title(config)` is optional: a short text for announcements and the remote's heading. It receives the
   audience copy on phones and the full config on the host's pages, so it must work with both.
 
 The pages show the countdown, and the phone page shows "answers closed", "answer received" and answer
-errors; the views do not.
+errors; the views do not. While the host shows the leaderboard or podium, the big screens show it in place
+of `BigScreen`.
 
 ## License
 

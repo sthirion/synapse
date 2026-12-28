@@ -1,6 +1,7 @@
 /** The JSON the server stores in `sessions.content_snapshot` and `sessions.state`. */
 import { z } from 'zod';
 import { livePhase } from './phase.js';
+import { standingsView } from './standings.js';
 
 const id = z.uuid();
 const dimension = z.number().int().min(1);
@@ -38,6 +39,8 @@ export const sessionState = z.strictObject({
   joinLocked: z.boolean(),
   bannerVisible: z.boolean(),
   blank: z.boolean(),
+  /** Missing in a session stored before standings existed. */
+  standings: standingsView.default('hidden'),
   /** The last phase of each visited slide other than the current one, by slide id. */
   slideStates: z.record(id, z.strictObject({ phase: livePhase, deadline })),
 });

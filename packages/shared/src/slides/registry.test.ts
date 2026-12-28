@@ -235,7 +235,7 @@ describe('package entry', () => {
     expect(shared.createSlideRegistry).toBeTypeOf('function');
     expect(new shared.UnknownSlideTypeError('x')).toBeInstanceOf(Error);
     expect(shared.content.type).toBe('content');
-    expect(shared.slideTypeDefinitions).toEqual([shared.content]);
+    expect(shared.slideTypeDefinitions).toEqual([shared.content, shared.quiz, shared.poll]);
     expect(shared.ConfigIssue).toBeDefined();
     expect(shared.imageUrl).toBeTypeOf('function');
   });

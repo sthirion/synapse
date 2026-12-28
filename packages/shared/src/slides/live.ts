@@ -8,6 +8,17 @@ export interface SlideAggregator<TResponse, TResults> {
   results(): TResults;
 }
 
+/** The answer time as the server measured it; without a time limit `elapsedMs` is 0. */
+export interface AnswerTiming {
+  readonly elapsedMs: number;
+  readonly limitMs: number | null;
+}
+
+/** What is stored with an answer; `score` is `null` when none was given. */
+export interface ScoredAnswer {
+  readonly score: number | null;
+}
+
 /**
  * How a slide type behaves in a live session; pure functions, no I/O. The members use method
  * syntax so that a definition with a narrow config type still fits the registry's list.
@@ -25,8 +36,12 @@ export interface SlideLiveDefinition<TConfig, TResponse, TResults, TFeedback> {
   createAggregator?(config: TConfig): SlideAggregator<TResponse, TResults>;
   /** Phones get the results in phase `results`. */
   shareResultsWithAudience?: boolean;
+  /** `false` refuses an answer that fits the schema but not this slide's config. */
+  acceptsResponse?(config: TConfig, response: TResponse): boolean;
+  /** The points of an accepted answer, as an integer. */
+  score?(config: TConfig, response: TResponse, timing: AnswerTiming): number;
   /** A participant's own feedback in phase `results`. */
-  feedback?(config: TConfig, response: TResponse): TFeedback;
+  feedback?(config: TConfig, response: TResponse, answer: ScoredAnswer): TFeedback;
 }
 
 /** A live definition as the engine reads it: `displayConfig` is always there. */

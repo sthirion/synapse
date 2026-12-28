@@ -330,7 +330,7 @@ describe('auth migration on a baseline database (AC-007)', () => {
     // Then
     const after = appliedMigrations(db);
     expect(before).toHaveLength(1);
-    expect(after).toHaveLength(5);
+    expect(after).toHaveLength(6);
     expect(after[0]).toEqual(before[0]);
     expect(tableNames(db).sort()).toEqual([...Object.keys(COLUMNS)].sort());
   });

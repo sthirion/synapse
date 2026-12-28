@@ -5,11 +5,13 @@ import { z } from 'zod';
 import { ConnectionBanners } from '../components/live/ConnectionBanners';
 import { Countdown } from '../components/live/Countdown';
 import { HeadingScreen } from '../components/live/HeadingScreen';
+import { StandingAnnouncer } from '../components/live/OwnStanding';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { useLiveSession, type LiveFailure } from '../hooks/useLiveSession';
 import { useSessionAnnouncement } from '../hooks/useSessionAnnouncement';
 import { clearJoinMarker, readJoinMarker } from '../services/joinMarker';
 import type { MessageKey } from '../services/validation';
+import { liveTexts } from '../slides/defineSlideLiveViews';
 import { slideLiveViews, type SlideLiveViewRegistry } from '../slides/liveRegistry';
 
 const ANSWER_MESSAGES: Partial<Record<LiveFailure, MessageKey>> = {
@@ -73,6 +75,22 @@ function SessionView({ live, views }: SessionViewProps) {
   const outOfDate = live.outOfDate || (slide !== null && !module);
   const inResults = state?.phase === 'results';
   const answered = state ? state.me.response !== null : false;
+  const answerable = module?.answerable === true;
+  // Not while an answer that may replace the stored one is on its way, or has just failed.
+  const received =
+    answered &&
+    !live.sending &&
+    !answerError &&
+    (state?.phase === 'open' || state?.phase === 'closed');
+  const texts = liveTexts(module);
+  const alertKey = answerError?.key;
+
+  // The status area covers the bottom of the screen; the control in use moves out from under it.
+  useEffect(() => {
+    if (!answerable || (alertKey === undefined && !received)) return;
+    const used = document.activeElement?.closest('[data-answer-control]');
+    used?.scrollIntoView?.({ block: 'nearest' });
+  }, [answerable, alertKey, received]);
 
   return (
     <>
@@ -107,28 +125,34 @@ function SessionView({ live, views }: SessionViewProps) {
               answer={state.me.response}
               respond={live.respond}
               sending={live.sending}
+              sentAnswer={live.sentAnswer}
+              answerRefused={live.answerRefused}
+              answerFailed={answerError !== null}
               results={inResults ? (live.results[slide.id] ?? null) : null}
               feedback={inResults ? (live.feedback[slide.id] ?? null) : null}
+              standing={live.standings}
             />
-          ) : null}
-          {state.phase === 'closed' ? <p>{t('live.phase.closed')}</p> : null}
-          {answered && (state.phase === 'open' || state.phase === 'closed') ? (
-            <p>{t('live.answer.received')}</p>
-          ) : null}
-          {inResults ? <p>{t('live.phase.results')}</p> : null}
-          {answerError ? (
-            <p key={answerError.key} role="alert" className="form__error">
-              {t(ANSWER_MESSAGES[answerError.error] ?? 'live.answer.failed')}
-            </p>
           ) : null}
         </>
       )}
-      <Countdown
-        phase={state?.phase ?? 'idle'}
-        deadline={state?.deadline ?? null}
-        serverNow={state?.serverNow ?? 0}
-        receivedAt={live.receivedAt}
-      />
+      <StandingAnnouncer slideId={slide?.id ?? null} standing={live.standings} />
+      <div className={answerable ? 'live-dock' : undefined}>
+        {state?.phase === 'closed' && slide ? <p>{t(texts.closed)}</p> : null}
+        {/* Always mounted, so that the confirmation is announced when it appears. */}
+        <div role="status">{slide && received ? <p>{t(texts.received)}</p> : null}</div>
+        {inResults && slide ? <p>{t('live.phase.results')}</p> : null}
+        {answerError && slide ? (
+          <p key={answerError.key} role="alert" className="form__error">
+            {t(ANSWER_MESSAGES[answerError.error] ?? 'live.answer.failed')}
+          </p>
+        ) : null}
+        <Countdown
+          phase={state?.phase ?? 'idle'}
+          deadline={state?.deadline ?? null}
+          serverNow={state?.serverNow ?? 0}
+          receivedAt={live.receivedAt}
+        />
+      </div>
     </>
   );
 }

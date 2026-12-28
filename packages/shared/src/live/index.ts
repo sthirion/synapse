@@ -7,5 +7,6 @@ export * from './meta.js';
 export * from './nickname.js';
 export * from './phase.js';
 export * from './socket.js';
+export * from './standings.js';
 export * from './stored.js';
 export * from './views.js';

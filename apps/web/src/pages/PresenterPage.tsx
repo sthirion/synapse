@@ -12,6 +12,7 @@ import {
   CommandAlert,
   ControlButton,
   MoveControls,
+  StandingsControls,
   type Send,
 } from '../components/session/SlideControls';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
@@ -22,6 +23,7 @@ import { useMediaQuery } from '../hooks/useMediaQuery';
 import { usePresenterShortcuts } from '../hooks/usePresenterShortcuts';
 import { useWorkspace } from '../hooks/useWorkspace';
 import { groupCode } from '../services/joinCode';
+import { liveTexts } from '../slides/defineSlideLiveViews';
 import { slideLiveViews } from '../slides/liveRegistry';
 
 export const PRESENTER_QUERY = '(min-width: 1024px)';
@@ -117,7 +119,15 @@ function CurrentSlide({
           alt={slide.image.decorative ? '' : slide.image.alt}
         />
       ) : null}
-      <p>{t(phase === 'idle' ? 'sessions.host.idle' : `live.phase.${phase}`)}</p>
+      <p>
+        {t(
+          phase === 'idle'
+            ? 'sessions.host.idle'
+            : phase === 'results'
+              ? 'live.phase.results'
+              : liveTexts(module)[phase],
+        )}
+      </p>
     </>
   );
 }
@@ -206,6 +216,7 @@ function Presenter({ sessionId, live, onEnded, onAccessFailure, asked }: Present
             <>
               <GoToSlide state={state} send={send} />
               <AnswerControls state={state} send={move} />
+              <StandingsControls state={state} send={move} nextRef={nextRef} />
             </>
           ) : null}
           <BigScreenControls state={state} send={move} />

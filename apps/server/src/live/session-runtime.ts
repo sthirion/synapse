@@ -16,6 +16,13 @@ import { safeError } from './safe-error.js';
 import { SessionResponses, type CurrentSlide, type Reply } from './session-responses.js';
 import type { RuntimeSessionRow, SessionRepository } from './session-repository.js';
 import {
+  isScoredSlide,
+  participantStandings,
+  rankPlayers,
+  revealedScoredSlideIds,
+  staffStandings,
+} from './standings.js';
+import {
   expireDeadline,
   transition,
   type LiveState,
@@ -27,6 +34,7 @@ import { Throttle } from './throttle.js';
 import { createViews, type Views } from './views.js';
 
 export const PARTICIPANTS_THROTTLE_MS = 250;
+export const STANDINGS_THROTTLE_MS = 250;
 export const DEADLINE_RETRY_MS = 1000;
 /** The longest delay a Node timer takes. */
 const MAX_TIMER_MS = 2_147_483_647;
@@ -37,7 +45,7 @@ export type ClientIdentity =
   | { role: 'display' };
 
 export type ServerEvent =
-  'state' | 'participants' | 'counts' | 'results' | 'feedback' | 'removed' | 'ended';
+  'state' | 'participants' | 'counts' | 'results' | 'feedback' | 'standings' | 'removed' | 'ended';
 
 /** One connected socket, as the runtime sees it. */
 export interface LiveClient {
@@ -82,6 +90,8 @@ export class SessionRuntime {
   private readonly clients = new Set<LiveClient>();
   private deadlineTimer: NodeJS.Timeout | undefined;
   private readonly participantsThrottle: Throttle;
+  /** For removals and restores; a delayed run sends what holds then. */
+  private readonly standingsThrottle: Throttle;
   private readonly answers: SessionResponses;
   private disposed = false;
 
@@ -97,6 +107,9 @@ export class SessionRuntime {
     this.state = row.state;
     this.participantsThrottle = new Throttle(PARTICIPANTS_THROTTLE_MS, deps.now, () =>
       this.broadcastParticipants(),
+    );
+    this.standingsThrottle = new Throttle(STANDINGS_THROTTLE_MS, deps.now, () =>
+      this.sendStandings(this.clients),
     );
     this.answers = new SessionResponses({
       ...deps,
@@ -127,6 +140,7 @@ export class SessionRuntime {
     this.clients.add(client);
     if (identity.role === 'host') this.hostsChanged();
     this.answers.connected(client);
+    this.sendStandings([client]);
   }
 
   /** A participant's answer; `reply` is not called for one that cannot be stored. */
@@ -227,6 +241,7 @@ export class SessionRuntime {
     this.disposed = true;
     clearTimeout(this.deadlineTimer);
     this.participantsThrottle.cancel();
+    this.standingsThrottle.cancel();
     this.answers.dispose();
   }
 
@@ -265,11 +280,17 @@ export class SessionRuntime {
     if (!written) return false;
     const slideChanged = next.status !== this.status || state.slideIndex !== this.state.slideIndex;
     const revealed = state.phase === 'results' && (slideChanged || this.state.phase !== 'results');
+    const viewChanged = state.standings !== this.state.standings;
     this.status = next.status;
     this.state = state;
     this.scheduleDeadline();
     for (const [client, view] of messages) client.send('state', view);
     this.answers.changed({ slideChanged, revealed });
+    // A reveal gives participants their standing; showing a view is for hosts and displays only.
+    if (revealed) this.sendStandings(this.clients);
+    else if (viewChanged) {
+      this.sendStandings(this.clientsWhere((identity) => identity.role !== 'participant'));
+    }
     return true;
   }
 
@@ -300,6 +321,7 @@ export class SessionRuntime {
     }
     this.participantsChanged();
     this.answers.statusChanged(participantId, status);
+    this.standingsThrottle.request();
     return OK;
   }
 
@@ -352,6 +374,38 @@ export class SessionRuntime {
     }
   }
 
+  /**
+   * Sends `standings` to those of `clients` that are due one now: participants on a revealed scored
+   * slide, hosts and displays also only while a view is shown. One query for all of them, and a
+   * failure leaves only this event out.
+   */
+  private sendStandings(clients: Iterable<LiveClient>): void {
+    try {
+      const current = this.currentSlide();
+      const { registry, responses } = this.deps;
+      if (current?.phase !== 'results' || !isScoredSlide(current.slide, registry)) return;
+      const view = this.state.standings;
+      const recipients = [...clients].filter(
+        ({ identity }) => identity.role === 'participant' || view !== 'hidden',
+      );
+      if (recipients.length === 0) return;
+      const slideIds = revealedScoredSlideIds(this.content, this.state, registry);
+      const ranked = rankPlayers(responses.listTotals(this.sessionId, slideIds));
+      const own = participantStandings(ranked);
+      const staff = view === 'hidden' ? undefined : staffStandings(view, ranked);
+      for (const client of recipients) {
+        const { identity } = client;
+        const event = identity.role === 'participant' ? own.get(identity.participantId) : staff;
+        if (event) client.send('standings', event);
+      }
+    } catch (error) {
+      this.deps.logger.error('live_standings_failed', {
+        sessionId: this.sessionId,
+        error: safeError(error),
+      });
+    }
+  }
+
   private views(live: LiveState, serverNow: number): Views {
     return createViews({
       ...live,
@@ -374,6 +428,7 @@ export class SessionRuntime {
     return {
       count: slides.length,
       idAt: (index) => slideAt(index).id,
+      isScored: (index) => isScoredSlide(slideAt(index), this.deps.registry),
       at: (index) => {
         const { id, type, config } = slideAt(index);
         const live = this.deps.registry.live(type);

@@ -43,6 +43,8 @@ const common = {
   joinLocked: false,
   bannerVisible: true,
   blank: false,
+  standings: 'hidden',
+  allowedStandings: [],
   slideCount: 8,
 };
 

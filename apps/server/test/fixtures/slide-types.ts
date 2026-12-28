@@ -2,7 +2,9 @@ import {
   createSlideRegistry,
   defineSlideType,
   slideTypeDefinitions,
+  type AnswerTiming,
   type AnySlideTypeDefinition,
+  type ScoredAnswer,
   type SlideAggregator,
 } from '@synapse/shared';
 import { z } from 'zod';
@@ -47,8 +49,17 @@ export interface AnsweringOptions {
   feedback?: (
     config: z.output<typeof fixtureConfig>,
     response: FixtureResponse,
-  ) => { correct: boolean; choice: number };
+    answer: ScoredAnswer,
+  ) => { correct: boolean; choice: number; score?: number | null };
   createAggregator?: () => SlideAggregator<FixtureResponse, unknown>;
+  acceptsResponse?: (config: z.output<typeof fixtureConfig>, response: FixtureResponse) => boolean;
+  score?: (
+    config: z.output<typeof fixtureConfig>,
+    response: FixtureResponse,
+    timing: AnswerTiming,
+  ) => number;
+  /** Replaces the limit read from the config; `null` leaves the member out. */
+  timeLimitMs?: ((config: z.output<typeof fixtureConfig>) => number | null) | null;
 }
 
 const gradeChoice: NonNullable<AnsweringOptions['feedback']> = ({ correct }, { choice }) => ({
@@ -65,6 +76,9 @@ export function answeringType(
     shareResultsWithAudience,
     feedback,
     createAggregator = countingAggregator,
+    acceptsResponse,
+    score,
+    timeLimitMs = ({ limitMs }) => limitMs ?? null,
   }: AnsweringOptions = {},
 ): AnySlideTypeDefinition {
   return defineSlideType({
@@ -79,7 +93,9 @@ export function answeringType(
       allowAnswerChange,
       ...(shareResultsWithAudience === undefined ? {} : { shareResultsWithAudience }),
       ...(feedback ? { feedback } : {}),
-      timeLimitMs: ({ limitMs }) => limitMs ?? null,
+      ...(acceptsResponse ? { acceptsResponse } : {}),
+      ...(score ? { score } : {}),
+      ...(timeLimitMs ? { timeLimitMs } : {}),
       // The secret of the config never appears in either copy.
       audienceConfig: ({ title }, phase) => ({ title, phase }),
       displayConfig: ({ title }, phase) => ({ title, phase, big: true }),
@@ -107,14 +123,14 @@ const broken = defineSlideType({
 
 /**
  * `answering`: one answer, not shared, no feedback. `changeable`: change allowed, otherwise the
- * same. `quiz`: one answer, shared, feedback. `poll`: change allowed, shared, feedback.
+ * same. `graded`: one answer, shared, feedback. `shared`: change allowed, shared, feedback.
  */
 export const fixtureDefinitions: readonly AnySlideTypeDefinition[] = [
   ...slideTypeDefinitions,
   answeringType('answering'),
   answeringType('changeable', { allowAnswerChange: true }),
-  answeringType('quiz', { shareResultsWithAudience: true, feedback: gradeChoice }),
-  answeringType('poll', {
+  answeringType('graded', { shareResultsWithAudience: true, feedback: gradeChoice }),
+  answeringType('shared', {
     allowAnswerChange: true,
     shareResultsWithAudience: true,
     feedback: gradeChoice,
@@ -124,4 +140,29 @@ export const fixtureDefinitions: readonly AnySlideTypeDefinition[] = [
 
 export const fixtureRegistry = createSlideRegistry(fixtureDefinitions);
 
-export type FixtureType = 'content' | 'answering' | 'changeable' | 'quiz' | 'poll' | 'broken';
+/**
+ * The fixture types and `scored`: one answer of `choice * 100` points, and feedback that echoes the
+ * stored score. For the server child process, which a test cannot hand its own slide types.
+ */
+export const scoredRegistry = createSlideRegistry([
+  ...fixtureDefinitions,
+  answeringType('scored', {
+    score: (_config, { choice }) => choice * 100,
+    feedback: ({ correct }, { choice }, { score }) => ({
+      correct: choice === correct,
+      choice,
+      score,
+    }),
+  }),
+]);
+
+export type FixtureType =
+  | 'content'
+  | 'quiz'
+  | 'poll'
+  | 'answering'
+  | 'changeable'
+  | 'graded'
+  | 'shared'
+  | 'scored'
+  | 'broken';
