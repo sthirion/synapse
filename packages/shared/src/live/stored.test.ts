@@ -11,6 +11,7 @@ const state = {
   joinLocked: false,
   bannerVisible: true,
   blank: false,
+  standings: 'hidden',
   slideStates: {},
 };
 const slide = {
@@ -34,7 +35,16 @@ describe('sessionState', () => {
     expect(sessionState.parse(value)).toEqual(value);
   });
 
+  it('reads a state stored without standings as hidden', () => {
+    const older: Record<string, unknown> = { ...state };
+    delete older['standings'];
+
+    expect(sessionState.parse(older).standings).toBe('hidden');
+  });
+
   it.each([
+    ['an unknown standings view', { ...state, standings: 'table' }],
+    ['a null standings view', { ...state, standings: null }],
     ['an unknown phase', { ...state, phase: 'paused' }],
     [
       'an unknown phase in slideStates',

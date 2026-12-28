@@ -116,7 +116,7 @@ describe('useLiveSession state', () => {
   const displayLobby = { ...Object.fromEntries(withoutMe), joinCode: '482913' };
 
   it.each([
-    ['host', { ...displayLobby, nextSlide: null }],
+    ['host', { ...displayLobby, nextSlide: null, allowedStandings: [] }],
     ['display', displayLobby],
   ] as const)('exposes a valid %s view', (role, view) => {
     const { result } = renderHook(() => useLiveSession(role, SESSION_ID));

@@ -43,6 +43,7 @@ export function initialSessionState(): SessionState {
     joinLocked: false,
     bannerVisible: true,
     blank: false,
+    standings: 'hidden',
     slideStates: {},
   };
 }

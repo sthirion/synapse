@@ -385,6 +385,7 @@ describe('session tables migration (AC-9)', () => {
       joinLocked: false,
       bannerVisible: true,
       blank: false,
+      standings: 'hidden',
       slideStates: { [slideId]: { phase: 'closed', deadline: NOW } },
     };
 
