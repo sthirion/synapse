@@ -1,8 +1,9 @@
-import { lazy, Suspense, type ComponentType } from 'react';
+import { lazy } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { RouteObject } from 'react-router';
 import { BigScreenShell } from './components/bigscreen/BigScreenShell';
 import { HeadingScreen } from './components/live/HeadingScreen';
+import { onDemand } from './components/onDemand';
 import { ErrorPage } from './pages/ErrorPage';
 
 // Loaded on demand, so that phones do not download the QR code library.
@@ -16,12 +17,6 @@ function Loading() {
   return <HeadingScreen heading={t('session.loading')} />;
 }
 
-const onDemand = (Page: ComponentType) => (
-  <Suspense fallback={<Loading />}>
-    <Page />
-  </Suspense>
-);
-
 /** Outside the app layout: no header and no workspace navigation. */
 export const bigScreenRoutes: RouteObject = {
   element: <BigScreenShell />,
@@ -29,8 +24,8 @@ export const bigScreenRoutes: RouteObject = {
     {
       errorElement: <ErrorPage />,
       children: [
-        { path: '/w/:workspaceId/s/:sessionId/screen', element: onDemand(ScreenPage) },
-        { path: '/display/:token', element: onDemand(DisplayPage) },
+        { path: '/w/:workspaceId/s/:sessionId/screen', element: onDemand(ScreenPage, <Loading />) },
+        { path: '/display/:token', element: onDemand(DisplayPage, <Loading />) },
       ],
     },
   ],

@@ -1,12 +1,13 @@
+import { lazy } from 'react';
 import type { RouteObject } from 'react-router';
 import { bigScreenRoutes } from './bigScreenRoutes';
 import { Layout } from './components/Layout';
+import { onDemand } from './components/onDemand';
 import { RequireAuth } from './components/RequireAuth';
+import { SessionLoading } from './components/SessionStatus';
 import { WorkspaceLayout } from './components/WorkspaceLayout';
-import { AccountPage } from './pages/AccountPage';
 import { CheckEmailPage } from './pages/CheckEmailPage';
 import { CreateWorkspacePage } from './pages/CreateWorkspacePage';
-import { EditorPage } from './pages/EditorPage';
 import { ErrorPage } from './pages/ErrorPage';
 import { ForgotPasswordPage } from './pages/ForgotPasswordPage';
 import { JoinPage } from './pages/JoinPage';
@@ -14,18 +15,34 @@ import { JoinCodePage } from './pages/JoinCodePage';
 import { LivePage } from './pages/LivePage';
 import { AcceptInvitationPage } from './pages/AcceptInvitationPage';
 import { LandingPage } from './pages/LandingPage';
-import { MembersPage } from './pages/MembersPage';
 import { NotFoundPage } from './pages/NotFoundPage';
-import { PresenterPage } from './pages/PresenterPage';
-import { RemotePage } from './pages/RemotePage';
 import { ResetPasswordPage } from './pages/ResetPasswordPage';
 import { SignInPage } from './pages/SignInPage';
 import { SignUpPage } from './pages/SignUpPage';
 import { VerifyEmailPage } from './pages/VerifyEmailPage';
-import { ArchivePage } from './pages/ArchivePage';
-import { LibraryPage } from './pages/LibraryPage';
 import { WorkspaceRedirectPage } from './pages/WorkspaceRedirectPage';
-import { WorkspaceSettingsPage } from './pages/WorkspaceSettingsPage';
+
+// Host-only pages, loaded on demand: the audience's phones only need the join and live pages.
+const AccountPage = lazy(async () => ({
+  default: (await import('./pages/AccountPage')).AccountPage,
+}));
+const EditorPage = lazy(async () => ({ default: (await import('./pages/EditorPage')).EditorPage }));
+const MembersPage = lazy(async () => ({
+  default: (await import('./pages/MembersPage')).MembersPage,
+}));
+const PresenterPage = lazy(async () => ({
+  default: (await import('./pages/PresenterPage')).PresenterPage,
+}));
+const RemotePage = lazy(async () => ({ default: (await import('./pages/RemotePage')).RemotePage }));
+const ArchivePage = lazy(async () => ({
+  default: (await import('./pages/ArchivePage')).ArchivePage,
+}));
+const LibraryPage = lazy(async () => ({
+  default: (await import('./pages/LibraryPage')).LibraryPage,
+}));
+const WorkspaceSettingsPage = lazy(async () => ({
+  default: (await import('./pages/WorkspaceSettingsPage')).WorkspaceSettingsPage,
+}));
 
 const pageRoutes: RouteObject[] = [
   { path: '/', element: <LandingPage /> },
@@ -41,11 +58,7 @@ const pageRoutes: RouteObject[] = [
   { path: '/reset-password', element: <ResetPasswordPage /> },
   {
     path: '/account',
-    element: (
-      <RequireAuth>
-        <AccountPage />
-      </RequireAuth>
-    ),
+    element: <RequireAuth>{onDemand(AccountPage, <SessionLoading />)}</RequireAuth>,
   },
   {
     path: '/w',
@@ -63,13 +76,13 @@ const pageRoutes: RouteObject[] = [
       </RequireAuth>
     ),
     children: [
-      { index: true, element: <LibraryPage /> },
-      { path: 'archive', element: <ArchivePage /> },
-      { path: 'p/:presentationId', element: <EditorPage /> },
-      { path: 's/:sessionId/present', element: <PresenterPage /> },
-      { path: 's/:sessionId/remote', element: <RemotePage /> },
-      { path: 'members', element: <MembersPage /> },
-      { path: 'settings', element: <WorkspaceSettingsPage /> },
+      { index: true, element: onDemand(LibraryPage, <SessionLoading />) },
+      { path: 'archive', element: onDemand(ArchivePage, <SessionLoading />) },
+      { path: 'p/:presentationId', element: onDemand(EditorPage, <SessionLoading />) },
+      { path: 's/:sessionId/present', element: onDemand(PresenterPage, <SessionLoading />) },
+      { path: 's/:sessionId/remote', element: onDemand(RemotePage, <SessionLoading />) },
+      { path: 'members', element: onDemand(MembersPage, <SessionLoading />) },
+      { path: 'settings', element: onDemand(WorkspaceSettingsPage, <SessionLoading />) },
       { path: '*', element: <NotFoundPage /> },
     ],
   },
