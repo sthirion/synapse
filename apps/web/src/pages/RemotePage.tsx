@@ -11,6 +11,7 @@ import {
 } from '../components/session/SlideControls';
 import { useFocusAfterStart } from '../hooks/useFocusAfterStart';
 import { useHostCommands } from '../hooks/useHostCommands';
+import { liveTexts } from '../slides/defineSlideLiveViews';
 import { slideLiveViews } from '../slides/liveRegistry';
 
 function Remote({ live, onEnded }: HostPageProps) {
@@ -59,7 +60,11 @@ function Remote({ live, onEnded }: HostPageProps) {
             <p>{t('sessions.host.answers', { n: live.counts?.responses ?? '-' })}</p>
           )}
           <AnswerControls state={state} send={move} />
-          {state.phase === 'idle' ? null : <p>{t(`live.phase.${state.phase}`)}</p>}
+          {state.phase === 'idle' ? null : (
+            <p>
+              {t(state.phase === 'results' ? 'live.phase.results' : liveTexts(module)[state.phase])}
+            </p>
+          )}
         </>
       ) : (
         <>

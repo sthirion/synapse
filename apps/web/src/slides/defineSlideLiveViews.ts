@@ -1,6 +1,7 @@
 import type { ComponentType } from 'react';
 import type { ParticipantStandingsEvent, ParticipantStateView } from '@synapse/shared';
 import type { LiveOutcome } from '../hooks/useLiveSession';
+import type { MessageKey } from '../services/validation';
 
 type LiveSlide = Extract<ParticipantStateView, { status: 'live' }>['slide'];
 
@@ -31,6 +32,8 @@ export interface AudienceProps extends BigScreenProps {
   readonly sentAnswer?: unknown;
   /** The server holds an answer to this slide that is not known here. */
   readonly answerRefused?: boolean;
+  /** An alert says that the last answer was not stored. */
+  readonly answerFailed?: boolean;
   readonly feedback: unknown;
   /** My total and rank at the results; shown by the views of a scored type. */
   readonly standing?: ParticipantStandingsEvent | null;
@@ -47,7 +50,24 @@ export interface SlideLiveViews {
   readonly answerable?: boolean;
   /** A short text for announcements and headings. */
   readonly title?: (config: LiveSlide['config']) => string;
+  /** A type's own wording; without it the texts speak of answers. */
+  readonly texts?: LiveTexts;
 }
+
+export interface LiveTexts {
+  readonly open: MessageKey;
+  readonly closed: MessageKey;
+  readonly received: MessageKey;
+}
+
+const ANSWER_TEXTS = {
+  open: 'live.phase.open',
+  closed: 'live.phase.closed',
+  received: 'live.answer.received',
+} as const satisfies LiveTexts;
+
+export const liveTexts = (views: SlideLiveViews | undefined): LiveTexts =>
+  views?.texts ?? ANSWER_TEXTS;
 
 export function defineSlideLiveViews(views: SlideLiveViews): SlideLiveViews {
   return views;

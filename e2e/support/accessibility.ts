@@ -210,7 +210,7 @@ export async function focusedContrast(page: Page) {
 /** The named colour of each element against what is behind it, at least 3:1 (WCAG 1.4.11). */
 export async function expectNonTextContrast(
   locator: Locator,
-  property: 'borderTopColor' | 'fill',
+  property: 'borderTopColor' | 'fill' | 'stroke',
 ): Promise<void> {
   await expect(locator.first()).toBeAttached();
   const weak = await locator.evaluateAll(

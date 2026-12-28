@@ -95,6 +95,18 @@ export const en = {
       answered: 'Answered: {{n}}',
       chosen: 'Chosen: {{n}}',
     },
+    poll: {
+      open: 'Voting is open',
+      closed: 'Voting is closed',
+      received: 'Vote received',
+      hint: 'You can choose more than one.',
+      vote: 'Vote',
+      change: 'Change vote',
+      yourVote: 'Your vote',
+      votes: 'Votes: {{n}}',
+      number: '{{n, number}}',
+      percent: '{{n, number(style: percent)}}',
+    },
     standings: {
       leaderboard: 'Leaderboard',
       podium: 'Podium',

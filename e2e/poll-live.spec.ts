@@ -83,13 +83,19 @@ const heading = (page: Page, name: string) =>
   page.getByRole('heading', { level: 2, name, exact: true });
 const optionItems = (page: Page, question: string) =>
   page.getByRole('list', { name: question, exact: true }).getByRole('listitem');
+const voteButtons = (page: Page, question: string) =>
+  page.getByRole('group', { name: question, exact: true }).getByRole('button');
 
-/** Question and options in order, with no way to vote, no bar, no count and no countdown. */
-async function expectPollTexts(page: Page, poll: PollSeed): Promise<void> {
+/** Question and options in order, in result rows or, on a phone before the reveal, as buttons. */
+async function expectPollTexts(
+  page: Page,
+  poll: PollSeed,
+  options: typeof optionItems = optionItems,
+): Promise<void> {
   await expect(heading(page, poll.question)).toBeVisible();
-  await expect(optionItems(page, poll.question)).toHaveText([...poll.options]);
-  await expect(page.locator('.quiz-options').locator('button, input, a, i')).toHaveCount(0);
-  await expect(page.locator('.quiz-bar, .quiz-option__count, progress, meter')).toHaveCount(0);
+  await expect(options(page, poll.question)).toHaveCount(poll.options.length);
+  await expect(options(page, poll.question)).toContainText([...poll.options]);
+  await expect(page.locator('main i, .quiz-options button, .quiz-options a')).toHaveCount(0);
   await expect(page.locator('.live-countdown')).toHaveCount(0);
 }
 
@@ -118,12 +124,16 @@ test.describe('Live poll views @TEST', () => {
       // When the host moves on to the next phase
       if (command) await session.command({ cmd: command });
 
-      // Then the phone shows the texts only, with nothing to vote with and no image
+      // Then the phone offers the options until the reveal, and no image
       // The visible phase text, not the screen reader announcement of the same words.
-      const closed = phone.locator('main p:not([data-testid])', { hasText: 'Answers are closed' });
+      const closed = phone.locator('main p:not([data-testid])', { hasText: 'Voting is closed' });
       await expect(closed).toHaveCount(phase === 'closed' ? 1 : 0);
-      await expectPollTexts(phone, poll);
-      await expect(phone.getByRole('main').locator('button, input, img')).toHaveCount(0);
+      const revealed = phase === 'results';
+      await expectPollTexts(phone, poll, revealed ? optionItems : voteButtons);
+      await expect(phone.getByRole('main').locator('button')).toHaveCount(
+        revealed ? 0 : poll.options.length,
+      );
+      await expect(phone.getByRole('main').locator('input, img')).toHaveCount(0);
       await expectAccessibleState(phone);
 
       // Then both big screens show the texts and the image
@@ -144,6 +154,16 @@ test.describe('Live poll views @TEST', () => {
       await expect(remote.locator('h2.remote__title')).toHaveText(poll.question);
       await expect(remote.locator('.quiz-options, img, .live-countdown')).toHaveCount(0);
       await expectAccessibleState(remote);
+
+      // Then both host views name the phase in the poll's own words
+      const phaseText = {
+        open: 'Voting is open',
+        closed: 'Voting is closed',
+        results: 'Results are in',
+      }[phase];
+      for (const view of [presenter, remote]) {
+        await expect(view.locator('p:not([data-testid])', { hasText: phaseText })).toBeVisible();
+      }
     }
 
     for (const { consoleErrors, pageErrors } of views.problems) {
@@ -176,7 +196,9 @@ test.describe('Live poll views @TEST', () => {
       if (command) await session.command({ cmd: command });
 
       // Then the 320 px phone and every other view hold the texts within their width
-      for (const page of [phone, presenter, ...screens]) await expectPollTexts(page, poll);
+      for (const page of [presenter, ...screens]) await expectPollTexts(page, poll);
+      const phoneOptions = command === 'revealResults' ? optionItems : voteButtons;
+      await expectPollTexts(phone, poll, phoneOptions);
       await expect(remote.locator('h2.remote__title')).toHaveText(poll.question);
       for (const font of FONTS) {
         for (const page of [phone, remote, presenter, ...screens]) {
@@ -189,7 +211,9 @@ test.describe('Live poll views @TEST', () => {
           expect(await hasHorizontalOverflow(page), `${page.url()} ${font}`).toBe(false);
         }
         for (const page of [phone, presenter, ...screens]) {
-          await expectNoSideOverflow(page.locator('.quiz-options, .quiz-option__label'));
+          await expectNoSideOverflow(
+            page.locator('.quiz-options, .poll-options, .quiz-option__label'),
+          );
         }
       }
       // Still in the wide font.

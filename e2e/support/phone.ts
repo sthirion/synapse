@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { allAxeRules, expectNoViolationsInBothSchemes } from './accessibility';
 import { hasHorizontalOverflow, MIN_TAP_TARGET } from './layout';
 
@@ -37,6 +37,27 @@ export async function expectTapTargets(page: Page): Promise<void> {
   }
   expect(small).toEqual([]);
 }
+
+/** The element is wholly in the viewport and nothing of the status area or alert lies over it. */
+export async function expectUncovered(target: Locator, cover: Locator): Promise<void> {
+  await expect(target).toBeInViewport({ ratio: 0.99 });
+  await expect
+    .poll(async () => {
+      const under = await target.boundingBox();
+      const over = await cover.boundingBox();
+      if (!under || !over) return 'missing';
+      const overlaps =
+        under.y + under.height > over.y + 0.5 && under.y < over.y + over.height - 0.5;
+      return overlaps ? `covered: ${JSON.stringify({ under, over })}` : 'uncovered';
+    })
+    .toBe('uncovered');
+}
+
+export const scrollTo = (page: Page, where: 'top' | 'bottom') =>
+  page.evaluate(
+    (end) => window.scrollTo(0, end === 'top' ? 0 : document.documentElement.scrollHeight),
+    where,
+  );
 
 /**
  * The state the page is in has one `h1`, no axe violation in the light and the dark theme and no

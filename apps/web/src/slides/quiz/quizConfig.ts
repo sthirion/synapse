@@ -2,6 +2,8 @@
  * Reads of a `quiz` config that tolerate a missing question, options that are not a list and
  * entries that are not objects: views receive configs as they come.
  */
+import { countOf, recordOf } from '../choices/choiceValues';
+
 type Config = Readonly<Record<string, unknown>>;
 
 export interface ShownOption {
@@ -33,9 +35,6 @@ export interface LetteredOption extends ShownOption {
   readonly letter: OptionLetter;
 }
 
-const recordOf = (value: unknown): Config =>
-  typeof value === 'object' && value !== null ? (value as Config) : {};
-
 /** The options a live view shows. The letter follows the position in the config. */
 export function letteredOptions(config: Config): LetteredOption[] {
   const list = Array.isArray(config.options) ? (config.options as unknown[]) : [];
@@ -46,16 +45,6 @@ export function letteredOptions(config: Config): LetteredOption[] {
     return [{ letter, id: stringOf(id), text: shown, correct: correct === true }];
   });
 }
-
-/** The option ids of an answer; none when it cannot be read. */
-export function answerIds(answer: unknown): ReadonlySet<string> {
-  const { optionIds } = recordOf(answer);
-  if (!Array.isArray(optionIds)) return new Set();
-  return new Set((optionIds as unknown[]).filter((id) => typeof id === 'string'));
-}
-
-const countOf = (value: unknown): number | null =>
-  typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : null;
 
 export interface ShownResults {
   readonly answered: number | null;

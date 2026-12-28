@@ -2,6 +2,13 @@ import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { slideRegistry } from '../slides/registry.js';
 import {
+  QUESTION,
+  expectNoResults,
+  pollSeed,
+  type PollResultsMessage,
+  type PollSeedOptions,
+} from './poll-spec-support.js';
+import {
   OK,
   contentSlide,
   liveRoom,
@@ -9,7 +16,7 @@ import {
   storedResponses,
   until,
 } from './socket-responses-spec-support.js';
-import { registerSocketCleanup, type SlideSeed, type TestClient } from './socket-spec-support.js';
+import { registerSocketCleanup, type TestClient } from './socket-spec-support.js';
 
 /** Story 107 over real sockets, with the server's own slide registry and the real poll type. */
 
@@ -17,34 +24,10 @@ registerSocketCleanup();
 
 const BAD = refused('invalid_response');
 const CLOSED = refused('answers_closed');
-const QUESTION = 'zq-question-95';
-
-interface PollSeedOptions {
-  multiple?: boolean;
-  hideResults?: boolean;
-  count?: number;
-}
-
-/** A poll slide whose option texts are `zq-option-N`. */
-function pollSeed({ multiple = false, hideResults = false, count = 2 }: PollSeedOptions = {}) {
-  const options = Array.from({ length: count }, (_, index) => ({
-    id: randomUUID(),
-    text: `zq-option-${index}`,
-  }));
-  const seed: SlideSeed = {
-    type: 'poll',
-    config: { title: QUESTION, options, multiple, hideResults },
-  };
-  return { seed, options, ids: options.map(({ id }) => id), multiple, hideResults };
-}
 
 interface PollState {
   phase: string;
   slide: { id: string; type: string; config: unknown } | null;
-}
-interface PollResultsMessage {
-  slideId: string;
-  results: { answered: number; counts: Record<string, number> };
 }
 
 async function pollRoom(options?: PollSeedOptions) {
@@ -96,15 +79,6 @@ async function currentResults(room: Room) {
   return (await host.next<PollResultsMessage>('results')).results;
 }
 
-/** No raw message so far to these participants holds results or `hideResults`. */
-function expectNoResults(phones: TestClient[]): void {
-  for (const phone of phones) {
-    expect(phone.log.length).toBeGreaterThan(0);
-    expect(phone.all('results')).toEqual([]);
-    expect(JSON.stringify(phone.log)).not.toMatch(/hideResults|"results":|"counts"/);
-  }
-}
-
 describe('what each role receives (story 107 AC-7)', () => {
   it.each([
     ['both settings off', { multiple: false, hideResults: false }],
@@ -126,7 +100,10 @@ describe('what each role receives (story 107 AC-7)', () => {
       expect(lastState(roles.host).slide?.config).toStrictEqual(room.poll.seed.config);
       expect(lastState(roles.display).slide?.config).toStrictEqual(displayConfig(room));
       expect(lastState(roles.phone).slide?.config).toStrictEqual(audienceConfig(room));
-      if (phase === 'results') expect(lastState(roles.phone).phase).toBe('results');
+      const onConnect = [roles.host, roles.display, roles.phone].map(
+        (each) => each.all<PollState>('state')[0]?.phase,
+      );
+      expect(onConnect).toEqual(Array(3).fill(phase));
     }
     expect(lastState(room.phone).slide?.config).toStrictEqual(audienceConfig(room));
     expect(lastState(room.display).slide?.config).toStrictEqual(displayConfig(room));
@@ -312,6 +289,171 @@ describe('votes after closing (story 107 AC-7)', () => {
     expect(storedResponses(room.t)).toEqual(rows);
     expect(results).toStrictEqual({ answered: 1, counts: room.tally(1) });
   });
+});
+
+describe('phones before and at the reveal (story 108 AC-6)', () => {
+  it.each([
+    ['on', true],
+    ['off', false],
+  ])(
+    'sends no results while votes change and people are removed, hideResults %s',
+    async (_name, hideResults) => {
+      // Given
+      const room = await pollRoom({ hideResults });
+      const remove = { cmd: 'removeParticipant', participantId: room.grace.id } as const;
+      const restore = { cmd: 'restoreParticipant', participantId: room.grace.id } as const;
+      const phoneOf = (cookie: string) => room.t.connected(room.session, 'participant', cookie);
+
+      // When
+      await room.vote(room.phone, 0);
+      await room.vote(room.gracePhone, 0);
+      await room.vote(room.phone, 1);
+      await resultsOf(room.host, 2);
+      await room.host.command(remove);
+      await resultsOf(room.host, 1);
+      await room.host.command(restore);
+      await resultsOf(room.host, 2);
+      const open = [await phoneOf(room.ada.cookie), await phoneOf(room.grace.cookie)];
+      await room.host.command({ cmd: 'closeAnswers' });
+      await room.host.command(remove);
+      await resultsOf(room.host, 1);
+      await room.host.command(restore);
+      await resultsOf(room.host, 2);
+      const closed = [await phoneOf(room.ada.cookie), await phoneOf(room.grace.cookie)];
+      await room.quiet();
+
+      // Then
+      expect(lastState(room.phone).phase).toBe('closed');
+      expectNoResults([...room.phones, ...open, ...closed]);
+    },
+  );
+
+  it.each([
+    ['open', []],
+    ['closed', [{ cmd: 'closeAnswers' }]],
+  ] as const)(
+    'sends no results after leaving and returning to a poll that is %s',
+    async (phase, commands) => {
+      // Given
+      const room = await pollRoom();
+      await room.vote(room.phone, 0);
+      for (const command of commands) await room.host.command(command);
+
+      // When
+      await room.host.command({ cmd: 'goTo', index: 2 });
+      await room.host.command({ cmd: 'goTo', index: 0 });
+      const returned = await room.t.connected(room.session, 'participant', room.ada.cookie);
+      await room.quiet();
+
+      // Then
+      expect(lastState(room.phone).phase).toBe(phase);
+      expectNoResults([...room.phones, returned]);
+    },
+  );
+
+  it('sends the results after the state to a non-voter and to later connections', async () => {
+    // Given
+    const room = await pollRoom();
+    await room.vote(room.phone, 0);
+    await room.quiet();
+    room.clear();
+
+    // When
+    await room.host.command({ cmd: 'revealResults' });
+    const nonVoter = await resultsOf(room.gracePhone, 1);
+    const reload = await room.t.connected(room.session, 'participant', room.grace.cookie);
+    const reloaded = await resultsOf(reload, 1);
+    const alan = await room.t.join(room.session, 'Alan');
+    const late = await room.t.connected(room.session, 'participant', alan.cookie);
+    const joinedLate = await resultsOf(late, 1);
+
+    // Then
+    const expected = { slideId: room.slideId, results: { answered: 1, counts: room.tally(1) } };
+    expect([nonVoter, reloaded, joinedLate]).toStrictEqual([expected, expected, expected]);
+    for (const phone of [room.gracePhone, reload, late]) {
+      expect(phone.names().filter((name) => name === 'state' || name === 'results')).toEqual([
+        'state',
+        'results',
+      ]);
+    }
+  });
+});
+
+describe('counting votes (story 108 AC-8, AC-10)', () => {
+  it('counts each chosen option and each voter once on a multiple-choice poll', async () => {
+    // Given
+    const room = await pollRoom({ multiple: true });
+
+    // When
+    await room.vote(room.phone, 0, 1);
+    await room.vote(room.gracePhone, 1);
+
+    // Then
+    const expected = { slideId: room.slideId, results: { answered: 2, counts: room.tally(1, 2) } };
+    expect(await resultsOf(room.host, 2)).toStrictEqual(expected);
+    expect(await resultsOf(room.display, 2)).toStrictEqual(expected);
+  });
+
+  it.each([
+    ['open', []],
+    ['closed', [{ cmd: 'closeAnswers' }]],
+    ['results', [{ cmd: 'revealResults' }]],
+  ] as const)(
+    'takes the only voter out and back in while the poll is %s',
+    async (phase, commands) => {
+      // Given
+      const room = await pollRoom();
+      await room.vote(room.phone, 0);
+      for (const command of commands) await room.host.command(command);
+      await room.quiet();
+      room.clear();
+      const participantId = room.ada.id;
+      const viewers = [room.host, room.display, ...(phase === 'results' ? [room.gracePhone] : [])];
+      const next = (answered: number) =>
+        Promise.all(viewers.map(async (each) => (await resultsOf(each, answered)).results));
+
+      // When
+      await room.host.command({ cmd: 'removeParticipant', participantId });
+      const removed = await next(0);
+      await room.host.command({ cmd: 'restoreParticipant', participantId });
+      const restored = await next(1);
+      await room.quiet();
+
+      // Then
+      expect(removed).toStrictEqual(viewers.map(() => ({ answered: 0, counts: room.tally(0, 0) })));
+      expect(restored).toStrictEqual(viewers.map(() => ({ answered: 1, counts: room.tally(1) })));
+      if (phase !== 'results') expectNoResults([room.gracePhone]);
+    },
+  );
+
+  it.each([
+    ['open', []],
+    ['closed', [{ cmd: 'closeAnswers' }]],
+    ['results', [{ cmd: 'revealResults' }]],
+  ] as const)(
+    'leaves out a voter removed while another slide is current, on a poll that is %s',
+    async (_phase, commands) => {
+      // Given
+      const room = await pollRoom();
+      await room.vote(room.phone, 0);
+      await room.vote(room.gracePhone, 1);
+      for (const command of commands) await room.host.command(command);
+      await room.host.command({ cmd: 'goTo', index: 2 });
+      await room.host.command({ cmd: 'removeParticipant', participantId: room.ada.id });
+      await room.quiet();
+      room.clear();
+
+      // When
+      await room.host.command({ cmd: 'goTo', index: 0 });
+      const without = await resultsOf(room.host, 1);
+      await room.host.command({ cmd: 'restoreParticipant', participantId: room.ada.id });
+      const restored = await resultsOf(room.host, 2);
+
+      // Then
+      expect(without.results).toStrictEqual({ answered: 1, counts: room.tally(0, 1) });
+      expect(restored.results).toStrictEqual({ answered: 2, counts: room.tally(1, 1) });
+    },
+  );
 });
 
 describe('poll content in the live logs (story 107 AC-9)', () => {

@@ -196,8 +196,20 @@ describe('poll role configs', () => {
       title: '',
       multiple: false,
       options: [],
-      hideResults: false,
+      hideResults: true,
     });
+  });
+
+  it.each([
+    ['missing', undefined, true],
+    ['null', null, true],
+    ['a text', 'false', true],
+    ['on', true, true],
+    ['off', false, false],
+  ])('hides results on displays when hideResults is %s: %s', (_name, hideResults, hidden) => {
+    const stored = { ...pollConfig(), hideResults } as unknown as PollConfig;
+
+    expect(live.displayConfig(stored, 'open')).toMatchObject({ hideResults: hidden });
   });
 });
 

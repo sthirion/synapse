@@ -23,6 +23,7 @@ import { useMediaQuery } from '../hooks/useMediaQuery';
 import { usePresenterShortcuts } from '../hooks/usePresenterShortcuts';
 import { useWorkspace } from '../hooks/useWorkspace';
 import { groupCode } from '../services/joinCode';
+import { liveTexts } from '../slides/defineSlideLiveViews';
 import { slideLiveViews } from '../slides/liveRegistry';
 
 export const PRESENTER_QUERY = '(min-width: 1024px)';
@@ -118,7 +119,15 @@ function CurrentSlide({
           alt={slide.image.decorative ? '' : slide.image.alt}
         />
       ) : null}
-      <p>{t(phase === 'idle' ? 'sessions.host.idle' : `live.phase.${phase}`)}</p>
+      <p>
+        {t(
+          phase === 'idle'
+            ? 'sessions.host.idle'
+            : phase === 'results'
+              ? 'live.phase.results'
+              : liveTexts(module)[phase],
+        )}
+      </p>
     </>
   );
 }
