@@ -6,6 +6,7 @@ import {
   type Locator,
   type Page,
 } from '@playwright/test';
+import { expectNonTextContrast } from './accessibility';
 import { FULL_HD, prepareVenue } from './bigscreen';
 import { PHONE } from './layout';
 import { hostSession, joinThroughUi, type HostedSession } from './live';
@@ -85,14 +86,17 @@ export const choice = (page: Page, text: string) =>
     name: new RegExp(`^${text.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}( ${YOUR_VOTE})?$`),
   });
 
-/** What names and describes the button through `aria-labelledby` and `aria-describedby`. */
-export const nameAndDescription = (button: Locator) =>
-  button.evaluate((element) =>
-    ['aria-labelledby', 'aria-describedby']
-      .flatMap((attribute) => element.getAttribute(attribute)?.split(' ') ?? [])
-      .map((id) => document.getElementById(id)?.textContent ?? '')
-      .join(' '),
+/** The options of my stored vote, and no other, say so at the end of their name. */
+export async function expectMarked(page: Page, marked: readonly Locator[]): Promise<void> {
+  await expect(page.getByRole('main').getByText(YOUR_VOTE, { exact: true })).toHaveCount(
+    marked.length,
   );
+  for (const option of marked) {
+    await expect(option).toHaveAccessibleName(new RegExp(` ${YOUR_VOTE}$`));
+  }
+}
+
+export const closedText = (page: Page) => page.locator('.live-dock').getByText('Voting is closed');
 export const voteReceived = (page: Page) =>
   page.getByRole('status').filter({ hasText: 'Vote received' });
 export const announcer = (page: Page) => page.getByTestId('announcer');
@@ -124,6 +128,40 @@ export async function expectRows(
   }
 }
 
+/** Option borders, selection marks and bars in both themes, at least 3:1 (WCAG 1.4.11). */
+export async function expectPollContrast(page: Page): Promise<void> {
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme });
+    await expectNonTextContrast(page.locator('.quiz-option'), 'borderTopColor');
+    if ((await page.locator('.poll-choice__check').count()) > 0) {
+      await expectNonTextContrast(page.locator('.poll-choice__check rect'), 'stroke');
+    }
+    if ((await page.locator('.quiz-bar').count()) > 0) {
+      await expectNonTextContrast(page.locator('.quiz-bar'), 'borderTopColor');
+      await expectNonTextContrast(page.locator('.quiz-bar__fill'), 'fill');
+    }
+  }
+}
+
+/** Every part that draws a count, a share or a bar, or states one to assistive technology. */
+const RESULT_PARTS =
+  '.poll-row, .poll-row__count, .poll-row__percent, .quiz-bar, .quiz-bar__fill, progress, meter, ' +
+  '[role="progressbar"], [role="meter"], [aria-valuenow], [aria-valuetext]';
+
+/** No accessible name, description or tooltip in or on `root` holds a digit, so none a count. */
+async function expectNoDigitAttributes(root: Locator): Promise<void> {
+  await expect
+    .poll(() =>
+      root.evaluate((element) => {
+        const names = ['aria-label', 'aria-description', 'title'];
+        return [element, ...element.querySelectorAll('*')]
+          .flatMap((part) => names.map((name) => part.getAttribute(name) ?? ''))
+          .filter((value) => /\d/.test(value));
+      }),
+    )
+    .toEqual([]);
+}
+
 /** A hidden poll on a big screen: the options and the number of votes, and no trace of results. */
 export async function expectHidden(
   page: Page,
@@ -133,8 +171,39 @@ export async function expectHidden(
 ): Promise<void> {
   await expect(resultRows(page, question)).toHaveText([...options]);
   await expect(votes(page)).toHaveText(`Votes: ${answered}`);
-  const slide = page.locator('.live-slide--poll');
-  await expect(slide.locator('.poll-row, .quiz-bar, svg, progress, meter')).toHaveCount(0);
+  // The whole page, hidden parts included.
+  await expect(page.locator(RESULT_PARTS)).toHaveCount(0);
+  await expect(page.locator('.live-slide--poll svg')).toHaveCount(0);
+  await expectNoDigitAttributes(page.locator('.live-slide--poll'));
   // Neither as text nor in an attribute.
-  expect(await slide.innerHTML()).not.toContain('%');
+  expect(await page.content()).not.toContain('%');
+}
+
+/**
+ * A phone before the reveal: no bar, count or percentage. The question and options of the poll must
+ * hold no digit, so that any digit would be a count.
+ */
+export async function expectNoResults(page: Page): Promise<void> {
+  await expect(page.locator(RESULT_PARTS)).toHaveCount(0);
+  // All of the page's content but the announcement, which numbers the slides.
+  await expect
+    .poll(() =>
+      page.getByRole('main').evaluate((main) => {
+        const copy = main.cloneNode(true) as HTMLElement;
+        copy.querySelector('[data-testid="announcer"]')?.remove();
+        return copy.textContent;
+      }),
+    )
+    .not.toMatch(/[\d%]/);
+  await expectNoDigitAttributes(page.getByRole('main'));
+}
+
+/** A phone after the reveal: the rows of these options, and no other, are marked as my vote. */
+export async function expectOwnRows(
+  page: Page,
+  question: string,
+  mine: readonly string[],
+): Promise<void> {
+  const marked = resultRows(page, question).filter({ hasText: YOUR_VOTE });
+  await expect(marked.locator('.quiz-option__label')).toHaveText([...mine]);
 }

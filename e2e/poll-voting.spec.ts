@@ -1,4 +1,4 @@
-import type { Locator, Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { expect, test } from './helpers/fixtures';
 import { expectBigScreenState } from './support/bigscreen';
 import { watchForProblems } from './support/console';
@@ -8,10 +8,11 @@ import { expectAccessibleState, expectPhoneReady } from './support/phone';
 import {
   announcer,
   choice,
+  closedText,
   expectHidden,
+  expectMarked,
   expectRows,
   joinVoter,
-  nameAndDescription,
   openPoll,
   PRESENTER,
   resultRows,
@@ -27,7 +28,6 @@ const PRESSED = 'aria-pressed';
 const DISABLED = 'aria-disabled';
 
 const optionsGroup = (page: Page) => page.getByRole('group', { name: QUESTION, exact: true });
-const closedText = (page: Page) => page.locator('.live-dock').getByText('Voting is closed');
 const statusTexts = (page: Page) => page.getByRole('status').allTextContents();
 /** The visible phase text, not the screen reader announcement of the same words. */
 const phaseText = (page: Page, text: string) =>
@@ -43,15 +43,6 @@ async function expectChosen(
       PRESSED,
       String(chosen.includes(option)),
     );
-  }
-}
-
-async function expectMarked(page: Page, marked: readonly Locator[]): Promise<void> {
-  await expect(page.getByRole('main').getByText(YOUR_VOTE, { exact: true })).toHaveCount(
-    marked.length,
-  );
-  for (const option of marked) {
-    await expect.poll(() => nameAndDescription(option)).toContain(YOUR_VOTE);
   }
 }
 

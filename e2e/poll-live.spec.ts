@@ -9,13 +9,13 @@ import {
 } from './support/bigscreen';
 import { watchForProblems } from './support/console';
 import { hasHorizontalOverflow, PHONE } from './support/layout';
-import { hostSession, type HostedSession } from './support/live';
+import { hostSession } from './support/live';
 import { expectAccessibleState, FONTS, setFont } from './support/phone';
 import { seedPollDeck, type PollSeed } from './support/poll';
+import { openPoll, PRESENTER } from './support/poll-views';
 import { expectImageLoaded, SQUARE_IMAGE } from './support/presentations';
 import { joinPhone } from './support/quiz-views';
 
-const PRESENTER = { width: 1024, height: 768 };
 const ALT = 'A red square';
 const QUESTION = 'Where should we meet next year?';
 const OPTIONS = ['Sea', 'Mountains', 'City', 'Forest', 'Lake', 'Desert', 'Island', '<i>Home</i>'];
@@ -71,12 +71,6 @@ async function openEveryView({ poll, newClientContext, ...options }: Start) {
       phone.problems,
     ],
   };
-}
-
-/** From the lobby over the intro slide to the poll. */
-async function openPoll(session: HostedSession): Promise<void> {
-  await session.command({ cmd: 'start' });
-  await session.command({ cmd: 'next' });
 }
 
 const heading = (page: Page, name: string) =>
