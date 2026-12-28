@@ -2,8 +2,9 @@ import type { BrowserContext, Locator, Page } from '@playwright/test';
 import { expect, test } from './helpers/fixtures';
 import {
   allAxeRules,
+  expectFocusContrastInBothSchemes,
+  expectNonTextContrast,
   expectNoViolationsInBothSchemes,
-  focusedContrast,
 } from './support/accessibility';
 import {
   expectBigScreenState,
@@ -30,7 +31,6 @@ const ALT = 'A red square';
 const RECEIVED = 'Answer received';
 const NOT_SENT = 'Your answer was not sent. Try again.';
 const SELECT_ONE = 'Select at least one option.';
-const MIN_NON_TEXT_CONTRAST = 3;
 
 const PLANET: QuizSeed = {
   question: 'Which planet is the largest?',
@@ -112,53 +112,14 @@ async function expectBars(page: Page, widths: readonly string[]): Promise<void> 
   }
 }
 
-/** AC-9: the named colour of each element against what is behind it, at least 3:1. */
-async function expectNonTextContrast(
-  locator: Locator,
-  property: 'borderTopColor' | 'fill',
-): Promise<void> {
-  await expect(locator.first()).toBeAttached();
-  const weak = await locator.evaluateAll(
-    (elements, [name, minimum]) => {
-      const channels = (color: string) => (color.match(/[\d.]+/g) ?? []).map(Number);
-      const luminance = (color: string) => {
-        const [red = 0, green = 0, blue = 0] = channels(color)
-          .slice(0, 3)
-          .map((value) => value / 255)
-          .map((value) => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4));
-        return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
-      };
-      return elements.flatMap((element) => {
-        let behind = element.parentElement;
-        while (behind && channels(getComputedStyle(behind).backgroundColor)[3] === 0) {
-          behind = behind.parentElement;
-        }
-        const background = behind ? getComputedStyle(behind).backgroundColor : 'rgb(255,255,255)';
-        const color = getComputedStyle(element)[name];
-        const [light = 0, dark = 0] = [luminance(color), luminance(background)].sort(
-          (a, b) => b - a,
-        );
-        const ratio = (light + 0.05) / (dark + 0.05);
-        return ratio >= minimum ? [] : [`${color} on ${background} is ${ratio.toFixed(2)}`];
-      });
-    },
-    [property, MIN_NON_TEXT_CONTRAST] as const,
-  );
-  expect(weak).toEqual([]);
-}
-
 /** Option borders, shapes and the focus indicator of the focused control, in both themes. */
 async function expectPhoneContrast(page: Page): Promise<void> {
   for (const colorScheme of SCHEMES) {
     await page.emulateMedia({ colorScheme });
     await expectNonTextContrast(page.locator('.quiz-choice'), 'borderTopColor');
     await expectNonTextContrast(page.locator('.quiz-shape'), 'fill');
-    const focus = await focusedContrast(page);
-    expect(focus.visible, `${colorScheme}: ${focus.control}`).toBe(true);
-    expect(focus.outline, `${colorScheme}: ${focus.control}`).toBeGreaterThanOrEqual(
-      MIN_NON_TEXT_CONTRAST,
-    );
   }
+  await expectFocusContrastInBothSchemes(page);
 }
 
 /** AC-9 at 320 px: nothing sideways or cut off, targets of 44 px, no axe violation. */

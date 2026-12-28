@@ -6,6 +6,7 @@ import {
   AnswerControls,
   CommandAlert,
   MoveControls,
+  StandingsControls,
   type Send,
 } from '../components/session/SlideControls';
 import { useFocusAfterStart } from '../hooks/useFocusAfterStart';
@@ -39,6 +40,7 @@ function Remote({ live, onEnded }: HostPageProps) {
           <p>{t('live.slide', { n: state.slideIndex + 1, total: state.slideCount })}</p>
           {/* Above the title, so a long one never pushes them off a small screen. */}
           <MoveControls state={state} send={move} nextFirst nextRef={nextRef} />
+          <StandingsControls state={state} send={move} nextRef={nextRef} />
           <CommandAlert error={error} />
           {/* A title is cut after three lines, unless the slide's options follow it. */}
           <h2 className={module?.Remote ? 'remote__question' : 'remote__title'}>

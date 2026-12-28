@@ -95,6 +95,18 @@ export const en = {
       answered: 'Answered: {{n}}',
       chosen: 'Chosen: {{n}}',
     },
+    standings: {
+      leaderboard: 'Leaderboard',
+      podium: 'Podium',
+      waiting: 'Waiting for the standings...',
+      empty: 'No participants to show.',
+    },
+    standing: {
+      total_one: 'Total: {{count, number}} point',
+      total_other: 'Total: {{count, number}} points',
+      rank: 'Rank {{rank, number}} of {{players, number}}',
+      announcement: '{{total}}. {{rank}}',
+    },
     countdown: {
       label: 'Time left',
       secondsLeft: '{{seconds}} seconds left',
@@ -203,6 +215,20 @@ export const en = {
       blanked: 'The big screen is blank',
       openScreen: 'Open big screen (new window)',
       copyLink: 'Copy display link',
+    },
+    standings: {
+      show: {
+        leaderboard: 'Show leaderboard',
+        podium: 'Show podium',
+      },
+      hide: {
+        leaderboard: 'Hide leaderboard',
+        podium: 'Hide podium',
+      },
+      showing: {
+        leaderboard: 'Showing the leaderboard',
+        podium: 'Showing the podium',
+      },
     },
     participants: {
       heading: 'Participants',

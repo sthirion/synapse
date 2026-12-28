@@ -261,6 +261,78 @@
   margin: 0;
 }
 
+/*
+ * Standings. The podium is a stack that narrows and shrinks by rank, so that it also holds five
+ * entries. Its heights leave room for a nickname of two lines: equal ranks then look equal.
+ */
+.bigscreen .standings__heading {
+  margin: 0 0 calc(var(--u) * 24);
+  font-size: calc(var(--u) * 64);
+  line-height: 1.2;
+  text-align: center;
+}
+
+.standings__list {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(var(--u) * 12);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.standings__entry {
+  display: flex;
+  box-sizing: border-box;
+  align-items: center;
+  gap: calc(var(--u) * 32);
+  width: 100%;
+  padding: calc(var(--u) * 6) calc(var(--u) * 24);
+  font-size: calc(var(--u) * 40);
+  line-height: 1.25;
+  border: max(1px, calc(var(--u) * 2)) solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.standings__rank {
+  flex: none;
+  min-width: 2ch;
+  font-weight: 700;
+}
+
+.standings__name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.standings__total {
+  flex: none;
+  white-space: nowrap;
+}
+
+.standings--podium .standings__entry {
+  width: 80%;
+  min-height: calc(var(--u) * 112);
+  font-size: calc(var(--u) * 36);
+}
+
+.standings--podium .standings__entry--second {
+  width: 90%;
+  min-height: calc(var(--u) * 124);
+  font-size: calc(var(--u) * 40);
+}
+
+.standings--podium .standings__entry--first {
+  width: 100%;
+  min-height: calc(var(--u) * 144);
+  font-size: calc(var(--u) * 48);
+  font-weight: 700;
+  border-width: max(2px, calc(var(--u) * 6));
+  border-color: var(--color-primary);
+}
+
 /* The full-screen button, its alert and "Reconnecting..." never go below 16 px. */
 .bigscreen__controls {
   display: flex;

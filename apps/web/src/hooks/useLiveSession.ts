@@ -11,10 +11,12 @@ import {
   hostStateView,
   liveAck,
   liveConnectErrorCode,
+  participantStandingsEvent,
   participantStateView,
   removedEvent,
   resultsEvent,
   slideTypeDefinitions,
+  staffStandingsEvent,
   type ControlCommand,
   type CountsEvent,
   type DisplayParticipantsEvent,
@@ -24,7 +26,9 @@ import {
   type HostStateView,
   type LiveErrorCode,
   type LiveRole,
+  type ParticipantStandingsEvent,
   type ParticipantStateView,
+  type StaffStandingsEvent,
 } from '@synapse/shared';
 import { io, type Socket } from 'socket.io-client';
 
@@ -60,6 +64,18 @@ const VIEW_SCHEMAS = {
   participant: participantStateView,
 } as const;
 
+export interface LiveStandingsByRole {
+  readonly host: StaffStandingsEvent;
+  readonly display: StaffStandingsEvent;
+  readonly participant: ParticipantStandingsEvent;
+}
+
+const STANDINGS_SCHEMAS = {
+  host: staffStandingsEvent,
+  display: staffStandingsEvent,
+  participant: participantStandingsEvent,
+} as const;
+
 export type LiveFailure = LiveErrorCode | 'not_connected' | 'timeout' | 'invalid_ack';
 export type LiveOutcome =
   { readonly ok: true } | { readonly ok: false; readonly error: LiveFailure };
@@ -85,6 +101,11 @@ interface LiveData<R extends LiveRole> {
   readonly endedReason: EndedReason | null;
   readonly participants: HostParticipantsEvent | DisplayParticipantsEvent | null;
   readonly counts: CountsEvent | null;
+  /**
+   * The last readable `standings`. The event carries no slide id, so it belongs to the slide of the
+   * last `state`: for hosts and displays also to its view, for a participant to its results.
+   */
+  readonly standings: LiveStandingsByRole[R] | null;
   readonly results: Readonly<Record<string, unknown>>;
   readonly feedback: Readonly<Record<string, unknown>>;
   /** An acknowledged answer, shown until the next `state`. */
@@ -105,6 +126,7 @@ const INITIAL: LiveData<LiveRole> = {
   endedReason: null,
   participants: null,
   counts: null,
+  standings: null,
   results: {},
   feedback: {},
   accepted: null,
@@ -156,6 +178,8 @@ export function useLiveSession<R extends LiveRole>(role: R, sessionId: string) {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let attempt = 0;
     let finished = false;
+    /** The last `state` could be read, so that a `standings` can be linked to it. */
+    let readable = false;
     let hiddenSince = document.visibilityState === 'hidden' ? Date.now() : null;
     stateRef.current = null;
     latestAnswers.current.clear();
@@ -191,6 +215,7 @@ export function useLiveSession<R extends LiveRole>(role: R, sessionId: string) {
     function onState(payload: unknown) {
       attempt = 0;
       const parsed = VIEW_SCHEMAS[role].safeParse(payload);
+      readable = parsed.success;
       if (!parsed.success) {
         update(() => ({ reconnecting: false, outOfDate: true }));
         return;
@@ -209,6 +234,11 @@ export function useLiveSession<R extends LiveRole>(role: R, sessionId: string) {
       const stored =
         next.status === 'live' && response !== null && keepsFirstAnswer(next.slide.type);
       if (stored) storedSlides.current.add(slideId);
+      const keepsStandings =
+        sameSlide &&
+        (role === 'participant'
+          ? next.phase === 'results'
+          : previous?.standings === next.standings);
       update((current) => {
         const sent = current.pending[slideId];
         const arrived =
@@ -228,8 +258,19 @@ export function useLiveSession<R extends LiveRole>(role: R, sessionId: string) {
           refused: stored ? without(current.refused, slideId) : current.refused,
           // The server sends the counts of a new slide after its `state`.
           counts: sameSlide ? current.counts : null,
+          standings: keepsStandings ? current.standings : null,
         };
       });
+    }
+
+    function onStandings(payload: unknown) {
+      const parsed = STANDINGS_SCHEMAS[role].safeParse(payload);
+      const current = stateRef.current;
+      if (!parsed.success || !readable || !current) return;
+      const event = parsed.data as LiveStandingsByRole[R];
+      const belongs =
+        'view' in event ? current.standings === event.view : current.phase === 'results';
+      if (belongs) update(() => ({ standings: event }));
     }
 
     function open() {
@@ -249,6 +290,7 @@ export function useLiveSession<R extends LiveRole>(role: R, sessionId: string) {
         finish(code.data === 'session_ended' ? 'ended' : 'removed');
       });
       next.on('state', onState);
+      next.on('standings', onStandings);
       next.on('ended', (payload: unknown) => {
         const parsed = endedEvent.safeParse(payload);
         if (parsed.success) finish('ended', parsed.data.reason);

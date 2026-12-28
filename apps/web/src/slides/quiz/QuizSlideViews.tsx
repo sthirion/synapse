@@ -1,5 +1,6 @@
 import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { OwnStanding } from '../../components/live/OwnStanding';
 import { BigScreenImage } from '../BigScreenImage';
 import type { AudienceProps, BigScreenProps, PresenterProps } from '../defineSlideLiveViews';
 import {
@@ -114,6 +115,7 @@ export function QuizAudience({
   sentAnswer,
   answerRefused,
   feedback,
+  standing = null,
 }: AudienceProps) {
   const { t } = useTranslation();
   const questionId = useId();
@@ -156,6 +158,8 @@ export function QuizAudience({
           <Result answered={answer !== null} feedback={feedback} />
         ) : null}
       </div>
+      {/* Outside the status area: a change of only the number of players is not announced. */}
+      {revealed && standing ? <OwnStanding standing={standing} /> : null}
       {multiple && phase === 'open' && answer === null && options.length > 0 ? (
         <p>{t('live.quiz.hint')}</p>
       ) : null}

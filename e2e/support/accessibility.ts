@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { DARK_BACKGROUND, LIGHT_BACKGROUND } from './theme';
 
 const SCHEMES = [
@@ -164,7 +164,8 @@ export async function collectTabStops(
   return stops;
 }
 
-const MIN_FOCUS_CONTRAST = 3;
+/** WCAG 1.4.11: borders, shapes and focus outlines. */
+const MIN_NON_TEXT_CONTRAST = 3;
 
 /**
  * The focused control: whether it draws an outline, and the contrast of that outline and of its
@@ -206,6 +207,41 @@ export async function focusedContrast(page: Page) {
   });
 }
 
+/** The named colour of each element against what is behind it, at least 3:1 (WCAG 1.4.11). */
+export async function expectNonTextContrast(
+  locator: Locator,
+  property: 'borderTopColor' | 'fill',
+): Promise<void> {
+  await expect(locator.first()).toBeAttached();
+  const weak = await locator.evaluateAll(
+    (elements, [name, minimum]) => {
+      const channels = (color: string) => (color.match(/[\d.]+/g) ?? []).map(Number);
+      const luminance = (color: string) => {
+        const [red = 0, green = 0, blue = 0] = channels(color)
+          .slice(0, 3)
+          .map((value) => value / 255)
+          .map((value) => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4));
+        return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+      };
+      return elements.flatMap((element) => {
+        let behind = element.parentElement;
+        while (behind && channels(getComputedStyle(behind).backgroundColor)[3] === 0) {
+          behind = behind.parentElement;
+        }
+        const background = behind ? getComputedStyle(behind).backgroundColor : 'rgb(255,255,255)';
+        const color = getComputedStyle(element)[name];
+        const [light = 0, dark = 0] = [luminance(color), luminance(background)].sort(
+          (a, b) => b - a,
+        );
+        const ratio = (light + 0.05) / (dark + 0.05);
+        return ratio >= minimum ? [] : [`${color} on ${background} is ${ratio.toFixed(2)}`];
+      });
+    },
+    [property, MIN_NON_TEXT_CONTRAST] as const,
+  );
+  expect(weak).toEqual([]);
+}
+
 /**
  * Tabs through `count` stops and checks that each draws an outline with a contrast of at least 3:1
  * against the background behind the control (WCAG 1.4.11).
@@ -215,6 +251,18 @@ export async function expectContrastingFocus(page: Page, count: number): Promise
     await page.keyboard.press('Tab');
     const focus = await focusedContrast(page);
     expect(focus.visible, focus.control).toBe(true);
-    expect(focus.outline, focus.control).toBeGreaterThanOrEqual(MIN_FOCUS_CONTRAST);
+    expect(focus.outline, focus.control).toBeGreaterThanOrEqual(MIN_NON_TEXT_CONTRAST);
+  }
+}
+
+/** The focused control draws an outline of at least 3:1 in both system themes. */
+export async function expectFocusContrastInBothSchemes(page: Page): Promise<void> {
+  for (const { scheme } of SCHEMES) {
+    await page.emulateMedia({ colorScheme: scheme });
+    const focus = await focusedContrast(page);
+    expect(focus.visible, `${scheme}: ${focus.control}`).toBe(true);
+    expect(focus.outline, `${scheme}: ${focus.control}`).toBeGreaterThanOrEqual(
+      MIN_NON_TEXT_CONTRAST,
+    );
   }
 }
