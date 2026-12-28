@@ -10,7 +10,8 @@ export function ErrorPage() {
     <>
       <h1>{t('error.heading')}</h1>
       <p>{t('error.message')}</p>
-      <Link className="button button--secondary" to="/">
+      {/* A full load, so that page files replaced by a new deploy are fetched again. */}
+      <Link className="button button--secondary" to="/" reloadDocument>
         {t('error.goHome')}
       </Link>
     </>
