@@ -15,6 +15,7 @@ import { Countdown } from '../live/Countdown';
 import { HeadingScreen } from '../live/HeadingScreen';
 import { JoinArea } from './JoinArea';
 import { Lobby } from './Lobby';
+import { Standings } from './Standings';
 
 const slideDefinitions = createSlideRegistry(slideTypeDefinitions);
 
@@ -105,14 +106,18 @@ function Loaded({ role, live, state, module, definitions }: LoadedProps) {
         <bdi>{state.title}</bdi>
       </h1>
       <div className="bigscreen__view">
-        <module.BigScreen
-          key={slide.id}
-          config={config}
-          image={slide.image}
-          imageRetry={reconnections}
-          phase={phase}
-          results={live.results[slide.id] ?? null}
-        />
+        {state.standings === 'hidden' ? (
+          <module.BigScreen
+            key={slide.id}
+            config={config}
+            image={slide.image}
+            imageRetry={reconnections}
+            phase={phase}
+            results={live.results[slide.id] ?? null}
+          />
+        ) : (
+          <Standings view={state.standings} entries={live.standings?.entries ?? null} />
+        )}
       </div>
       {code !== null || counting ? (
         <div className="bigscreen__aside">

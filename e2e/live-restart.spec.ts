@@ -13,13 +13,12 @@ import {
 import { control } from './support/editor';
 import { PHONE } from './support/layout';
 import { joinThroughUi, presentThroughUi } from './support/live';
-import { blockPort } from './support/own-server';
+import { blockPort, RECONNECT_MS } from './support/own-server';
 import { expectPhoneSlide } from './support/phone';
 import { uniquePresentationTitle } from './support/presentations';
+import { reconnecting } from './support/quiz-views';
 import { watchForText } from './support/watch';
 
-/** Tries are up to 5 seconds apart, so a client may need longer than the default wait. */
-const RECONNECT_MS = 20_000;
 const SLIDES = [
   { title: 'Welcome', body: 'Three questions, one after another.' },
   { title: 'Agenda', body: 'First the quiz, then the poll.' },
@@ -38,8 +37,6 @@ async function connectTo(port: number): Promise<void> {
   }
 }
 
-const reconnecting = (page: Page) =>
-  page.locator('.live-banner').filter({ hasText: 'Reconnecting...' });
 const slideNumber = (page: Page, n: number) =>
   page.getByText(`Slide ${n} of ${SLIDES.length}`, { exact: true });
 

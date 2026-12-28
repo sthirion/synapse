@@ -1,6 +1,7 @@
 import type { ComponentType } from 'react';
-import type { ParticipantStateView } from '@synapse/shared';
+import type { ParticipantStandingsEvent, ParticipantStateView } from '@synapse/shared';
 import type { LiveOutcome } from '../hooks/useLiveSession';
+import type { MessageKey } from '../services/validation';
 
 type LiveSlide = Extract<ParticipantStateView, { status: 'live' }>['slide'];
 
@@ -27,7 +28,15 @@ export interface AudienceProps extends BigScreenProps {
   readonly answer: unknown;
   readonly respond: (payload: unknown) => Promise<LiveOutcome>;
   readonly sending: boolean;
+  /** The answer on its way, `null` when none is. */
+  readonly sentAnswer?: unknown;
+  /** The server holds an answer to this slide that is not known here. */
+  readonly answerRefused?: boolean;
+  /** An alert says that the last answer was not stored. */
+  readonly answerFailed?: boolean;
   readonly feedback: unknown;
+  /** My total and rank at the results; shown by the views of a scored type. */
+  readonly standing?: ParticipantStandingsEvent | null;
 }
 
 export interface SlideLiveViews {
@@ -35,9 +44,30 @@ export interface SlideLiveViews {
   readonly BigScreen: ComponentType<BigScreenProps>;
   readonly Audience: ComponentType<AudienceProps>;
   readonly Presenter: ComponentType<PresenterProps>;
+  /** Shown on the remote below the move buttons; without it the remote shows the title only. */
+  readonly Remote?: ComponentType<PresenterProps>;
+  /** The phone takes answers, so time, alerts and confirmation stay in view. */
+  readonly answerable?: boolean;
   /** A short text for announcements and headings. */
   readonly title?: (config: LiveSlide['config']) => string;
+  /** A type's own wording; without it the texts speak of answers. */
+  readonly texts?: LiveTexts;
 }
+
+export interface LiveTexts {
+  readonly open: MessageKey;
+  readonly closed: MessageKey;
+  readonly received: MessageKey;
+}
+
+const ANSWER_TEXTS = {
+  open: 'live.phase.open',
+  closed: 'live.phase.closed',
+  received: 'live.answer.received',
+} as const satisfies LiveTexts;
+
+export const liveTexts = (views: SlideLiveViews | undefined): LiveTexts =>
+  views?.texts ?? ANSWER_TEXTS;
 
 export function defineSlideLiveViews(views: SlideLiveViews): SlideLiveViews {
   return views;

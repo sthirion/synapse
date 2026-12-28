@@ -191,7 +191,8 @@ const uniqueWhileActive = (...columns: string[]) => ({
   where: `"sessions"."status" != 'ended'`,
 });
 
-function expectSessionSchema(): void {
+/** `later` lists the `responses` columns that migrations after the session one add. */
+function expectSessionSchema(later: [string, boolean][] = []): void {
   expect(columnsOf('sessions')).toEqual([
     ['id', false],
     ['workspace_id', false],
@@ -227,6 +228,7 @@ function expectSessionSchema(): void {
     ['score', true],
     ['submitted_at', false],
     ['updated_at', false],
+    ...later,
   ]);
   expect(columnsOf('session_images')).toEqual([
     ['session_id', false],
@@ -285,7 +287,7 @@ describe('session tables migration (AC-9)', () => {
     runMigrations(sqlite);
 
     // Then
-    expectSessionSchema();
+    expectSessionSchema([['response_ms', true]]);
   });
 
   it('applies to a database at 0003_same_arachne with rows and leaves every row unchanged', () => {
@@ -383,6 +385,7 @@ describe('session tables migration (AC-9)', () => {
       joinLocked: false,
       bannerVisible: true,
       blank: false,
+      standings: 'hidden',
       slideStates: { [slideId]: { phase: 'closed', deadline: NOW } },
     };
 
@@ -404,6 +407,57 @@ describe('session tables migration (AC-9)', () => {
     // Then
     expect(sessionContentSnapshot.parse(stored?.contentSnapshot)).toEqual(snapshot);
     expect(sessionState.parse(stored?.state)).toEqual(state);
+  });
+});
+
+describe('response time migration (story 100 AC-7)', () => {
+  const applied = () => column('SELECT hash FROM __drizzle_migrations');
+  const rowsOf = (table: string) =>
+    sqlite.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all() as Row[];
+  const typeOfResponseMs = () =>
+    sqlite
+      .prepare(
+        "SELECT type, \"notnull\", dflt_value FROM pragma_table_info('responses') WHERE name = 'response_ms'",
+      )
+      .get();
+  const NULLABLE_INTEGER = { type: 'INTEGER', notnull: 0, dflt_value: null };
+
+  it('adds one nullable column to a database at 0004_flashy_bulldozer and changes no value', () => {
+    // Given: a scored and an unscored answer of an active session
+    runMigrations(sqlite, migrationsUpTo(SESSION_MIGRATION));
+    addUser('u1');
+    addWorkspace('w1', 'u1');
+    addSession('se1', { status: 'live' });
+    addParticipant('pa1', 'se1');
+    addResponse('r1', 'se1', 'pa1', 'slide-1');
+    addResponse('r2', 'se1', 'pa1', 'slide-2');
+    sqlite.prepare("UPDATE responses SET score = 5 WHERE id = 'r2'").run();
+    const tables = ['users', 'workspaces', 'sessions', 'participants', 'responses'];
+    const before = tables.map(rowsOf);
+    const earlier = applied();
+
+    // When
+    runMigrations(sqlite);
+
+    // Then
+    expect(applied()).toHaveLength(earlier.length + 1);
+    expect(tables.map(rowsOf)).toEqual(
+      before.map((rows, index) =>
+        tables[index] === 'responses' ? rows.map((row) => ({ ...row, response_ms: null })) : rows,
+      ),
+    );
+    expect(typeOfResponseMs()).toEqual(NULLABLE_INTEGER);
+  });
+
+  it('gives an empty database the nullable integer column', () => {
+    // Given
+    // an empty database
+
+    // When
+    runMigrations(sqlite);
+
+    // Then
+    expect(typeOfResponseMs()).toEqual(NULLABLE_INTEGER);
   });
 });
 

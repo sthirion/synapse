@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { HostStateView, ParticipantStateView } from '@synapse/shared';
 import { useTranslation } from 'react-i18next';
+import { liveTexts } from '../slides/defineSlideLiveViews';
 import type { SlideLiveViewRegistry } from '../slides/liveRegistry';
 
 type AnnouncedState = ParticipantStateView | HostStateView;
@@ -20,12 +21,6 @@ const NOTHING: Announced = {
   phase: 'idle',
   message: '',
 };
-
-const PHASE_MESSAGES = {
-  open: 'live.phase.open',
-  closed: 'live.phase.closed',
-  results: 'live.phase.results',
-} as const;
 
 /** The text of the polite live region: only what changed since it was last written. */
 export function useSessionAnnouncement(
@@ -55,9 +50,10 @@ export function useSessionAnnouncement(
     parts.push(
       title ? t('live.slideWithTitle', { ...position, title }) : t('live.slide', position),
     );
-    if (phase === 'open') parts.push(t(PHASE_MESSAGES.open));
+    if (phase === 'open') parts.push(t(liveTexts(views.get(slide.type)).open));
   } else if (slide && phaseChanged && phase !== 'idle') {
-    parts.push(t(PHASE_MESSAGES[phase]));
+    const texts = liveTexts(views.get(slide.type));
+    parts.push(t(phase === 'results' ? 'live.phase.results' : texts[phase]));
   }
 
   const changed = connectionChanged || slideChanged || phaseChanged;

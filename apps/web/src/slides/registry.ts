@@ -1,6 +1,8 @@
 import { slideTypeDefinitions, type AnySlideTypeDefinition } from '@synapse/shared';
 import { content } from './content/contentEditor';
 import type { SlideEditorModule } from './defineSlideEditor';
+import { pollEditor } from './poll/pollEditor';
+import { quizEditor } from './quiz/quizEditor';
 
 export interface SlideEditorRegistry {
   get(type: string): SlideEditorModule | undefined;
@@ -18,6 +20,12 @@ export function createSlideEditorRegistry(
     if (!definitions.some((definition) => definition.type === module.type)) {
       throw new Error(`Slide editor for an unknown slide type: ${module.type}`);
     }
+    for (const [path, rule] of Object.entries(module.fields ?? {})) {
+      // Unsaved `title` and `body` have built-in labels; any other text brings its own.
+      if (rule !== null && (typeof rule === 'number') !== (path === 'title' || path === 'body')) {
+        throw new Error(`Invalid field rule of slide editor ${module.type}: ${path}`);
+      }
+    }
     byType.set(module.type, module);
   }
   const ordered = definitions.map(({ type }) => {
@@ -28,4 +36,4 @@ export function createSlideEditorRegistry(
   return { get: (type) => byType.get(type), list: () => ordered };
 }
 
-export const slideEditors = createSlideEditorRegistry([content]);
+export const slideEditors = createSlideEditorRegistry([content, quizEditor, pollEditor]);

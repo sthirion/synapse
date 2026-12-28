@@ -32,7 +32,7 @@ import {
   participants,
   stubWidth,
 } from '../test/hostFixtures';
-import { SERVER_NOW, SESSION_ID, lobbyState, slideState } from '../test/liveFixtures';
+import { SERVER_NOW, SESSION_ID, SLIDE_ONE, lobbyState, slideState } from '../test/liveFixtures';
 import { fixtureRoutes } from '../test/liveViewsFixture';
 import { SLIDE_A, fakeEditorApi, image, presentation, slide } from '../test/editorFixtures';
 import { QUIZ_ID, listPath, pageResponse, summary } from '../test/presentationFixtures';
@@ -192,6 +192,74 @@ describe('join and live strings come from the English file', () => {
     arrange();
 
     expect(unwrappedBesides('Team kick-off', 'Ada', 'Welcome', '0:00')).toEqual([]);
+  });
+
+  it('wraps the quiz texts on a phone, from hint to result', async () => {
+    const config = {
+      title: 'Welcome',
+      multiple: true,
+      options: [{ id: 'a', text: 'Kick-off', correct: true }],
+    };
+    const quiz = (
+      seq: number,
+      phase: 'open' | 'results',
+      response: { optionIds: string[] } | null,
+    ) => slideState({ seq, type: 'quiz', config, phase, response });
+    renderApp(`/live/${SESSION_ID}`);
+    latestSocket().accept(quiz(2, 'open', null));
+    const user = userEvent.setup();
+    const data = ['Team kick-off', 'Welcome', 'Kick-off', 'A', ':'];
+
+    await user.click(screen.getByRole('button', { name: marked(en.live.quiz.submit) }));
+    expect(unwrappedBesides(...data)).toEqual([]);
+    await user.click(screen.getByRole('checkbox'));
+    await user.click(screen.getByRole('button', { name: marked(en.live.quiz.submit) }));
+    expect(unwrappedBesides(...data)).toEqual([]);
+    latestSocket().send('state', quiz(3, 'results', { optionIds: ['a'] }));
+    latestSocket().send('feedback', {
+      slideId: SLIDE_ONE,
+      feedback: { correct: false, points: 0 },
+    });
+
+    expect(document.querySelector('.quiz-result')).toHaveTextContent(
+      marked(en.live.quiz.notCorrect),
+    );
+    expect(unwrappedBesides(...data)).toEqual([]);
+  });
+
+  it('wraps the poll texts on a phone, from hint to results', async () => {
+    const config = { title: 'Welcome', multiple: true, options: [{ id: 'a', text: 'Kick-off' }] };
+    const poll = (
+      seq: number,
+      phase: 'open' | 'closed' | 'results',
+      response: { optionIds: string[] } | null,
+    ) => slideState({ seq, type: 'poll', config, phase, response });
+    const data = ['Team kick-off', 'Welcome', 'Kick-off'];
+    const shows = (...texts: string[]) => {
+      for (const text of texts) expect(screen.getAllByText(marked(text))[0]).toBeInTheDocument();
+      expect(unwrappedBesides(...data)).toEqual([]);
+    };
+    const stored = { optionIds: ['a'] };
+    const user = userEvent.setup();
+    renderApp(`/live/${SESSION_ID}`);
+    latestSocket().accept(slideState({ seq: 1 }));
+
+    latestSocket().send('state', poll(2, 'open', null));
+    shows(en.live.poll.open, en.live.poll.hint, en.live.poll.vote);
+    await user.click(screen.getByRole('button', { name: 'Kick-off' }));
+    await user.click(screen.getByRole('button', { name: marked(en.live.poll.vote) }));
+    shows(en.live.quiz.sending);
+    await latestSocket().emitted[0]!.reply({ ok: true });
+    shows(en.live.poll.change, en.live.poll.yourVote, en.live.poll.received);
+    latestSocket().send('state', poll(3, 'closed', stored));
+    shows(en.live.poll.closed);
+    latestSocket().send('state', poll(4, 'results', stored));
+    latestSocket().send('results', {
+      slideId: SLIDE_ONE,
+      results: { answered: 1, counts: { a: 1 } },
+    });
+
+    shows(en.live.poll.yourVote, en.live.poll.votes.replace('{{n}}', marked('1')), '1', '100%');
   });
 
   it.each([
@@ -971,6 +1039,74 @@ describe('shell strings come from the English file', () => {
     });
   });
 
+  describe('standings', () => {
+    const data = ['Team kick-off', 'Ada', 'Welcome', 'Kick-off', 'Agenda', 'Hello', 'A', ':'];
+    const rest = () =>
+      unwrappedBesides(...data, '482 913', `${window.location.host}/j/482913`).filter(
+        (text) => !/^text: \d+$/.test(text),
+      );
+    const results = { phase: 'results' } as const;
+
+    beforeEach(() => {
+      sockets.length = 0;
+    });
+
+    it('wraps the leaderboard and podium of the big screen', async () => {
+      installFetch({ [EXCHANGE]: () => jsonResponse(200, { sessionId: SESSION_ID }) });
+      renderApp(`/display/${DISPLAY_TOKEN}`);
+      await waitFor(() => expect(sockets.length).toBeGreaterThan(0));
+
+      latestSocket().accept(displaySlide({ ...results, extra: { standings: 'leaderboard' } }));
+      expect(rest()).toEqual([]);
+      latestSocket().send('standings', { view: 'leaderboard', entries: [] });
+      expect(rest()).toEqual([]);
+      latestSocket().send(
+        'state',
+        displaySlide({ seq: 3, ...results, extra: { standings: 'podium' } }),
+      );
+      latestSocket().send('standings', {
+        view: 'podium',
+        entries: [{ rank: 1, nickname: 'Ada', total: 2 }],
+      });
+
+      expect(rest()).toEqual([]);
+    });
+
+    it('wraps total, rank and their announcement on a phone', () => {
+      renderApp(`/live/${SESSION_ID}`);
+      const config = { title: 'Welcome', options: [{ id: 'a', text: 'Kick-off' }] };
+      latestSocket().accept(slideState({ type: 'quiz', config, ...results }));
+
+      latestSocket().send('standings', { total: 1200, rank: 2, players: 4 });
+
+      expect(screen.getByTestId('standing-announcer')).not.toBeEmptyDOMElement();
+      expect(rest()).toEqual([]);
+    });
+
+    it.each(['present', 'remote'] as const)('wraps the controls of the %s page', async (page) => {
+      stubWidth(true);
+      hostRoutes();
+      renderApp(`/w/${ACME_ID}/s/${SESSION_ID}/${page}`);
+      await waitFor(() => expect(sockets.length).toBeGreaterThan(0));
+
+      for (const [seq, standings] of [
+        [2, 'hidden'],
+        [3, 'leaderboard'],
+        [4, 'podium'],
+      ] as const) {
+        const extra = { standings, allowedStandings: ['leaderboard', 'podium'] };
+        const state = hostSlide({ seq, ...results, extra });
+        if (seq === 2) latestSocket().accept(state);
+        else latestSocket().send('state', state);
+        expect(
+          unwrappedBesides(...data, 'Wrap-up', 'Acme', '482 913').filter(
+            (text) => !/^text: \d+$/.test(text),
+          ),
+        ).toEqual([]);
+      }
+    });
+  });
+
   describe('big screen', () => {
     const userData = ['Team kick-off', 'Ada', 'Agenda', 'Hello', '482 913', '0:00'];
     const rest = () => unwrappedBesides(...userData, `${window.location.host}/j/482913`);
@@ -1020,6 +1156,25 @@ describe('shell strings come from the English file', () => {
       latestSocket().drop();
       expect(rest()).toEqual([]);
       latestSocket().send('state', displaySlide({ seq: 3, extra: { blank: true } }));
+      expect(rest()).toEqual([]);
+    });
+
+    it('wraps the result rows of a poll', async () => {
+      const config = { title: 'Agenda', options: [{ id: 'a', text: 'Hello' }] };
+      await open();
+      latestSocket().accept(
+        displaySlide({
+          phase: 'results',
+          extra: { slide: { id: SLIDE_ONE, type: 'poll', config, image: null } },
+        }),
+      );
+
+      latestSocket().send('results', {
+        slideId: SLIDE_ONE,
+        results: { answered: 1, counts: { a: 1 } },
+      });
+
+      expect(screen.getByRole('listitem')).toHaveTextContent(`${marked('1')} ${marked('100%')}`);
       expect(rest()).toEqual([]);
     });
 

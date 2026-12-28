@@ -1,11 +1,6 @@
-import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type {
-  AudienceProps,
-  BigScreenProps,
-  LiveImage,
-  PresenterProps,
-} from '../defineSlideLiveViews';
+import { BigScreenImage } from '../BigScreenImage';
+import type { AudienceProps, BigScreenProps, PresenterProps } from '../defineSlideLiveViews';
 import { contentText } from './contentText';
 
 export function ContentAudience({ config }: AudienceProps) {
@@ -19,29 +14,6 @@ export function ContentAudience({ config }: AudienceProps) {
           <bdi>{title}</bdi>
         </h2>
       ) : null}
-    </div>
-  );
-}
-
-/** Whole and in proportion; when it cannot load, its alt text takes its place. */
-function BigScreenImage({ image, retry }: { readonly image: LiveImage; readonly retry: number }) {
-  // A failure counts only until the next retry; a loaded image is left alone.
-  const [failedAt, setFailedAt] = useState<number | null>(null);
-  const failed = failedAt === retry;
-  if (failed && image.decorative) return null;
-  return (
-    <div className="live-slide__image">
-      {failed ? (
-        <p>{image.alt}</p>
-      ) : (
-        <img
-          src={image.url}
-          width={image.width}
-          height={image.height}
-          alt={image.decorative ? '' : image.alt}
-          onError={() => setFailedAt(retry)}
-        />
-      )}
     </div>
   );
 }

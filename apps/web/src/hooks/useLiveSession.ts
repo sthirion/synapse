@@ -2,6 +2,7 @@ import '../zod-config';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   countsEvent,
+  createSlideRegistry,
   displayParticipantsEvent,
   displayStateView,
   endedEvent,
@@ -10,9 +11,12 @@ import {
   hostStateView,
   liveAck,
   liveConnectErrorCode,
+  participantStandingsEvent,
   participantStateView,
   removedEvent,
   resultsEvent,
+  slideTypeDefinitions,
+  staffStandingsEvent,
   type ControlCommand,
   type CountsEvent,
   type DisplayParticipantsEvent,
@@ -22,7 +26,9 @@ import {
   type HostStateView,
   type LiveErrorCode,
   type LiveRole,
+  type ParticipantStandingsEvent,
   type ParticipantStateView,
+  type StaffStandingsEvent,
 } from '@synapse/shared';
 import { io, type Socket } from 'socket.io-client';
 
@@ -31,6 +37,26 @@ export const ACK_TIMEOUT_MS = 5000;
 export const HIDDEN_REFRESH_MS = 30_000;
 export const RETRY_MAX_MS = 5000;
 const RETRY_BASE_MS = 500;
+
+const slideDefinitions = createSlideRegistry(slideTypeDefinitions);
+
+/** The first stored answer to a slide of this type stays; a later attempt cannot change it. */
+function keepsFirstAnswer(type: string): boolean {
+  const live = slideDefinitions.get(type)?.live;
+  return live?.acceptsResponses === true && !live.allowAnswerChange;
+}
+
+/** A later answer to a slide of this type replaces the stored one. */
+function replacesAnswer(type: string): boolean {
+  const live = slideDefinitions.get(type)?.live;
+  return live?.acceptsResponses === true && live.allowAnswerChange;
+}
+
+type BySlide<T> = Readonly<Record<string, T>>;
+
+function without<T>(entries: BySlide<T>, slideId: string): BySlide<T> {
+  return Object.fromEntries(Object.entries(entries).filter(([id]) => id !== slideId));
+}
 
 export interface LiveViewByRole {
   readonly host: HostStateView;
@@ -44,6 +70,18 @@ const VIEW_SCHEMAS = {
   participant: participantStateView,
 } as const;
 
+export interface LiveStandingsByRole {
+  readonly host: StaffStandingsEvent;
+  readonly display: StaffStandingsEvent;
+  readonly participant: ParticipantStandingsEvent;
+}
+
+const STANDINGS_SCHEMAS = {
+  host: staffStandingsEvent,
+  display: staffStandingsEvent,
+  participant: participantStandingsEvent,
+} as const;
+
 export type LiveFailure = LiveErrorCode | 'not_connected' | 'timeout' | 'invalid_ack';
 export type LiveOutcome =
   { readonly ok: true } | { readonly ok: false; readonly error: LiveFailure };
@@ -54,6 +92,8 @@ export interface AnswerError {
   readonly error: LiveFailure;
   /** Changes with every answer, so a repeated failure is announced again. */
   readonly key: number;
+  /** The answer that failed, as sent. */
+  readonly sent: string;
 }
 
 interface LiveData<R extends LiveRole> {
@@ -69,12 +109,20 @@ interface LiveData<R extends LiveRole> {
   readonly endedReason: EndedReason | null;
   readonly participants: HostParticipantsEvent | DisplayParticipantsEvent | null;
   readonly counts: CountsEvent | null;
+  /**
+   * The last readable `standings`. The event carries no slide id, so it belongs to the slide of the
+   * last `state`: for hosts and displays also to its view, for a participant to its results.
+   */
+  readonly standings: LiveStandingsByRole[R] | null;
   readonly results: Readonly<Record<string, unknown>>;
   readonly feedback: Readonly<Record<string, unknown>>;
   /** An acknowledged answer, shown until the next `state`. */
   readonly accepted: { readonly slideId: string; readonly payload: unknown } | null;
   readonly answerError: AnswerError | null;
-  readonly sending: boolean;
+  /** The answer on its way, per slide: an earlier slide never blocks the current one. */
+  readonly pending: BySlide<{ readonly payload: unknown }>;
+  /** Slides the server holds an answer to that is not known here. */
+  readonly refused: BySlide<true>;
 }
 
 const INITIAL: LiveData<LiveRole> = {
@@ -86,11 +134,13 @@ const INITIAL: LiveData<LiveRole> = {
   endedReason: null,
   participants: null,
   counts: null,
+  standings: null,
   results: {},
   feedback: {},
   accepted: null,
   answerError: null,
-  sending: false,
+  pending: {},
+  refused: {},
 };
 
 /** Grows to at most 5 seconds; the upper half is random so phones do not return all at once. */
@@ -124,14 +174,31 @@ export function useLiveSession<R extends LiveRole>(role: R, sessionId: string) {
   const socketRef = useRef<Socket | null>(null);
   const stateRef = useRef<LiveViewByRole[R] | null>(null);
   const answers = useRef(0);
+  /** The latest answer of each slide. */
+  const latestAnswers = useRef(new Map<string, number>());
+  /** Slides whose answer a `state` has shown, and which cannot change. */
+  const storedSlides = useRef(new Set<string>());
+  /** Payloads per slide that were sent and got no readable reply: any may have been stored. */
+  const unreplied = useRef(new Map<string, Set<string>>());
+  /** The answer on its way, per slide. */
+  const onTheWay = useRef(new Map<string, { readonly key: number; readonly sent: string }>());
+  /** Attempts whose answer a `state` has shown to be stored, although it can change. */
+  const settled = useRef(new Set<number>());
 
   useEffect(() => {
     let socket: Socket | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let attempt = 0;
     let finished = false;
+    /** The last `state` could be read, so that a `standings` can be linked to it. */
+    let readable = false;
     let hiddenSince = document.visibilityState === 'hidden' ? Date.now() : null;
     stateRef.current = null;
+    latestAnswers.current.clear();
+    storedSlides.current.clear();
+    unreplied.current.clear();
+    onTheWay.current.clear();
+    settled.current.clear();
     setData(INITIAL as LiveData<R>);
 
     const update = (change: (current: LiveData<R>) => Partial<LiveData<R>>) =>
@@ -162,6 +229,7 @@ export function useLiveSession<R extends LiveRole>(role: R, sessionId: string) {
     function onState(payload: unknown) {
       attempt = 0;
       const parsed = VIEW_SCHEMAS[role].safeParse(payload);
+      readable = parsed.success;
       if (!parsed.success) {
         update(() => ({ reconnecting: false, outOfDate: true }));
         return;
@@ -175,16 +243,54 @@ export function useLiveSession<R extends LiveRole>(role: R, sessionId: string) {
       stateRef.current = next;
       const receivedAt = performance.now();
       const sameSlide = slideIdOf(previous) === slideIdOf(next);
-      update((current) => ({
-        state: next,
-        receivedAt,
-        reconnecting: false,
-        outOfDate: false,
-        accepted: null,
-        answerError: sameSlide ? current.answerError : null,
-        // The server sends the counts of a new slide after its `state`.
-        counts: sameSlide ? current.counts : null,
-      }));
+      const slideId = slideIdOf(next) ?? '';
+      const response = 'me' in next ? next.me.response : null;
+      const stored =
+        next.status === 'live' && response !== null && keepsFirstAnswer(next.slide.type);
+      if (stored) storedSlides.current.add(slideId);
+      const held =
+        next.status === 'live' && response !== null && replacesAnswer(next.slide.type)
+          ? JSON.stringify(response)
+          : null;
+      const attempted = onTheWay.current.get(slideId);
+      if (attempted && attempted.sent === held) settled.current.add(attempted.key);
+      const keepsStandings =
+        sameSlide &&
+        (role === 'participant'
+          ? next.phase === 'results'
+          : previous?.standings === next.standings);
+      update((current) => {
+        const sent = current.pending[slideId];
+        const arrived =
+          sent !== undefined && JSON.stringify(response) === JSON.stringify(sent.payload);
+        let answerError = sameSlide ? current.answerError : null;
+        // What is stored is shown, so an alert about sending it would contradict it.
+        if (stored || answerError?.sent === held) answerError = null;
+        return {
+          state: next,
+          receivedAt,
+          reconnecting: false,
+          outOfDate: false,
+          accepted: null,
+          answerError,
+          pending: stored || arrived ? without(current.pending, slideId) : current.pending,
+          // The answer the server refused for is known now.
+          refused: stored ? without(current.refused, slideId) : current.refused,
+          // The server sends the counts of a new slide after its `state`.
+          counts: sameSlide ? current.counts : null,
+          standings: keepsStandings ? current.standings : null,
+        };
+      });
+    }
+
+    function onStandings(payload: unknown) {
+      const parsed = STANDINGS_SCHEMAS[role].safeParse(payload);
+      const current = stateRef.current;
+      if (!parsed.success || !readable || !current) return;
+      const event = parsed.data as LiveStandingsByRole[R];
+      const belongs =
+        'view' in event ? current.standings === event.view : current.phase === 'results';
+      if (belongs) update(() => ({ standings: event }));
     }
 
     function open() {
@@ -204,6 +310,7 @@ export function useLiveSession<R extends LiveRole>(role: R, sessionId: string) {
         finish(code.data === 'session_ended' ? 'ended' : 'removed');
       });
       next.on('state', onState);
+      next.on('standings', onStandings);
       next.on('ended', (payload: unknown) => {
         const parsed = endedEvent.safeParse(payload);
         if (parsed.success) finish('ended', parsed.data.reason);
@@ -272,18 +379,29 @@ export function useLiveSession<R extends LiveRole>(role: R, sessionId: string) {
 
   const answer = useCallback(
     async (payload: unknown, slideId: string, key: number): Promise<LiveOutcome> => {
+      const message = { slideId, payload };
+      const sent = JSON.stringify(payload);
+      const attempt = async (socket: Socket) => {
+        const outcome = await emitWithLimit(socket, 'respond', message);
+        if (!outcome.ok && (outcome.error === 'timeout' || outcome.error === 'invalid_ack')) {
+          const payloads = unreplied.current.get(slideId) ?? new Set<string>();
+          unreplied.current.set(slideId, payloads.add(sent));
+        }
+        return outcome;
+      };
       const first = socketRef.current;
       if (!first?.connected) return NOT_CONNECTED;
-      const message = { slideId, payload };
-      const outcome = await emitWithLimit(first, 'respond', message);
+      const outcome = await attempt(first);
       if (outcome.ok || outcome.error !== 'timeout') return outcome;
       // Repeating an answer after a newer one was chosen would store the old one over it.
-      if (key !== answers.current) return outcome;
+      if (key !== latestAnswers.current.get(slideId)) return outcome;
       const second = socketRef.current;
       if (!second?.connected) return NOT_CONNECTED;
-      const again = await emitWithLimit(second, 'respond', message);
-      // The first attempt was stored and only its ack was lost.
-      return !again.ok && again.error === 'already_answered' ? { ok: true } : again;
+      const again = await attempt(second);
+      if (again.ok || again.error !== 'already_answered') return again;
+      // The first attempt was stored and only its ack was lost, unless another answer may be.
+      const other = [...(unreplied.current.get(slideId) ?? [])].some((one) => one !== sent);
+      return other ? again : { ok: true };
     },
     [],
   );
@@ -294,26 +412,44 @@ export function useLiveSession<R extends LiveRole>(role: R, sessionId: string) {
       const key = ++answers.current;
       const current = stateRef.current;
       const answeredSlideId = slideIdOf(current);
+      const slideKey = answeredSlideId ?? '';
       const openSlideId = current?.phase === 'open' ? answeredSlideId : null;
-      setData((previous) => ({ ...previous, answerError: null, sending: true }));
+      const sent = JSON.stringify(payload);
+      latestAnswers.current.set(slideKey, key);
+      onTheWay.current.set(slideKey, { key, sent });
+      setData((previous) => ({
+        ...previous,
+        answerError: null,
+        pending: { ...previous.pending, [slideKey]: { payload } },
+      }));
       let outcome: LiveOutcome;
       if (!socketRef.current?.connected) outcome = NOT_CONNECTED;
       else if (openSlideId === null) outcome = { ok: false, error: 'answers_closed' };
       else outcome = await answer(payload, openSlideId, key);
-      const latest = key === answers.current;
+      const shownAsStored = settled.current.delete(key);
+      if (key !== latestAnswers.current.get(slideKey)) return outcome;
+      onTheWay.current.delete(slideKey);
       // The host may have moved on while the answer was on its way.
       const stillCurrent = slideIdOf(stateRef.current) === answeredSlideId;
+      const unknown = !storedSlides.current.has(slideKey);
+      const alert = stillCurrent && unknown;
       setData((previous) => ({
         ...previous,
-        sending: latest ? false : previous.sending,
+        pending: without(previous.pending, slideKey),
         accepted:
-          latest && outcome.ok && openSlideId !== null
+          // A stored answer that a `state` showed wins over what a repeat reports as accepted.
+          alert && outcome.ok && openSlideId !== null
             ? { slideId: openSlideId, payload }
             : previous.accepted,
+        // An alert about an answer that a `state` shows as stored would contradict it.
         answerError:
-          latest && stillCurrent && !outcome.ok
-            ? { error: outcome.error, key }
+          alert && !outcome.ok && !shownAsStored
+            ? { error: outcome.error, key, sent }
             : previous.answerError,
+        refused:
+          unknown && !outcome.ok && outcome.error === 'already_answered'
+            ? { ...previous.refused, [slideKey]: true }
+            : previous.refused,
       }));
       return outcome;
     },
@@ -334,5 +470,17 @@ export function useLiveSession<R extends LiveRole>(role: R, sessionId: string) {
     return { ...received, me: { ...received.me, response: accepted.payload } };
   }, [received, accepted]);
 
-  return { ...data, state, respond, emitControl };
+  const currentSlideId = slideIdOf(received) ?? '';
+  const sent = data.pending[currentSlideId];
+
+  return {
+    ...data,
+    state,
+    /** An answer to the current slide is on its way. */
+    sending: sent !== undefined,
+    sentAnswer: sent?.payload ?? null,
+    answerRefused: data.refused[currentSlideId] === true,
+    respond,
+    emitControl,
+  };
 }

@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vitest/config';
 
@@ -19,6 +20,11 @@ export function createViteConfig(env: Readonly<Record<string, string | undefined
       assetsInlineLimit: 0,
     },
     test: {
+      // Tests import the shared source, not its `dist`, so `vitest related` can follow a shared change.
+      // Only tests: the build keeps using the package.
+      alias: {
+        '@synapse/shared': resolve(import.meta.dirname, '../../packages/shared/src/index.ts'),
+      },
       environment: 'jsdom',
       setupFiles: ['./src/test/setup.ts'],
       include: ['src/**/*.test.{ts,tsx}'],

@@ -1,0 +1,1 @@
+ALTER TABLE `responses` ADD `response_ms` integer;

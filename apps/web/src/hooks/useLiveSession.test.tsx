@@ -116,7 +116,7 @@ describe('useLiveSession state', () => {
   const displayLobby = { ...Object.fromEntries(withoutMe), joinCode: '482913' };
 
   it.each([
-    ['host', { ...displayLobby, nextSlide: null }],
+    ['host', { ...displayLobby, nextSlide: null, allowedStandings: [] }],
     ['display', displayLobby],
   ] as const)('exposes a valid %s view', (role, view) => {
     const { result } = renderHook(() => useLiveSession(role, SESSION_ID));
@@ -632,6 +632,71 @@ describe('useLiveSession answers', () => {
     });
     expect(result.current.answerError?.error).toBe('not_connected');
     expect(sockets[0]!.emitted).toHaveLength(1);
+  });
+});
+
+describe('useLiveSession answers per slide (AC-3, AC-4)', () => {
+  function answering(type: string, response: string | null = null) {
+    const view = participant();
+    latestSocket().accept(slideState({ type, phase: 'open', response }));
+    const respond = (payload: unknown) => act(() => void view.result.current.respond(payload));
+    return { ...view, respond };
+  }
+
+  const stored = (type: string, response: string) =>
+    latestSocket().send('state', slideState({ seq: 3, type, phase: 'open', response }));
+
+  it('still alerts for a failed change on a type that allows changes', async () => {
+    const { result, respond } = answering('content', 'old');
+
+    respond('new');
+    stored('content', 'old');
+    await wait(10_000);
+
+    expect(result.current.answerError?.error).toBe('timeout');
+  });
+
+  it('keeps sending a changed answer while the state holds the older one', () => {
+    const { result, respond } = answering('content', 'old');
+
+    respond('new');
+    stored('content', 'old');
+
+    expect(result.current.sending).toBe(true);
+    expect(result.current.sentAnswer).toBe('new');
+  });
+
+  it('ends sending a changed answer once the state holds it', () => {
+    const { result, respond } = answering('content', 'old');
+
+    respond('new');
+    stored('content', 'new');
+
+    expect(result.current.sending).toBe(false);
+  });
+
+  it('ends sending for any stored answer on a type that keeps the first one', () => {
+    const { result, respond } = answering('quiz');
+
+    respond('A');
+    stored('quiz', 'B');
+
+    expect(result.current.sending).toBe(false);
+  });
+
+  it('forgets the earlier slide of an accepted answer', async () => {
+    const { result, respond } = answering('quiz');
+    respond('A');
+    latestSocket().send(
+      'state',
+      slideState({ seq: 3, slideId: SLIDE_TWO, index: 1, phase: 'open' }),
+    );
+
+    await latestSocket().emitted[0]!.reply({ ok: true });
+    latestSocket().send('state', slideState({ seq: 4, type: 'quiz', phase: 'open' }));
+
+    expect(result.current.sending).toBe(false);
+    expect(result.current.state?.me.response).toBeNull();
   });
 });
 

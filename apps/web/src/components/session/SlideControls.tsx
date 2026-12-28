@@ -1,5 +1,5 @@
-import type { ControlCommand, HostStateView } from '@synapse/shared';
-import type { Ref } from 'react';
+import type { ControlCommand, HostStateView, StandingsView } from '@synapse/shared';
+import { useCallback, useLayoutEffect, useRef, type Ref, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { CommandError } from '../../hooks/useHostCommands';
 
@@ -12,6 +12,8 @@ interface ControlButtonProps {
   readonly primary?: boolean;
   readonly onClick: () => void;
   readonly ref?: Ref<HTMLButtonElement> | undefined;
+  /** Marks a standings button, so that the focus can be moved to it. */
+  readonly standings?: 'hide' | 'leaderboard' | 'podium';
 }
 
 export function ControlButton({
@@ -20,6 +22,7 @@ export function ControlButton({
   primary = false,
   onClick,
   ref,
+  standings,
 }: ControlButtonProps) {
   return (
     <button
@@ -27,6 +30,7 @@ export function ControlButton({
       type="button"
       className={`button ${primary ? 'button--primary' : 'button--secondary'} host-control`}
       aria-disabled={disabled ? 'true' : undefined}
+      data-standings={standings}
       onClick={() => {
         if (!disabled) onClick();
       }}
@@ -99,6 +103,67 @@ export function AnswerControls({ state, send }: ControlsProps) {
         onClick={() => send({ cmd: 'revealResults' })}
       />
     </div>
+  );
+}
+
+/**
+ * Shows and hides the leaderboard and the podium, as far as the `state` allows. A button that goes
+ * away with the focus on it hands it to the hide button, else to "Show leaderboard", else to "Next".
+ */
+export function StandingsControls({
+  state,
+  send,
+  nextRef,
+}: ControlsProps & { readonly nextRef: RefObject<HTMLButtonElement | null> }) {
+  const { t } = useTranslation();
+  const container = useRef<HTMLDivElement>(null);
+  const lost = useRef(false);
+  // React runs this cleanup before it takes the button out of the page, while it still has focus.
+  const watch = useCallback(
+    (node: HTMLButtonElement) => () => {
+      if (document.activeElement === node) lost.current = true;
+    },
+    [],
+  );
+
+  useLayoutEffect(() => {
+    if (!lost.current) return;
+    lost.current = false;
+    const offered = (kind: string) =>
+      container.current?.querySelector<HTMLButtonElement>(`[data-standings="${kind}"]`);
+    (offered('hide') ?? offered('leaderboard') ?? nextRef.current)?.focus();
+  });
+
+  const shown: StandingsView = state.standings;
+  const buttons = (['leaderboard', 'podium'] as const).filter(
+    (view) => view !== shown && state.allowedStandings.includes(view),
+  );
+  if (shown === 'hidden' && buttons.length === 0) return null;
+
+  return (
+    <>
+      <div ref={container} className="host-controls">
+        {buttons.map((view) => (
+          <ControlButton
+            key={view}
+            ref={watch}
+            standings={view}
+            label={t(`sessions.standings.show.${view}`)}
+            onClick={() => send({ cmd: 'showStandings', view })}
+          />
+        ))}
+        {shown === 'hidden' ? null : (
+          <ControlButton
+            key={`hide-${shown}`}
+            ref={watch}
+            standings="hide"
+            label={t(`sessions.standings.hide.${shown}`)}
+            onClick={() => send({ cmd: 'showStandings', view: 'hidden' })}
+          />
+        )}
+      </div>
+      {shown === 'hidden' ? null : <p>{t(`sessions.standings.showing.${shown}`)}</p>}
+    </>
   );
 }
 

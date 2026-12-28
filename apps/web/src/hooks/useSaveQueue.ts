@@ -25,6 +25,7 @@ export function useSaveQueue(workspaceId: string, initial: PresentationDetail) {
         workspaceId,
         presentationId: initial.id,
         configLimits: (type) => slideEditors.get(type)?.fields ?? {},
+        titleLabels: (type) => slideEditors.get(type)?.titleLabels,
         onAccessError: (error) => {
           endSessionWhenUnauthenticated(queryClient, error);
           reportRef.current(error);

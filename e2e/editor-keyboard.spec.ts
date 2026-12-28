@@ -7,6 +7,8 @@ import {
   expectSlideOrder,
   field,
   ORDER_PATH,
+  PRESENTATION_PATH,
+  refuseSlideSaves,
   responseTo,
   SLIDE_PATH,
   slideButton,
@@ -37,6 +39,32 @@ async function typeInto(page: Page, name: 'Title' | 'Body', text: string): Promi
 
 test.describe('Editor with the keyboard only @TEST', () => {
   test.use({ viewport: DESKTOP });
+
+  test('a host reloads after a refused title', async ({ page, request, baseURL }) => {
+    // Given
+    await createSignedInHost(page, request);
+    const api = apiActorOf(page, baseURL);
+    const workspaceId = await personalWorkspaceId(api);
+    const deck = await createPresentationByApi(api, workspaceId, uniquePresentationTitle());
+    await page.goto(`/w/${workspaceId}/p/${deck.id}`);
+    await walkTo(page, field(page, 'Title'));
+    await refuseSlideSaves(page, 'config.title', 'Refused by the stub');
+    const refused = responseTo(page, 'PATCH', SLIDE_PATH);
+    await page.keyboard.type('Refused title');
+    expect((await refused).status()).toBe(400);
+    await expect(page.getByText('This value could not be saved.')).toBeVisible();
+
+    // When
+    await walkTo(page, control(page, 'Reload'), { key: 'Shift+Tab' });
+    const reread = responseTo(page, 'GET', PRESENTATION_PATH);
+    await page.keyboard.press('Enter');
+    expect((await reread).status()).toBe(200);
+
+    // Then
+    await expect(field(page, 'Title')).toHaveValue('');
+    await expect(page.getByText('This value could not be saved.')).toHaveCount(0);
+    await expect(control(page, 'Reload')).toHaveCount(0);
+  });
 
   test('a host adds, types, reorders, moves and deletes slides', async ({
     page,

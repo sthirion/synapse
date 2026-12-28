@@ -1,4 +1,5 @@
 import type { ControlCommand, SessionState } from '@synapse/shared';
+import { allowedStandings } from './standings.js';
 
 /** The part of a session that commands change. */
 export interface LiveState {
@@ -18,6 +19,8 @@ export interface Slides {
   idAt(index: number): string;
   /** May throw for a slide whose type cannot be read. */
   at(index: number): SlideInfo;
+  /** False for a slide whose type cannot be read. */
+  isScored(index: number): boolean;
 }
 
 export type Transition =
@@ -45,7 +48,7 @@ function enter(
   slides: Slides,
   index: number,
   now: number,
-): Pick<SessionState, 'slideIndex' | 'phase' | 'deadline' | 'slideStates'> {
+): Pick<SessionState, 'slideIndex' | 'phase' | 'deadline' | 'slideStates' | 'standings'> {
   const slideStates = { ...state.slideStates };
   if (state.slideIndex >= 0) {
     slideStates[slides.idAt(state.slideIndex)] = { phase: state.phase, deadline: state.deadline };
@@ -61,11 +64,13 @@ function enter(
       phase: closed ? 'closed' : visited.phase,
       deadline: closed ? null : visited.deadline,
       slideStates,
+      standings: 'hidden',
     };
   }
   const { acceptsResponses, timeLimitMs } = slides.at(index);
   return {
     slideIndex: index,
+    standings: 'hidden',
     phase: acceptsResponses ? 'open' : 'idle',
     deadline: acceptsResponses && timeLimitMs !== null ? now + timeLimitMs : null,
     slideStates,
@@ -130,6 +135,14 @@ export function transition(
       return toggle(current, 'bannerVisible', command.visible);
     case 'setBlank':
       return toggle(current, 'blank', command.blank);
+    case 'showStandings': {
+      // Before the no-op rule: `hidden` is already set in the lobby, and is still refused there.
+      if (status === 'lobby') return INVALID;
+      const { view } = command;
+      if (view === state.standings) return NOOP;
+      if (view !== 'hidden' && !allowedStandings(current, slides).includes(view)) return INVALID;
+      return change(current, { ...state, standings: view });
+    }
   }
 }
 

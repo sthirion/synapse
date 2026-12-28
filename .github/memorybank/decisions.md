@@ -2,6 +2,30 @@
 
 Decisions that shape the features and stories. Newest first. Dates in UTC.
 
+## 2026-12-28: Quiz scoring and standings
+
+- **Points:** a right answer earns 1000 points at once, falling in a straight line to 500 at the time
+  limit. Speed counts, and a right answer at the last moment is still worth half.
+- **Exact set only:** with several correct options, the chosen set must equal the correct one; there is no
+  partial credit. One rule covers every question, and choosing every option cannot earn points unless all
+  are correct.
+- **Server time only:** the answer time runs from the first opening of the question to the arrival of the
+  answer, both on the server's clock, so network delay counts. A phone's clock cannot be trusted, and the
+  stored deadline also survives a restart.
+- **What counts:** only revealed slides and active participants; no answer is 0. A question skipped without
+  a reveal gives no points and totals leak nothing about it, and a removed participant leaves the
+  standings as their answers leave the results.
+- **Ranks:** equal totals share a rank and the next one is skipped, so equal points are an equal place.
+  Within a rank the order is by summed answer time (a missing answer adds none), then nickname, so that the
+  list is the same every time it is built.
+- **Views:** the leaderboard shows the top 5 and the podium the top 3, short enough to read on a big
+  screen. Both need the current slide to be a scored one with revealed results, and the podium needs it to
+  be the last scored one, because it closes the quiz. Any navigation hides standings, so the slide the host moves to is what the room sees.
+- **Correct options** reach phones and displays only at the reveal, so nobody can copy them from a phone or
+  a screen. The host's pages have them throughout; the host's big screen leaves them out until the reveal.
+- **Draft schema:** `responses` gains `response_ms`, the answer time, stored at intake beside `score` and
+  `null` without a score or a time limit. It orders equal totals, and standings stay one query.
+
 ## 2026-12-26: First load test with 500 participants
 
 `node e2e/load/live-load.mjs` (after `npm run build`) runs one session with 500 participants on the built
@@ -222,7 +246,7 @@ sessions         id, workspace_id (cascade on workspace delete), presentation_id
 participants     id, session_id (cascade on session delete), nickname, nickname_key, token_hash (unique),
                  status (active|removed), joined_at, removed_at (unique session_id + nickname_key)
 responses        id, session_id, participant_id (both cascade on delete), slide_id (a slide of the
-                 snapshot), payload JSON, score (nullable), submitted_at, updated_at
+                 snapshot), payload JSON, score (nullable), response_ms (nullable), submitted_at, updated_at
                  (unique participant_id + slide_id)
 session_images   session_id, image_id (both cascade on delete; primary key of the two; keeps the image
                  out of the cleanup)

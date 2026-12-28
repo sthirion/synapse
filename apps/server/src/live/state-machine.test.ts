@@ -13,9 +13,10 @@ const NOW = 1_000_000;
 const IDS = ['a', 'b', 'c'];
 const LIMITS: (number | null)[] = [null, 30_000, null];
 
-/** Slide `b` takes answers with a limit of 30 seconds. */
+/** Slide `b` takes answers with a limit of 30 seconds, and is the only scored one. */
 const slides: Slides = {
   count: 3,
+  isScored: (index) => index === 1,
   idAt: (index) => IDS[index] ?? '',
   at: (index) => ({
     id: IDS[index] ?? '',
@@ -32,6 +33,7 @@ const state = (values: Partial<SessionState> = {}): SessionState => ({
   joinLocked: false,
   bannerVisible: true,
   blank: false,
+  standings: 'hidden',
   slideStates: {},
   ...values,
 });
@@ -185,6 +187,84 @@ describe('transition: join lock, banner and blank', () => {
     const next = changed(run(current, { cmd: 'next' }));
 
     expect(next.state).toMatchObject({ joinLocked: true, bannerVisible: false, blank: true });
+  });
+});
+
+describe('transition: showStandings', () => {
+  const show = (view: 'hidden' | 'leaderboard' | 'podium'): StateCommand => ({
+    cmd: 'showStandings',
+    view,
+  });
+  const revealed = (values: Partial<SessionState> = {}): LiveState =>
+    live({ slideIndex: 1, phase: 'results', ...values });
+
+  it.each(['leaderboard', 'podium'] as const)('shows %s on the revealed scored slide', (view) => {
+    expect(changed(run(revealed(), show(view))).state.standings).toBe(view);
+  });
+
+  it('switches from one view to the other, and hides', () => {
+    const shown = revealed({ standings: 'leaderboard' });
+
+    expect(changed(run(shown, show('podium'))).state.standings).toBe('podium');
+    expect(changed(run(shown, show('hidden'))).state.standings).toBe('hidden');
+  });
+
+  it.each(['hidden', 'leaderboard', 'podium'] as const)(
+    'has no effect when %s is already set',
+    (view) => {
+      expect(run(revealed({ standings: view }), show(view)).kind).toBe('noop');
+    },
+  );
+
+  it.each<[string, LiveState]>([
+    ['the lobby', lobby()],
+    ['an unscored slide', live({ slideIndex: 0, phase: 'results' })],
+    ['an open slide', live({ slideIndex: 1, phase: 'open' })],
+    ['a closed slide', live({ slideIndex: 1, phase: 'closed' })],
+  ])('refuses the leaderboard in %s', (_name, current) => {
+    expect(run(current, show('leaderboard')).kind).toBe('invalid');
+  });
+
+  it('refuses hidden in the lobby although it is already set', () => {
+    expect(run(lobby(), show('hidden')).kind).toBe('invalid');
+  });
+
+  it('refuses the podium while a scored slide follows', () => {
+    const later: Slides = { ...slides, isScored: () => true };
+
+    const result = transition(revealed(), show('podium'), later, NOW);
+
+    expect(result.kind).toBe('invalid');
+  });
+
+  it.each<StateCommand>([{ cmd: 'next' }, { cmd: 'prev' }, { cmd: 'goTo', index: 2 }])(
+    '$cmd to another slide hides the standings, also on the way back',
+    (command) => {
+      const left = changed(run(revealed({ standings: 'podium' }), command));
+      const back = changed(run(left, { cmd: 'goTo', index: 1 }));
+
+      expect([left.state.standings, back.state.standings]).toEqual(['hidden', 'hidden']);
+      expect(back.state.phase).toBe('results');
+    },
+  );
+
+  it('hides the standings on the way to a visited slide', () => {
+    const current = revealed({
+      standings: 'leaderboard',
+      slideStates: { a: { phase: 'idle', deadline: null } },
+    });
+
+    expect(changed(run(current, { cmd: 'prev' })).state.standings).toBe('hidden');
+  });
+
+  it.each<StateCommand>([
+    { cmd: 'setJoinLocked', locked: true },
+    { cmd: 'setBanner', visible: false },
+    { cmd: 'setBlank', blank: true },
+  ])('$cmd keeps the view', (command) => {
+    const next = changed(run(revealed({ standings: 'leaderboard' }), command));
+
+    expect(next.state.standings).toBe('leaderboard');
   });
 });
 

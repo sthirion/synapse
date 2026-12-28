@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, asc, count, eq, sql } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, sql } from 'drizzle-orm';
 import type { Database } from '../db/database.js';
 import { participants, responses } from '../db/schema.js';
 
@@ -9,6 +9,10 @@ export interface ResponseWrite {
   slideId: string;
   participantId: string;
   payload: unknown;
+  /** `null` for a type that does not score. */
+  score: number | null;
+  /** `null` without a score or a time limit. */
+  responseMs: number | null;
   submittedAt: number;
   updatedAt: number;
 }
@@ -16,6 +20,16 @@ export interface ResponseWrite {
 export interface SlideResponseRow {
   participantId: string;
   payload: unknown;
+  score: number | null;
+}
+
+/** An active participant's sums over some slides; no answer and `null` count as 0. */
+export interface PlayerTotalRow {
+  participantId: string;
+  nickname: string;
+  nicknameKey: string;
+  total: number;
+  timeMs: number;
 }
 
 /** The only code that touches the responses table. */
@@ -26,9 +40,11 @@ export interface ResponseRepository {
   /** Counts active participants only. */
   countForSlide(sessionId: string, slideId: string): number;
   listForParticipant(participantId: string): { slideId: string; payload: unknown }[];
+  /** One row for every active participant of the session, in one query. */
+  listTotals(sessionId: string, slideIds: readonly string[]): PlayerTotalRow[];
   /**
-   * Stores all rows in one transaction. A second answer replaces the payload and `updatedAt` and
-   * keeps `submittedAt`.
+   * Stores all rows in one transaction. A second answer replaces the payload, score, answer time
+   * and `updatedAt`, and keeps `submittedAt`.
    */
   save(rows: readonly ResponseWrite[]): void;
 }
@@ -53,7 +69,11 @@ export function createResponseRepository(db: Database): ResponseRepository {
 
     listForSlide(sessionId, slideId) {
       return db
-        .select({ participantId: responses.participantId, payload: responses.payload })
+        .select({
+          participantId: responses.participantId,
+          payload: responses.payload,
+          score: responses.score,
+        })
         .from(responses)
         .innerJoin(participants, itsParticipant)
         .where(activeOnSlide(sessionId, slideId))
@@ -79,6 +99,22 @@ export function createResponseRepository(db: Database): ResponseRepository {
         .all();
     },
 
+    listTotals(sessionId, slideIds) {
+      return db
+        .select({
+          participantId: participants.id,
+          nickname: participants.nickname,
+          nicknameKey: participants.nicknameKey,
+          total: sql<number>`coalesce(sum(${responses.score}), 0)`,
+          timeMs: sql<number>`coalesce(sum(${responses.responseMs}), 0)`,
+        })
+        .from(participants)
+        .leftJoin(responses, and(itsParticipant, inArray(responses.slideId, [...slideIds])))
+        .where(and(eq(participants.sessionId, sessionId), eq(participants.status, 'active')))
+        .groupBy(participants.id)
+        .all();
+    },
+
     save(rows) {
       db.transaction((tx) => {
         for (const row of rows) {
@@ -86,13 +122,17 @@ export function createResponseRepository(db: Database): ResponseRepository {
             .values({
               ...row,
               id: randomUUID(),
-              score: null,
               submittedAt: new Date(row.submittedAt),
               updatedAt: new Date(row.updatedAt),
             })
             .onConflictDoUpdate({
               target: [responses.participantId, responses.slideId],
-              set: { payload: sql`excluded.payload`, updatedAt: sql`excluded.updated_at` },
+              set: {
+                payload: sql`excluded.payload`,
+                score: sql`excluded.score`,
+                responseMs: sql`excluded.response_ms`,
+                updatedAt: sql`excluded.updated_at`,
+              },
             })
             .run();
         }

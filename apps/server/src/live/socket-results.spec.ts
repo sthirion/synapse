@@ -175,7 +175,7 @@ describe('results for hosts and displays (AC-7)', () => {
 describe('who gets results and feedback (AC-8)', () => {
   it('gives participants neither before the reveal, whatever happens to a shared type', async () => {
     // Given
-    const room = await liveRoom([slide('poll')], { names: ['Ada', 'Grace', 'Alan'] });
+    const room = await liveRoom([slide('shared')], { names: ['Ada', 'Grace', 'Alan'] });
     const participantId = room.ada.id;
 
     // When
@@ -203,7 +203,7 @@ describe('who gets results and feedback (AC-8)', () => {
 
   it('sends each their own feedback and shared results, on every tab, after the state', async () => {
     // Given
-    const room = await liveRoom([slide('quiz')], { names: ['Ada', 'Grace', 'Alan'] });
+    const room = await liveRoom([slide('graded')], { names: ['Ada', 'Grace', 'Alan'] });
     const tab = await room.t.connected(room.session, 'participant', room.ada.cookie);
     await room.phone.respond(room.slideId, { choice: 1, text: 'marker-ada' });
     await room.gracePhone.respond(room.slideId, OTHER);
@@ -240,7 +240,7 @@ describe('who gets results and feedback (AC-8)', () => {
 
   it('sends feedback and shared results again on return to the slide', async () => {
     // Given
-    const room = await liveRoom([slide('quiz'), contentSlide]);
+    const room = await liveRoom([slide('graded'), contentSlide]);
     await room.phone.respond(room.slideId, ANSWER);
     await room.host.command({ cmd: 'revealResults' });
     await room.phone.next('results');
@@ -294,7 +294,7 @@ describe('who gets results and feedback (AC-8)', () => {
 
   it('sends nothing for a second reveal', async () => {
     // Given
-    const room = await liveRoom([slide('quiz')]);
+    const room = await liveRoom([slide('graded')]);
     await room.phone.respond(room.slideId, ANSWER);
     await room.host.command({ cmd: 'revealResults' });
     await room.phone.next('results');
@@ -314,7 +314,7 @@ describe('who gets results and feedback (AC-8)', () => {
 
   it('updates the shared results of participants after a removal during results', async () => {
     // Given
-    const room = await liveRoom([slide('quiz')], { names: ['Ada', 'Grace'] });
+    const room = await liveRoom([slide('graded')], { names: ['Ada', 'Grace'] });
     await room.phone.respond(room.slideId, ANSWER);
     await room.gracePhone.respond(room.slideId, OTHER);
     await room.host.command({ cmd: 'revealResults' });
@@ -357,7 +357,7 @@ describe('a connecting socket (AC-9)', () => {
     'gives a participant connecting in phase %s nothing but the state',
     async (phase) => {
       // Given
-      const room = await liveRoom([slide('quiz')]);
+      const room = await liveRoom([slide('graded')]);
       await room.phone.respond(room.slideId, ANSWER);
       if (phase === 'closed') await room.host.command({ cmd: 'closeAnswers' });
 
@@ -374,7 +374,7 @@ describe('a connecting socket (AC-9)', () => {
 
   it('gives each participant connecting after the reveal their own feedback only', async () => {
     // Given
-    const room = await liveRoom([slide('quiz')], { names: ['Ada', 'Grace', 'Alan'] });
+    const room = await liveRoom([slide('graded')], { names: ['Ada', 'Grace', 'Alan'] });
     await room.phone.respond(room.slideId, ANSWER);
     await room.gracePhone.respond(room.slideId, OTHER);
     await room.host.command({ cmd: 'revealResults' });
@@ -629,10 +629,10 @@ describe('a failing slide type (AC-11)', () => {
 
   it('costs only the participant whose feedback throws', async () => {
     // Given
-    const room = await liveRoom([slide('quiz')], {
+    const room = await liveRoom([slide('graded')], {
       names: ['Ada', 'Grace'],
       app: {
-        slideRegistry: registryWith('quiz', {
+        slideRegistry: registryWith('graded', {
           feedback: (_config, { choice }) => {
             if (choice === 1) fail();
             return { correct: false, choice };

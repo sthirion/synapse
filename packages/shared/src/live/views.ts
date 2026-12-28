@@ -3,6 +3,7 @@ import { liveImageUrlSchema } from './image-url.js';
 import { storedJoinCode } from './join-code.js';
 import { jsonValue } from './json.js';
 import { livePhase } from './phase.js';
+import { rankedStandingsView, standingsView } from './standings.js';
 
 const id = z.uuid();
 const dimension = z.number().int().min(1);
@@ -33,6 +34,7 @@ const commonFields = {
   joinLocked: z.boolean(),
   bannerVisible: z.boolean(),
   blank: z.boolean(),
+  standings: standingsView,
 };
 
 /** Nothing has been shown yet. */
@@ -56,6 +58,8 @@ const liveFields = {
 const hostFields = {
   joinCode: storedJoinCode,
   nextSlide: z.strictObject({ id, type: z.string(), title: z.string().nullable() }).nullable(),
+  /** The views `showStandings` accepts now. */
+  allowedStandings: z.array(rankedStandingsView),
 };
 const displayFields = { joinCode: storedJoinCode };
 const participantFields = {

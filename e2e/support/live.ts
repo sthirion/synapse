@@ -9,7 +9,7 @@ import {
 import { io, type Socket } from 'socket.io-client';
 import { createSignedInHost, type Host } from '../helpers/host';
 import { clientIpHeaders } from '../helpers/identity';
-import { seedPresentation, type SlideSeed } from './editor';
+import { seedPresentation, type SeededPresentation, type SlideSeed } from './editor';
 import { updateSlideByApi, uploadImageByApi } from './presentations';
 import { PRESENTER_URL } from './sessions';
 import {
@@ -66,6 +66,12 @@ interface HostOptions {
   };
   /** A new organization workspace, to which members can be invited; default: the personal one. */
   readonly organization?: boolean;
+  /** Seeds the presentation itself, for other slide types than `content`. */
+  readonly seedDeck?: (
+    api: ApiActor,
+    workspaceId: string,
+    title: string,
+  ) => Promise<SeededPresentation>;
 }
 
 /** `POST .../presentations/:presentationId/sessions`: starts a session in the lobby. */
@@ -90,7 +96,9 @@ async function hostWithPresentation(options: HostOptions) {
     ? await createWorkspace(api)
     : { id: await personalWorkspaceId(api), name: 'Personal' };
   const seeds = options.slides ?? (options.slideTitles ?? []).map((slide) => ({ title: slide }));
-  const deck = await seedPresentation(api, workspace.id, seeds, title);
+  const deck = options.seedDeck
+    ? await options.seedDeck(api, workspace.id, title)
+    : await seedPresentation(api, workspace.id, seeds, title);
   if (image) {
     const { id: imageId } = await uploadImageByApi(api, workspace.id, image.path);
     let version = deck.version;
@@ -104,7 +112,7 @@ async function hostWithPresentation(options: HostOptions) {
 }
 
 /** A new display link as `/display/<token>`; the one before stops working. */
-async function newDisplayLink(api: ApiActor, workspaceId: string, sessionId: string) {
+export async function newDisplayLink(api: ApiActor, workspaceId: string, sessionId: string) {
   const route = `/api/workspaces/${workspaceId}/sessions/${sessionId}/display-link`;
   return displayLinkResponse.parse(await callApi(api, 'POST', route, {})).url;
 }
@@ -245,6 +253,12 @@ export async function watchCommandAcks(page: Page) {
   );
 
   return {
+    /** Call while the server is down, so that `ready` waits for the upgrade of the next connection. */
+    async connectionLost() {
+      await page.evaluate(() => {
+        (window as CommandAckWindow).liveUpgraded = false;
+      });
+    },
     /** Resolves once the WebSocket carries the connection; an earlier ack would not be seen. */
     async ready() {
       await page.waitForFunction(() => (window as CommandAckWindow).liveUpgraded);
