@@ -175,7 +175,7 @@ describe('slide types of the real server (AC-12)', () => {
     expect(ack).toEqual({ ok: true });
   });
 
-  it.each(['answering', 'changeable', 'graded', 'poll', 'broken'])(
+  it.each(['answering', 'changeable', 'graded', 'shared', 'broken'])(
     'refuses the fixture type %s as unknown without a registry',
     async (type) => {
       // Given

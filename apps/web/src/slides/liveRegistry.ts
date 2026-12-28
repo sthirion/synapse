@@ -1,6 +1,7 @@
 import { slideTypeDefinitions, type AnySlideTypeDefinition } from '@synapse/shared';
 import { contentLiveViews } from './content/contentLiveViews';
 import type { SlideLiveViews } from './defineSlideLiveViews';
+import { pollLiveViews } from './poll/pollLiveViews';
 import { quizLiveViews } from './quiz/quizLiveViews';
 
 export interface SlideLiveViewRegistry {
@@ -25,4 +26,8 @@ export function createSlideLiveViewRegistry(
   return { get: (type) => byType.get(type) };
 }
 
-export const slideLiveViews = createSlideLiveViewRegistry([contentLiveViews, quizLiveViews]);
+export const slideLiveViews = createSlideLiveViewRegistry([
+  contentLiveViews,
+  quizLiveViews,
+  pollLiveViews,
+]);

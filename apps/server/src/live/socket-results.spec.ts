@@ -175,7 +175,7 @@ describe('results for hosts and displays (AC-7)', () => {
 describe('who gets results and feedback (AC-8)', () => {
   it('gives participants neither before the reveal, whatever happens to a shared type', async () => {
     // Given
-    const room = await liveRoom([slide('poll')], { names: ['Ada', 'Grace', 'Alan'] });
+    const room = await liveRoom([slide('shared')], { names: ['Ada', 'Grace', 'Alan'] });
     const participantId = room.ada.id;
 
     // When

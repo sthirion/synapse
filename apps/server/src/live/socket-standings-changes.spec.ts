@@ -133,7 +133,7 @@ describe('removing and restoring a participant (story 104 AC-6)', () => {
     ['an unrevealed slide', SLIDES, []],
     ['a content slide', SLIDES, [{ cmd: 'goTo', index: 2 }]],
     ['a revealed answering slide', unscoredSlides('answering'), REVEAL_UNSCORED],
-    ['a revealed poll slide', unscoredSlides('poll'), REVEAL_UNSCORED],
+    ['a revealed shared slide', unscoredSlides('shared'), REVEAL_UNSCORED],
   ] as const)('sends nobody standings on %s', async (_name, slides, commands) => {
     // Given
     const room = await standingsRoom({ slides: [...slides] });

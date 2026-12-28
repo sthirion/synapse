@@ -524,7 +524,7 @@ describe('a participant’s own standing (story 104 AC-5)', () => {
   });
 });
 
-describe.each(['answering', 'poll'] as const)(
+describe.each(['answering', 'shared'] as const)(
   'a revealed %s slide, which has no scores (story 104 AC-1, AC-5)',
   (type) => {
     it('sends nobody standings at the reveal, nor a participant who connects', async () => {

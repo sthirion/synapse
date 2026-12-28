@@ -3,8 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { slideRegistry } from './registry.js';
 
 describe('slideRegistry', () => {
-  it('holds the content and quiz types', () => {
-    expect(slideRegistry.types()).toEqual(['content', 'quiz']);
+  it('holds the content, quiz and poll types', () => {
+    expect(slideRegistry.types()).toEqual(['content', 'quiz', 'poll']);
   });
 
   it('parses a content draft', () => {

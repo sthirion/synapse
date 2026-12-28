@@ -1144,7 +1144,9 @@ describe('previews (AC-17)', () => {
     expect(tab('Phone')).toHaveAttribute('aria-selected', 'true');
     expect(preview().querySelector('.preview-frame--phone')).not.toBeNull();
     expect(
-      preview().querySelectorAll('h1,h2,h3,a,input,[tabindex="0"]:not([role="tab"])'),
+      preview().querySelectorAll(
+        'h1,h2,h3,a,input,[tabindex="0"]:not([role="tab"], .preview-frame)',
+      ),
     ).toHaveLength(0);
     await user.keyboard('{ArrowRight}');
     expect(tab('Big screen')).toHaveFocus();

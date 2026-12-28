@@ -226,14 +226,16 @@ html:has(.editor) {
   margin-top: var(--space-1);
 }
 
-.option-row__correct {
+.option-row__correct,
+.editor-check {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
   min-height: var(--tap-target);
 }
 
-.option-row__correct input {
+.option-row__correct input,
+.editor-check input {
   width: 1.5rem;
   height: 1.5rem;
 }

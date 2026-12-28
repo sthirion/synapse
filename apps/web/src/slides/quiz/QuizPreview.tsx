@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import type { PreviewProps } from '../defineSlideEditor';
+import { PreviewFrame } from '../PreviewFrame';
 import { quizOptions, quizQuestion } from './quizConfig';
 
 /** What the audience sees before the reveal: no correct marks, no headings, plain text. */
@@ -9,7 +10,7 @@ export function QuizPreview({ config, image, variant }: PreviewProps) {
   const options = quizOptions(config).map(({ id, text }) => ({ id, text: text.trim() }));
   const hasText = question !== '' || options.some(({ text }) => text !== '');
   return (
-    <div className={`preview-frame preview-frame--${variant}`}>
+    <PreviewFrame variant={variant}>
       {hasText || image ? (
         <div className="preview-frame__text">
           {question ? <p className="preview-frame__title">{question}</p> : null}
@@ -28,6 +29,6 @@ export function QuizPreview({ config, image, variant }: PreviewProps) {
       {!hasText && !image ? (
         <p className="preview-frame__empty">{t('editor.preview.empty')}</p>
       ) : null}
-    </div>
+    </PreviewFrame>
   );
 }

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ZodError } from 'zod';
 import { content } from './content.js';
 import { slideTypeDefinitions } from './definitions.js';
+import { poll } from './poll.js';
 import { quiz } from './quiz.js';
 import { createSlideRegistry } from './registry.js';
 
@@ -26,8 +27,8 @@ describe('content definition', () => {
     expect(content.defaultConfig()).toEqual({ title: '', body: '' });
   });
 
-  it('is the first built-in slide type, followed by quiz', () => {
-    expect(slideTypeDefinitions).toEqual([content, quiz]);
+  it('is the first built-in slide type, followed by quiz and poll', () => {
+    expect(slideTypeDefinitions).toEqual([content, quiz, poll]);
   });
 });
 
