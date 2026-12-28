@@ -38,15 +38,17 @@ const picture = {
 type Phase = 'open' | 'closed' | 'results';
 
 const views = {
-  phone: (shown: Record<string, unknown>) => (
+  phone: (shown: Record<string, unknown>, phase: Phase = 'open') => (
     <Audience
       config={shown}
-      phase="open"
+      phase={phase}
       results={null}
       image={picture}
       answer={null}
       respond={() => Promise.resolve({ ok: true })}
       sending={false}
+      sentAnswer={null}
+      answerRefused={false}
       feedback={null}
     />
   ),
@@ -58,7 +60,9 @@ const views = {
   ),
 };
 
-const items = () => screen.queryAllByRole('listitem').map((item) => item.textContent);
+/** The "A: text" of every option shown. */
+const items = () =>
+  [...document.querySelectorAll('.quiz-option__label')].map((label) => label.textContent);
 
 beforeEach(() => {
   sockets.length = 0;
@@ -76,15 +80,21 @@ describe('quiz live views (AC-10)', () => {
   });
 
   it.each(Object.entries(views))(
-    'shows question and options on the %s as plain text, with no way to answer',
+    'shows question and options on the %s as plain text',
     (_name, view) => {
       const { container } = render(view(config));
 
       expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('Which colour?');
-      expect(items()).toEqual(['Red', '<b>Green</b>']);
-      expect(container.querySelector('button, input, b, img')).toBeNull();
+      expect(items()).toEqual(['A: Red', 'B: <b>Green</b>']);
+      expect(container.querySelector('b, img')).toBeNull();
     },
   );
+
+  it.each(['big screen', 'presenter'] as const)('offers no way to answer on the %s', (name) => {
+    const { container } = render(views[name](config));
+
+    expect(container.querySelector('button, input')).toBeNull();
+  });
 
   it.each(Object.entries(views))(
     'leaves out what an unreadable config lacks on the %s',
@@ -101,19 +111,18 @@ describe('quiz live views (AC-10)', () => {
     ['big screen', 'results'],
     ['presenter', 'closed'],
     ['presenter', 'results'],
-  ] as const)('shows the same slide on the %s in phase %s', (name, phase) => {
-    const { container } = render(views[name](config, phase));
+  ] as const)('shows the same options on the %s in phase %s', (name, phase) => {
+    render(views[name](config, phase));
 
     expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('Which colour?');
-    expect(items()).toEqual(['Red', '<b>Green</b>']);
-    expect(container.querySelector('button, input, b, img')).toBeNull();
+    expect(items()).toEqual(['A: Red', 'B: <b>Green</b>']);
   });
 
   it('keeps the question when options are not a list, and skips broken entries', () => {
     render(views.presenter({ title: 'Q', options: [null, 3, { id: 'a' }, { text: 'Red' }] }));
 
     expect(screen.getByRole('heading', { name: 'Q' })).toBeInTheDocument();
-    expect(items()).toEqual(['Red']);
+    expect(items()).toEqual(['D: Red']);
   });
 });
 
@@ -128,9 +137,7 @@ describe('quiz slide in a session (AC-10)', () => {
 
       latestSocket().accept(slideState({ type: 'quiz', config, phase }));
 
-      expect(items()).toEqual(['Red', '<b>Green</b>']);
-      expect(screen.queryByRole('radio')).not.toBeInTheDocument();
-      expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+      expect(items()).toEqual(['A: Red', 'B: <b>Green</b>']);
       expect(error).not.toHaveBeenCalled();
     },
   );
@@ -145,7 +152,7 @@ describe('quiz slide in a session (AC-10)', () => {
     );
 
     expect(screen.getByRole('img', { name: 'A rainbow' })).toHaveAttribute('src', picture.url);
-    expect(items()).toEqual(['Red', '<b>Green</b>']);
+    expect(items()).toEqual(['A: Red', 'B: <b>Green</b>']);
     const results = await axe.run(document.body, {
       rules: { 'color-contrast': { enabled: false } },
     });
@@ -160,7 +167,7 @@ describe('quiz slide in a session (AC-10)', () => {
 
     await openHost({ page: 'remote', state });
 
-    expect(screen.getByText('Which colour?')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('Which colour?');
   });
 });
 

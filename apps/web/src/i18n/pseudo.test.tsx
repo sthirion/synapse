@@ -32,7 +32,7 @@ import {
   participants,
   stubWidth,
 } from '../test/hostFixtures';
-import { SERVER_NOW, SESSION_ID, lobbyState, slideState } from '../test/liveFixtures';
+import { SERVER_NOW, SESSION_ID, SLIDE_ONE, lobbyState, slideState } from '../test/liveFixtures';
 import { fixtureRoutes } from '../test/liveViewsFixture';
 import { SLIDE_A, fakeEditorApi, image, presentation, slide } from '../test/editorFixtures';
 import { QUIZ_ID, listPath, pageResponse, summary } from '../test/presentationFixtures';
@@ -192,6 +192,39 @@ describe('join and live strings come from the English file', () => {
     arrange();
 
     expect(unwrappedBesides('Team kick-off', 'Ada', 'Welcome', '0:00')).toEqual([]);
+  });
+
+  it('wraps the quiz texts on a phone, from hint to result', async () => {
+    const config = {
+      title: 'Welcome',
+      multiple: true,
+      options: [{ id: 'a', text: 'Kick-off', correct: true }],
+    };
+    const quiz = (
+      seq: number,
+      phase: 'open' | 'results',
+      response: { optionIds: string[] } | null,
+    ) => slideState({ seq, type: 'quiz', config, phase, response });
+    renderApp(`/live/${SESSION_ID}`);
+    latestSocket().accept(quiz(2, 'open', null));
+    const user = userEvent.setup();
+    const data = ['Team kick-off', 'Welcome', 'Kick-off', 'A', ':'];
+
+    await user.click(screen.getByRole('button', { name: marked(en.live.quiz.submit) }));
+    expect(unwrappedBesides(...data)).toEqual([]);
+    await user.click(screen.getByRole('checkbox'));
+    await user.click(screen.getByRole('button', { name: marked(en.live.quiz.submit) }));
+    expect(unwrappedBesides(...data)).toEqual([]);
+    latestSocket().send('state', quiz(3, 'results', { optionIds: ['a'] }));
+    latestSocket().send('feedback', {
+      slideId: SLIDE_ONE,
+      feedback: { correct: false, points: 0 },
+    });
+
+    expect(document.querySelector('.quiz-result')).toHaveTextContent(
+      marked(en.live.quiz.notCorrect),
+    );
+    expect(unwrappedBesides(...data)).toEqual([]);
   });
 
   it.each([
