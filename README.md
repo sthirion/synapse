@@ -3,10 +3,10 @@
 Interactive presentations: a host presents slides live, and the audience joins from a phone with a code
 and a nickname, without an account. synapse is an early-stage open source project.
 
-Hosts can author and run a quiz with a leaderboard and podium: build a presentation from content and
-quiz question slides, then run it live. Live sessions offer a join code, link and QR code, a lobby, the
-host's presenter view and phone remote, the big screen (also on a venue PC through a display link), and
-reconnecting after a dropped connection or a server restart. Poll slides are not built yet.
+Hosts can author and run a quiz with a leaderboard and podium, and polls: build a presentation from
+content, quiz question and poll slides, then run it live. Live sessions offer a join code, link and QR
+code, a lobby, the host's presenter view and phone remote, the big screen (also on a venue PC through a
+display link), and reconnecting after a dropped connection or a server restart.
 
 ## Running a quiz
 
@@ -32,6 +32,21 @@ presentation. The big screens then show the top 5 or the top 3. Moving to anothe
 Totals count revealed questions only. Equal points share a rank and the next rank is skipped; among
 them, the shorter summed answer time is listed first, then the nickname. After a reveal, each phone shows
 the participant's own total and rank.
+
+## Running a poll
+
+In the editor, add "Poll" slides. Each has a question and 2 to 8 options. "Allow several choices" lets
+participants choose more than one. A poll has no correct option, time limit or points, and does not change
+the quiz standings.
+
+In the session, participants vote on their phones. With one choice, tapping an option sends the vote; with
+several, they select options and tap "Vote". They can change a vote while voting is open ("Change vote"
+with several choices), but not withdraw it. "Close answers" ends the voting.
+
+The presenter view shows the results throughout. The big screen shows them live, with the number of voters.
+With "Hide results until revealed" (off by default), it shows only the question, the image, the options and
+the number of votes until "Reveal results". Phones show results only after the reveal, whatever that
+setting says. Percentages are of voters, so with several choices they can total more than 100.
 
 ## Prerequisites
 
@@ -170,9 +185,13 @@ decision, and the live rules in the
 [Live session engine](.github/memorybank/decisions.md#2026-12-25-live-session-engine) decision; scoring
 and standings are in
 [Quiz scoring and standings](.github/memorybank/decisions.md#2026-12-28-quiz-scoring-and-standings).
-There are two examples to follow: `content` (no answers) in `packages/shared/src/slides/content.ts` and
-`apps/web/src/slides/content/`, and `quiz` (scored answers) in `packages/shared/src/slides/quiz.ts` and
-`apps/web/src/slides/quiz/`.
+There are three examples to follow:
+
+- `content` (no answers): `packages/shared/src/slides/content.ts` and `apps/web/src/slides/content/`.
+- `quiz` (scored answers that cannot change): `packages/shared/src/slides/quiz.ts` and
+  `apps/web/src/slides/quiz/`.
+- `poll` (answers without a score that can change while the phase is `open`):
+  `packages/shared/src/slides/poll.ts` and `apps/web/src/slides/poll/`.
 
 1. Define the type in `packages/shared/src/slides/<type>.ts` with `defineSlideType`:
    - `type` and `configVersion: 1`.
@@ -218,8 +237,9 @@ There are two examples to follow: `content` (no answers) in `packages/shared/src
      the type, and, for a type with answers, answers it in a live session.
    - Web unit tests (`*.test.tsx` under `apps/web/src/`): panel, preview, live views, pseudo-locale, axe.
    - An E2E journey in `e2e/` when the type adds a new interaction. A type with answers needs E2E tests
-     of its answer states (open, answered, closed, results) and of the countdown, including an answer
-     kept after a dropped connection and a server restart, and layout and contrast at 320 px.
+     of its answer states (open, answered, closed, results), including an answer kept after a dropped
+     connection and a server restart, and layout and contrast at 320 px; with a time limit, also of the
+     countdown.
 
 ### The live part
 
@@ -293,12 +313,12 @@ Add the module to the list passed to
 `createSlideLiveViewRegistry` in `apps/web/src/slides/liveRegistry.ts`. The app fails at start when a
 shared type has no live views.
 
-| View        | Shown on                       | `config`                | Props                                                                                                                           |
-| ----------- | ------------------------------ | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `BigScreen` | Host's big screen and displays | `displayConfig` output  | `config`, `phase`, `results`, `image`, `imageRetry?`                                                                            |
-| `Audience`  | Phones                         | `audienceConfig` output | `config`, `phase`, `results`, `image`, `answer`, `respond`, `sending`, `sentAnswer?`, `answerRefused?`, `feedback`, `standing?` |
-| `Presenter` | Presenter view                 | The full config         | `config`, `phase`, `results`                                                                                                    |
-| `Remote`    | Phone remote; optional         | The full config         | `config`, `phase`, `results`                                                                                                    |
+| View        | Shown on                       | `config`                | Props                                                                                                                                            |
+| ----------- | ------------------------------ | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `BigScreen` | Host's big screen and displays | `displayConfig` output  | `config`, `phase`, `results`, `image`, `imageRetry?`                                                                                             |
+| `Audience`  | Phones                         | `audienceConfig` output | `config`, `phase`, `results`, `image`, `answer`, `respond`, `sending`, `sentAnswer?`, `answerRefused?`, `answerFailed?`, `feedback`, `standing?` |
+| `Presenter` | Presenter view                 | The full config         | `config`, `phase`, `results`                                                                                                                     |
+| `Remote`    | Phone remote; optional         | The full config         | `config`, `phase`, `results`                                                                                                                     |
 
 - `results` belongs to the current slide and is `null` when there are none; phones get it only in phase
   `results`.
@@ -308,7 +328,8 @@ shared type has no live views.
 - `answer` is the participant's stored answer or `null`, `respond(payload)` sends one and resolves to the
   outcome, `sending` is true while it is under way, and `feedback` is `null` outside phase `results`.
 - `sentAnswer` is the answer on its way, `null` when none is. `answerRefused` says that the server holds an
-  answer to this slide that the phone does not know.
+  answer to this slide that the phone does not know. `answerFailed` is true while an alert says that the
+  last answer was not stored.
 - `standing` is the participant's `{ total, rank, players }` while the current slide is a scored one with
   revealed results, else `null`.
 - `Remote` shows below the remote's move and standings buttons and the title, above the answer buttons;
@@ -316,10 +337,14 @@ shared type has no live views.
 - `answerable: true` says that the phone takes answers, so time, alerts and confirmation stay in view.
 - `title(config)` is optional: a short text for announcements and the remote's heading. It receives the
   audience copy on phones and the full config on the host's pages, so it must work with both.
+- `texts` is optional: a type's own wording, as the message keys `{ open, closed, received }`. `open` and
+  `closed` name the phase in announcements and on the presenter view and remote; phones show `closed` and,
+  for a stored answer, `received`. Without it these texts speak of answers. The poll uses "Voting is
+  open", "Voting is closed" and "Vote received".
 
-The pages show the countdown, and the phone page shows "answers closed", "answer received" and answer
-errors; the views do not. While the host shows the leaderboard or podium, the big screens show it in place
-of `BigScreen`.
+The pages show the countdown, and the phone page shows that answering is closed, that an answer was
+received, and answer errors; the views do not. While the host shows the leaderboard or podium, the big
+screens show it in place of `BigScreen`.
 
 ## License
 

@@ -6,6 +6,7 @@ line under "Unreleased" with each change that users or operators notice.
 ## Unreleased
 
 - Quiz question slides with timed scoring, and a leaderboard and podium on the big screen.
+- Poll slides with one or several choices, live results and an option to hide them until the reveal.
 
 ## 1.0.0 - 2026-12-26
 
