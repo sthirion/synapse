@@ -1004,6 +1004,74 @@ describe('shell strings come from the English file', () => {
     });
   });
 
+  describe('standings', () => {
+    const data = ['Team kick-off', 'Ada', 'Welcome', 'Kick-off', 'Agenda', 'Hello', 'A', ':'];
+    const rest = () =>
+      unwrappedBesides(...data, '482 913', `${window.location.host}/j/482913`).filter(
+        (text) => !/^text: \d+$/.test(text),
+      );
+    const results = { phase: 'results' } as const;
+
+    beforeEach(() => {
+      sockets.length = 0;
+    });
+
+    it('wraps the leaderboard and podium of the big screen', async () => {
+      installFetch({ [EXCHANGE]: () => jsonResponse(200, { sessionId: SESSION_ID }) });
+      renderApp(`/display/${DISPLAY_TOKEN}`);
+      await waitFor(() => expect(sockets.length).toBeGreaterThan(0));
+
+      latestSocket().accept(displaySlide({ ...results, extra: { standings: 'leaderboard' } }));
+      expect(rest()).toEqual([]);
+      latestSocket().send('standings', { view: 'leaderboard', entries: [] });
+      expect(rest()).toEqual([]);
+      latestSocket().send(
+        'state',
+        displaySlide({ seq: 3, ...results, extra: { standings: 'podium' } }),
+      );
+      latestSocket().send('standings', {
+        view: 'podium',
+        entries: [{ rank: 1, nickname: 'Ada', total: 2 }],
+      });
+
+      expect(rest()).toEqual([]);
+    });
+
+    it('wraps total, rank and their announcement on a phone', () => {
+      renderApp(`/live/${SESSION_ID}`);
+      const config = { title: 'Welcome', options: [{ id: 'a', text: 'Kick-off' }] };
+      latestSocket().accept(slideState({ type: 'quiz', config, ...results }));
+
+      latestSocket().send('standings', { total: 1200, rank: 2, players: 4 });
+
+      expect(screen.getByTestId('standing-announcer')).not.toBeEmptyDOMElement();
+      expect(rest()).toEqual([]);
+    });
+
+    it.each(['present', 'remote'] as const)('wraps the controls of the %s page', async (page) => {
+      stubWidth(true);
+      hostRoutes();
+      renderApp(`/w/${ACME_ID}/s/${SESSION_ID}/${page}`);
+      await waitFor(() => expect(sockets.length).toBeGreaterThan(0));
+
+      for (const [seq, standings] of [
+        [2, 'hidden'],
+        [3, 'leaderboard'],
+        [4, 'podium'],
+      ] as const) {
+        const extra = { standings, allowedStandings: ['leaderboard', 'podium'] };
+        const state = hostSlide({ seq, ...results, extra });
+        if (seq === 2) latestSocket().accept(state);
+        else latestSocket().send('state', state);
+        expect(
+          unwrappedBesides(...data, 'Wrap-up', 'Acme', '482 913').filter(
+            (text) => !/^text: \d+$/.test(text),
+          ),
+        ).toEqual([]);
+      }
+    });
+  });
+
   describe('big screen', () => {
     const userData = ['Team kick-off', 'Ada', 'Agenda', 'Hello', '482 913', '0:00'];
     const rest = () => unwrappedBesides(...userData, `${window.location.host}/j/482913`);

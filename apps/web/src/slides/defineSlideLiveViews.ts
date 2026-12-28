@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react';
-import type { ParticipantStateView } from '@synapse/shared';
+import type { ParticipantStandingsEvent, ParticipantStateView } from '@synapse/shared';
 import type { LiveOutcome } from '../hooks/useLiveSession';
 
 type LiveSlide = Extract<ParticipantStateView, { status: 'live' }>['slide'];
@@ -32,6 +32,8 @@ export interface AudienceProps extends BigScreenProps {
   /** The server holds an answer to this slide that is not known here. */
   readonly answerRefused?: boolean;
   readonly feedback: unknown;
+  /** My total and rank at the results; shown by the views of a scored type. */
+  readonly standing?: ParticipantStandingsEvent | null;
 }
 
 export interface SlideLiveViews {

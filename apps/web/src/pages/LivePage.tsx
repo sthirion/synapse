@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { ConnectionBanners } from '../components/live/ConnectionBanners';
 import { Countdown } from '../components/live/Countdown';
 import { HeadingScreen } from '../components/live/HeadingScreen';
+import { StandingAnnouncer } from '../components/live/OwnStanding';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { useLiveSession, type LiveFailure } from '../hooks/useLiveSession';
 import { useSessionAnnouncement } from '../hooks/useSessionAnnouncement';
@@ -121,10 +122,12 @@ function SessionView({ live, views }: SessionViewProps) {
               answerRefused={live.answerRefused}
               results={inResults ? (live.results[slide.id] ?? null) : null}
               feedback={inResults ? (live.feedback[slide.id] ?? null) : null}
+              standing={live.standings}
             />
           ) : null}
         </>
       )}
+      <StandingAnnouncer slideId={slide?.id ?? null} standing={live.standings} />
       <div className={answerable ? 'live-dock' : undefined}>
         {state?.phase === 'closed' && slide ? <p>{t('live.phase.closed')}</p> : null}
         {/* Always mounted, so that the confirmation is announced when it appears. */}

@@ -12,6 +12,7 @@ import {
   CommandAlert,
   ControlButton,
   MoveControls,
+  StandingsControls,
   type Send,
 } from '../components/session/SlideControls';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
@@ -206,6 +207,7 @@ function Presenter({ sessionId, live, onEnded, onAccessFailure, asked }: Present
             <>
               <GoToSlide state={state} send={send} />
               <AnswerControls state={state} send={move} />
+              <StandingsControls state={state} send={move} nextRef={nextRef} />
             </>
           ) : null}
           <BigScreenControls state={state} send={move} />
