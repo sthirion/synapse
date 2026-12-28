@@ -105,6 +105,7 @@ export function OptionRows<Option extends OptionValue>({
   return (
     <fieldset className="option-rows" aria-describedby={describedBy || undefined}>
       <legend>{t('editor.options.legend')}</legend>
+      {markable ? <p className="editor-field__hint">{t('editor.options.correctHint')}</p> : null}
       <ol ref={listRef} className="option-rows__list">
         {options.map((option, index) => {
           const number = index + 1;
@@ -132,7 +133,7 @@ export function OptionRows<Option extends OptionValue>({
                         onChange(options.with(index, { ...option, correct: event.target.checked }))
                       }
                     />
-                    {t('editor.options.correct')}
+                    <span className="compact-text">{t('editor.options.correct')}</span>
                   </label>
                 ) : null}
                 <button
@@ -162,7 +163,8 @@ export function OptionRows<Option extends OptionValue>({
                   disabled={count <= min}
                   onClick={() => remove(index)}
                 >
-                  {t('editor.options.remove')}
+                  <Arrow path="M6.4 5 12 10.6 17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4z" />
+                  <span className="compact-text">{t('editor.options.remove')}</span>
                 </button>
               </div>
             </li>

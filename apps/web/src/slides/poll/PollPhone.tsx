@@ -177,44 +177,52 @@ export function PollAudience({
           <bdi>{question}</bdi>
         </h2>
       ) : null}
-      {phase === 'results' ? (
-        <div ref={target} role="group" aria-labelledby={labelledBy} tabIndex={-1}>
-          {options.length > 0 ? (
-            <PollRows options={options} results={results} mine={stored} labelledBy={labelledBy} />
-          ) : null}
-          <PollVotes results={results} />
-        </div>
-      ) : (
-        <>
-          {multiple && open && options.length > 0 ? <p>{t('live.poll.hint')}</p> : null}
-          {options.length > 0 ? (
-            <OptionsGroup target={target} labelledBy={labelledBy} onFocusLost={onFocusLost}>
-              {options.map((option, index) => (
-                <Choice
-                  // A damaged config may repeat or lack ids, and the list never reorders.
-                  key={index}
-                  option={option}
-                  selected={selected.has(option.id)}
-                  stored={stored.has(option.id)}
-                  locked={locked}
-                  onUse={() => use(option)}
-                />
-              ))}
-            </OptionsGroup>
-          ) : null}
-          {sending ? <p>{t('live.quiz.sending')}</p> : null}
-          {multiple && open && options.length > 0 ? (
-            <VoteButton
-              label={t(answer === null ? 'live.poll.vote' : 'live.poll.change')}
-              disabled={!submittable}
-              onVote={() => {
-                if (submittable) void respond({ optionIds: chosen });
-              }}
-              onFocusLost={onFocusLost}
-            />
-          ) : null}
-        </>
-      )}
+      <div className="stage__sheet">
+        {phase === 'results' ? (
+          <div ref={target} role="group" aria-labelledby={labelledBy} tabIndex={-1}>
+            {options.length > 0 ? (
+              <PollRows
+                options={options}
+                results={results}
+                mine={stored}
+                labelledBy={labelledBy}
+                revealed
+              />
+            ) : null}
+            <PollVotes results={results} />
+          </div>
+        ) : (
+          <>
+            {multiple && open && options.length > 0 ? <p>{t('live.poll.hint')}</p> : null}
+            {options.length > 0 ? (
+              <OptionsGroup target={target} labelledBy={labelledBy} onFocusLost={onFocusLost}>
+                {options.map((option, index) => (
+                  <Choice
+                    // A damaged config may repeat or lack ids, and the list never reorders.
+                    key={index}
+                    option={option}
+                    selected={selected.has(option.id)}
+                    stored={stored.has(option.id)}
+                    locked={locked}
+                    onUse={() => use(option)}
+                  />
+                ))}
+              </OptionsGroup>
+            ) : null}
+            {sending ? <p>{t('live.quiz.sending')}</p> : null}
+            {multiple && open && options.length > 0 ? (
+              <VoteButton
+                label={t(answer === null ? 'live.poll.vote' : 'live.poll.change')}
+                disabled={!submittable}
+                onVote={() => {
+                  if (submittable) void respond({ optionIds: chosen });
+                }}
+                onFocusLost={onFocusLost}
+              />
+            ) : null}
+          </>
+        )}
+      </div>
     </>
   );
 }

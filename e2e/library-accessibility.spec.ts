@@ -48,11 +48,11 @@ test.describe('Library keyboard journey @TEST', () => {
     await expect(item).toBeVisible();
 
     // When / Then: logical order through the toolbar and the card, each stop visibly focused
-    await tabTo(page, page.getByLabel('Search presentations'));
+    await tabTo(page, page.getByRole('button', { name: 'New presentation' }));
     for (const next of [
+      page.getByLabel('Search presentations'),
       page.getByLabel('Sort by'),
-      page.getByRole('button', { name: 'New presentation' }),
-      page.getByRole('link', { name: 'Quiz', exact: true }),
+      page.getByRole('main').getByRole('link', { name: 'Quiz', exact: true }),
       page.getByRole('button', { name: 'Present Quiz', exact: true }),
       actions,
     ]) {

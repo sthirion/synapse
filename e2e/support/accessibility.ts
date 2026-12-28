@@ -54,6 +54,19 @@ export async function allAxeRules(page: Page): Promise<string[]> {
   return axeRules(page, [], () => true);
 }
 
+/**
+ * Paints the glow of `shell.css` in one colour: its peak is the hardest ground for the text on it. An
+ * empty colour brings the glow back.
+ */
+async function paintGlow(page: Page, colour: string): Promise<void> {
+  await page.evaluate((value) => {
+    const root = document.querySelector<HTMLElement>(
+      '#root:has(.app-header), .bigscreen:not(:has(.bigscreen__blank))',
+    );
+    if (root) root.style.background = value;
+  }, colour);
+}
+
 async function axeRules(
   page: Page,
   exclude: readonly string[],
@@ -62,7 +75,9 @@ async function axeRules(
   await waitForSettledPage(page);
   const builder = new AxeBuilder({ page }).withTags(WCAG_22_AA_TAGS);
   for (const selector of exclude) builder.exclude(selector);
-  const results = await builder.analyze();
+  // Axe leaves text on a gradient undecided, which would hide a contrast problem on the glow.
+  await paintGlow(page, 'var(--glow-peak)');
+  const results = await builder.analyze().finally(() => paintGlow(page, ''));
   return results.violations
     .filter((violation) => counts(violation.impact))
     .map(

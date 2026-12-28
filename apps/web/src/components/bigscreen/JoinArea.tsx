@@ -12,7 +12,7 @@ export function JoinArea({ code, locked }: JoinAreaProps) {
   const { t } = useTranslation();
   const path = `/j/${code}`;
   return (
-    <div className="bigscreen__join">
+    <div className="bigscreen__join" data-fit>
       <p>{t('bigScreen.joinCode')}</p>
       <p className="bigscreen__code">{groupCode(code)}</p>
       <p>{t('bigScreen.joinAt')}</p>

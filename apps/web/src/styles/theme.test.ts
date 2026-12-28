@@ -55,6 +55,21 @@ const PAIRS: readonly (readonly [string, string, number])[] = [
   ['--color-danger', '--color-background', NON_TEXT_MINIMUM],
   ['--color-border', '--color-background', NON_TEXT_MINIMUM],
   ['--color-focus', '--color-background', NON_TEXT_MINIMUM],
+  ['--color-text', '--color-surface', TEXT_MINIMUM],
+  ['--color-muted', '--color-surface', TEXT_MINIMUM],
+  ['--color-muted', '--color-background', TEXT_MINIMUM],
+  ['--color-primary', '--color-surface', TEXT_MINIMUM],
+  ['--color-primary', '--color-tint', TEXT_MINIMUM],
+  ['--color-error', '--color-surface', TEXT_MINIMUM],
+  ['--color-success', '--color-background', NON_TEXT_MINIMUM],
+  ['--color-border', '--color-surface', NON_TEXT_MINIMUM],
+  ['--color-focus', '--color-surface', NON_TEXT_MINIMUM],
+  ['--color-live-text', '--color-live', TEXT_MINIMUM],
+  ['--color-text', '--color-sheet', TEXT_MINIMUM],
+  ['--color-muted', '--color-sheet', TEXT_MINIMUM],
+  ['--color-error', '--color-sheet', TEXT_MINIMUM],
+  ['--color-primary', '--color-sheet', TEXT_MINIMUM],
+  ['--color-text', '--color-tint', TEXT_MINIMUM],
 ];
 
 describe('contrastRatio', () => {

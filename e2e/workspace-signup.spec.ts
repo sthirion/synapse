@@ -24,13 +24,16 @@ test.describe('Workspaces after sign-up @TEST', () => {
     await expect(
       page.getByRole('heading', { level: 1, name: 'Presentations', exact: true }),
     ).toBeVisible();
-    await expect(page.getByRole('main').getByText('Personal', { exact: true })).toBeVisible();
+    const switcher = page
+      .getByRole('banner')
+      .getByRole('button', { name: 'Personal', exact: true });
+    await expect(switcher).toBeVisible();
 
     // When
-    await page.getByRole('banner').getByRole('button', { name: 'Personal', exact: true }).click();
+    await switcher.click();
 
     // Then
-    const panelItems = page.getByRole('banner').getByRole('listitem');
+    const panelItems = page.locator('.workspace-switcher__panel').getByRole('listitem');
     await expect(panelItems).toHaveCount(1);
     await expect(panelItems.first()).toContainText('Personal');
     await expect(panelItems.first()).toContainText('Owner');

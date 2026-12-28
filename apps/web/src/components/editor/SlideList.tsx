@@ -3,17 +3,39 @@ import { Accessibility, Feedback } from '@dnd-kit/dom';
 import { DragDropProvider, type DragEndEvent } from '@dnd-kit/react';
 import { isSortable, useSortable } from '@dnd-kit/react/sortable';
 import { MAX_SLIDES_PER_PRESENTATION } from '@synapse/shared';
-import { useId, useMemo, useRef, useState } from 'react';
+import { useId, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { textOf, type EditorSlide } from '../../services/editorModel';
 import { slideEditors } from '../../slides/registry';
+import { AddSlideMenu } from './AddSlideMenu';
+
+const TRASH = 'M9 3h6l1 2h4v2H4V5h4zM6 8h12l-1 13H7zm3 2 .5 9H11l-.4-9zm4.4 0L13 19h1.5l.5-9z';
 
 interface SlideActions {
   readonly onSelect: (slideId: string) => void;
   readonly onDuplicate: (slideId: string) => void;
   readonly onDelete: (slideId: string, button: HTMLButtonElement) => void;
   readonly onMove: (slideId: string, direction: 'up' | 'down') => void;
+}
+
+/** What the slide looks like, without its texts: only shown where the list has room for it. */
+function SlideSketch({ slide }: { readonly slide: EditorSlide }) {
+  const Icon = slideEditors.get(slide.type)?.icon;
+  const { options } = slide.config;
+  return (
+    <span className="slide-sketch" aria-hidden="true">
+      {slide.image ? <img className="slide-sketch__image" src={slide.image.url} alt="" /> : null}
+      {Array.isArray(options)
+        ? options.map((_, index) => <span key={index} className="slide-sketch__option" />)
+        : null}
+      {Icon ? (
+        <span className="slide-sketch__type">
+          <Icon />
+        </span>
+      ) : null}
+    </span>
+  );
 }
 
 interface SlideEntryProps extends SlideActions {
@@ -69,7 +91,10 @@ function SlideEntry({
         onClick={() => onSelect(slide.id)}
       >
         <span className="slide-entry__number">{number}</span>{' '}
-        <span className="slide-entry__label">{label}</span>
+        <span className="slide-entry__thumb">
+          <span className="slide-entry__label">{label}</span>
+          <SlideSketch slide={slide} />
+        </span>
         {slide.ready ? null : (
           <span className="slide-entry__not-ready">
             <Arrow path="M12 3 2 21h20zm-1 6h2v6h-2zm0 8h2v2h-2z" />{' '}
@@ -124,7 +149,10 @@ function SlideEntry({
               if (!duplicating) onDuplicate(slide.id);
             }}
           >
-            {duplicating ? t('editor.list.adding') : t('editor.list.duplicate')}
+            <Arrow path="M9 9h11v11H9zm-2 6H4V4h11v3h-2V6H6v7h1z" />
+            <span className="compact-text">
+              {duplicating ? t('editor.list.adding') : t('editor.list.duplicate')}
+            </span>
           </button>
           <button
             type="button"
@@ -132,7 +160,8 @@ function SlideEntry({
             aria-label={t('editor.list.deleteSlide', { n: number })}
             onClick={(event) => onDelete(slide.id, event.currentTarget)}
           >
-            {t('editor.list.delete')}
+            <Arrow path={TRASH} />
+            <span className="compact-text">{t('editor.list.delete')}</span>
           </button>
         </div>
       ) : null}
@@ -174,8 +203,6 @@ export function SlideList({
 }: SlideListProps) {
   const { t } = useTranslation();
   const id = useId();
-  const [menuOpen, setMenuOpen] = useState(false);
-  const addRef = useRef<HTMLButtonElement>(null);
   const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
   const count = slides.length;
   // Slides still on their way count against the limit.
@@ -289,42 +316,7 @@ export function SlideList({
       )}
       {editable ? (
         <div className="slide-add">
-          <button
-            ref={addRef}
-            type="button"
-            className="button button--primary"
-            data-focus="add"
-            aria-expanded={menuOpen}
-            aria-describedby={full ? hintId : undefined}
-            aria-disabled={adding ? 'true' : undefined}
-            disabled={full && !adding}
-            onClick={() => {
-              if (!adding) setMenuOpen((open) => !open);
-            }}
-          >
-            {adding ? t('editor.list.adding') : t('editor.list.add')}
-          </button>
-          {menuOpen && !full && !adding ? (
-            <ul className="slide-add__types">
-              {slideEditors.list().map((module) => (
-                <li key={module.type}>
-                  <button
-                    type="button"
-                    className="button button--secondary"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      const trigger = addRef.current;
-                      if (!trigger) return;
-                      trigger.focus();
-                      onAdd(module.type, trigger);
-                    }}
-                  >
-                    <module.icon /> {t(module.labelKey)}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          ) : null}
+          <AddSlideMenu adding={adding} full={full} hintId={hintId} onAdd={onAdd} />
           {full ? (
             <p id={hintId} className="editor-field__hint">
               {t('editor.limit', { max: MAX_SLIDES_PER_PRESENTATION })}

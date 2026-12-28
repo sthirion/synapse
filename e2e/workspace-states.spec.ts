@@ -53,9 +53,21 @@ async function show(page: Page, world: MockWorld, path: string): Promise<string[
   return unmocked;
 }
 
-/** The library of a workspace without presentations, under the long workspace name. */
+/**
+ * The library of a workspace without presentations, with the long workspace name in full: above the
+ * page, or in the side menu where there is one.
+ */
 async function expectLibraryOf(page: Page): Promise<void> {
-  await expect(page.getByRole('main').getByText(LONG_WORKSPACE_NAME)).toBeVisible();
+  const sideMenu = page.locator('.app-header--side');
+  const name = page.getByRole('main').or(sideMenu).getByText(LONG_WORKSPACE_NAME);
+  await expect(name.filter({ visible: true })).toHaveCount(1);
+  expect(
+    await name
+      .filter({ visible: true })
+      .evaluate(
+        (element) => element.scrollWidth <= element.clientWidth || element.clientWidth === 0,
+      ),
+  ).toBe(true);
   await expect(page.getByText('There are no presentations here yet.')).toBeVisible();
 }
 

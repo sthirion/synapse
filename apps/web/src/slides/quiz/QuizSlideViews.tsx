@@ -48,8 +48,8 @@ function Result({ answered, feedback }: ResultProps) {
   if (own) verdict = t(own.correct ? 'live.quiz.correct' : 'live.quiz.notCorrect');
   return (
     <>
-      <p>{verdict}</p>
-      <p>{t('live.quiz.points', { count: own?.points ?? 0 })}</p>
+      <p className="quiz-result__verdict">{verdict}</p>
+      <p className="quiz-result__points">{t('live.quiz.points', { count: own?.points ?? 0 })}</p>
     </>
   );
 }
@@ -158,49 +158,51 @@ export function QuizAudience({
           <Result answered={answer !== null} feedback={feedback} />
         ) : null}
       </div>
-      {/* Outside the status area: a change of only the number of players is not announced. */}
-      {revealed && standing ? <OwnStanding standing={standing} /> : null}
-      {multiple && phase === 'open' && answer === null && options.length > 0 ? (
-        <p>{t('live.quiz.hint')}</p>
-      ) : null}
-      {options.length > 0 ? (
-        <ul
-          className="quiz-options"
-          role="list"
-          aria-labelledby={question ? questionId : undefined}
-        >
-          {options.map((option) => (
-            <li key={option.letter}>
-              <Choice
-                option={option}
-                multiple={multiple}
-                chosen={mine.has(option.id)}
-                correct={revealed && option.correct}
-                checked={locked ? mine.has(option.id) : selected.has(option.id)}
-                locked={locked}
-                onUse={() => use(option)}
-              />
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      {sending ? <p>{t('live.quiz.sending')}</p> : null}
-      {nothingSelected && !locked ? (
-        <p ref={reveal} role="alert" className="form__error quiz-alert">
-          {t('live.quiz.selectOne')}
-        </p>
-      ) : null}
-      {multiple && options.length > 0 ? (
-        <button
-          type="button"
-          className="button button--primary quiz-submit"
-          aria-disabled={locked || undefined}
-          data-answer-control
-          onClick={submit}
-        >
-          {t('live.quiz.submit')}
-        </button>
-      ) : null}
+      <div className="stage__sheet">
+        {/* Outside the status area: a change of only the number of players is not announced. */}
+        {revealed && standing ? <OwnStanding standing={standing} /> : null}
+        {multiple && phase === 'open' && answer === null && options.length > 0 ? (
+          <p>{t('live.quiz.hint')}</p>
+        ) : null}
+        {options.length > 0 ? (
+          <ul
+            className="quiz-options"
+            role="list"
+            aria-labelledby={question ? questionId : undefined}
+          >
+            {options.map((option) => (
+              <li key={option.letter}>
+                <Choice
+                  option={option}
+                  multiple={multiple}
+                  chosen={mine.has(option.id)}
+                  correct={revealed && option.correct}
+                  checked={locked ? mine.has(option.id) : selected.has(option.id)}
+                  locked={locked}
+                  onUse={() => use(option)}
+                />
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {sending ? <p>{t('live.quiz.sending')}</p> : null}
+        {nothingSelected && !locked ? (
+          <p ref={reveal} role="alert" className="form__error quiz-alert">
+            {t('live.quiz.selectOne')}
+          </p>
+        ) : null}
+        {multiple && options.length > 0 ? (
+          <button
+            type="button"
+            className="button button--primary quiz-submit"
+            aria-disabled={locked || undefined}
+            data-answer-control
+            onClick={submit}
+          >
+            {t('live.quiz.submit')}
+          </button>
+        ) : null}
+      </div>
     </>
   );
 }
@@ -214,7 +216,7 @@ export function QuizBigScreen({ config, phase, results, image, imageRetry = 0 }:
   const shown = quizResults(results);
   const revealed = phase === 'results';
   return (
-    <div className="live-slide live-slide--quiz">
+    <div className="live-slide live-slide--quiz" data-fit>
       <Question text={question} id={questionId} className="live-slide__title" />
       {image ? <BigScreenImage key={image.url} image={image} retry={imageRetry} /> : null}
       {options.length > 0 ? (
@@ -249,10 +251,12 @@ interface HostOptionsProps {
   readonly results: unknown;
   readonly labelledBy?: string;
   readonly label?: string;
+  /** A bar per option; the presenter view has the room. */
+  readonly bars?: boolean;
 }
 
 /** For the host: the correct options and the live counts. */
-function HostOptions({ config, results, labelledBy, label }: HostOptionsProps) {
+function HostOptions({ config, results, labelledBy, label, bars = false }: HostOptionsProps) {
   const options = letteredOptions(config);
   const shown = quizResults(results);
   if (options.length === 0) return null;
@@ -265,6 +269,7 @@ function HostOptions({ config, results, labelledBy, label }: HostOptionsProps) {
             {option.correct ? <CorrectMark /> : null}{' '}
             <OptionCount count={shown.countFor(option.id)} />
           </span>
+          {bars ? <OptionBar option={option} results={shown} /> : null}
         </li>
       ))}
     </ul>
@@ -278,6 +283,7 @@ export function QuizPresenter({ config, results }: PresenterProps) {
     <>
       <Question text={question} id={questionId} />
       <HostOptions
+        bars
         config={config}
         results={results}
         labelledBy={question ? questionId : undefined}

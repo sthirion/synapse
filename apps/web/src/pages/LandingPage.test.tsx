@@ -1,7 +1,7 @@
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { installFetch, requestsBesidesSession, signedOut } from '../test/fetchMock';
+import { installFetch, requestsBesidesSession, signedInAs, signedOut } from '../test/fetchMock';
 import { renderApp } from '../test/renderApp';
 
 function mainLink(name: string) {
@@ -16,6 +16,19 @@ describe('LandingPage', () => {
     expect(mainLink('Join a session')).toHaveAttribute('href', '/join');
     expect(mainLink('Sign in')).toHaveAttribute('href', '/signin');
     await screen.findAllByRole('link', { name: 'Sign in' });
+  });
+
+  it('offers a signed-in host the way into the workspace instead of sign-in', async () => {
+    installFetch({ 'GET /api/me': signedInAs('Ada') });
+
+    renderApp('/');
+
+    expect(
+      await within(screen.getByRole('main')).findByRole('link', { name: 'Enter' }),
+    ).toHaveAttribute('href', '/w');
+    expect(mainLink('Join a session')).toHaveAttribute('href', '/join');
+    expect(screen.queryByRole('link', { name: 'Sign in' })).not.toBeInTheDocument();
+    expect(screen.getByText(/enter your workspace to host/)).toBeInTheDocument();
   });
 
   it('sets the document title to Synapse', async () => {

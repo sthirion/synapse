@@ -92,7 +92,8 @@ for (const [label, viewport] of [
       await expect(slideNumber(page, 'Waiting to start')).toBeVisible();
       await expect(
         slideNumber(page, `${session.code.slice(0, 3)} ${session.code.slice(3)}`),
-      ).toBeVisible();
+      ).toHaveCount(2);
+      await expect(page.getByRole('img', { name: 'QR code to join this session' })).toBeVisible();
       await expect(slideNumber(page, LONG_SLIDE_TITLE)).toBeVisible();
       await expect(slideNumber(page, 'Nobody has joined yet.')).toBeVisible();
       await expect(slideNumber(page, 'Participants: 0')).toBeVisible();

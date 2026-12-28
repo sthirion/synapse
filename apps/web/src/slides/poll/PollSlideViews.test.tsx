@@ -57,6 +57,8 @@ const withRows = [
   '<b>Two</b>  2 100%',
   ...texts.slice(2).map((text) => `${text}  0 0%`),
 ];
+const withWinner = withRows.with(1, '<b>Two</b>  Most votes 2 100%');
+const rowsIn = (phase: Phase) => (phase === 'results' ? withWinner : withRows);
 
 beforeEach(() => {
   sockets.length = 0;
@@ -80,7 +82,7 @@ describe('poll live views', () => {
 
     expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('<i>Where?</i>');
     expect(screen.getByRole('list')).toHaveAccessibleName('<i>Where?</i>');
-    expect(items()).toEqual(withRows);
+    expect(items()).toEqual(rowsIn(phase));
     expect(widths().slice(0, 3)).toEqual(['50%', '100%', '0%']);
     expect(screen.getByText('Votes: 2')).toBeInTheDocument();
     expect(screen.getByRole('img', { name: 'A map' })).toBeInTheDocument();
@@ -127,7 +129,24 @@ describe('poll live views', () => {
   it('shows hidden results at the reveal', () => {
     render(bigScreen(hiding, 'results'));
 
-    expect(items()).toEqual(withRows);
+    expect(items()).toEqual(withWinner);
+  });
+
+  it.each([
+    [
+      'marks every option that shares the most votes',
+      { answered: 4, counts: { o0: 2, o2: 2, o3: 1 } },
+      ['One', 'Three'],
+    ],
+    ['marks no option without votes', { answered: 0, counts: {} }, []],
+    ['marks no option for unreadable results', 'x', []],
+  ])('%s', (_name, results, marked) => {
+    render(bigScreen(config, 'results', results));
+
+    const top = screen.queryAllByText('Most votes').map((mark) => mark.closest('li'));
+    expect(top.map((row) => row?.querySelector('.quiz-option__label')?.textContent)).toEqual(
+      marked,
+    );
   });
 
   it.each([undefined, 'false', null])('hides results when hideResults is %s (AC-15)', (value) => {
@@ -139,7 +158,7 @@ describe('poll live views', () => {
   it.each(PHASES)('shows rows to the host in %s whatever hideResults is (AC-11)', (phase) => {
     render(presenter(hiding, phase));
 
-    expect(items()).toEqual(withRows);
+    expect(items()).toEqual(rowsIn(phase));
   });
 
   it.each([

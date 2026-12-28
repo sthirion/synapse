@@ -119,7 +119,7 @@ describe('Library list', () => {
 
     const cards = screen.getAllByRole('heading', { level: 2 }).map((item) => item.textContent);
     expect(cards).toEqual(['Quiz', 'Talk']);
-    expect(screen.getByRole('link', { name: 'Quiz' })).toHaveAttribute(
+    expect(within(screen.getByRole('main')).getByRole('link', { name: 'Quiz' })).toHaveAttribute(
       'href',
       `/w/${ACME_ID}/p/${QUIZ_ID}`,
     );
@@ -140,7 +140,9 @@ describe('Library list', () => {
       },
     });
 
-    expect(screen.getByRole('link', { name: '<b>x</b>' })).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('main')).getByRole('link', { name: '<b>x</b>' }),
+    ).toBeInTheDocument();
     expect(document.querySelector('b')).toBeNull();
     expect(screen.getByText('0 slides')).toBeInTheDocument();
     expect(document.querySelector('time')?.parentElement?.textContent).toMatch(
@@ -183,7 +185,9 @@ describe('Library list', () => {
     failing = false;
     await user.click(screen.getByRole('button', { name: 'Try again' }));
 
-    expect(await screen.findByRole('link', { name: 'Quiz' })).toBeInTheDocument();
+    expect(
+      await within(screen.getByRole('main')).findByRole('link', { name: 'Quiz' }),
+    ).toBeInTheDocument();
   });
 
   it('reports a refused list once and adds no page error', async () => {
@@ -253,7 +257,9 @@ describe('Search and sort', () => {
 
     await user.selectOptions(screen.getByLabelText('Sort by'), 'Title (A to Z)');
 
-    expect(await screen.findByRole('link', { name: 'Talk' })).toBeInTheDocument();
+    expect(
+      await within(screen.getByRole('main')).findByRole('link', { name: 'Talk' }),
+    ).toBeInTheDocument();
     expect(region('status')).toHaveTextContent('1 presentation found');
     expect(router.state.location.search).toBe('?q=cafe&sort=title');
   });
@@ -272,7 +278,9 @@ describe('Search and sort', () => {
 
     expect(box).toHaveAccessibleDescription('Search up to 120 characters.');
     expect(router.state.location.search).toBe('?q=cafe');
-    expect(screen.getByRole('link', { name: 'Quiz' })).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('main')).getByRole('link', { name: 'Quiz' }),
+    ).toBeInTheDocument();
     expect(requestsTo(fetchMock, LIST)).toBe(0);
   });
 
@@ -285,7 +293,9 @@ describe('Search and sort', () => {
 
     fireEvent.change(box, { target: { value: title } });
 
-    expect(await screen.findByRole('link', { name: 'Smiles' })).toBeInTheDocument();
+    expect(
+      await within(screen.getByRole('main')).findByRole('link', { name: 'Smiles' }),
+    ).toBeInTheDocument();
     expect(new URLSearchParams(router.state.location.search).get('q')).toBe(title);
     expect(box).not.toHaveAttribute('aria-invalid');
   });
@@ -334,8 +344,12 @@ describe('Search and sort', () => {
 
     expect(box).toHaveValue('');
     expect(router.state.location.search).toBe('');
-    expect(await screen.findByRole('link', { name: 'Quiz' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Talk' })).toBeInTheDocument();
+    expect(
+      await within(screen.getByRole('main')).findByRole('link', { name: 'Quiz' }),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('main')).getByRole('link', { name: 'Talk' }),
+    ).toBeInTheDocument();
   });
 
   it.each(['?sort=size', `?q=${'x'.repeat(121)}`])(
@@ -358,7 +372,9 @@ describe('Search and sort', () => {
 
     await user.click(screen.getByRole('button', { name: 'Clear search' }));
 
-    expect(await screen.findByRole('link', { name: 'Quiz' })).toBeInTheDocument();
+    expect(
+      await within(screen.getByRole('main')).findByRole('link', { name: 'Quiz' }),
+    ).toBeInTheDocument();
     expect(screen.getByLabelText('Search presentations')).toHaveFocus();
     expect(screen.getByLabelText('Search presentations')).toHaveValue('');
   });
@@ -377,7 +393,9 @@ describe('Paging', () => {
 
     await user.click(more());
 
-    await waitFor(() => expect(screen.getByRole('link', { name: 'Talk' })).toHaveFocus());
+    await waitFor(() =>
+      expect(within(screen.getByRole('main')).getByRole('link', { name: 'Talk' })).toHaveFocus(),
+    );
     expect(screen.getAllByRole('heading', { level: 2 })).toHaveLength(2);
     expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
   });
@@ -436,10 +454,14 @@ describe('Paging', () => {
     );
     const visible = () => more().parentElement?.querySelector('.form__error');
     expect(visible()).toHaveTextContent('We could not load more presentations.');
-    expect(screen.getByRole('link', { name: 'Quiz' })).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('main')).getByRole('link', { name: 'Quiz' }),
+    ).toBeInTheDocument();
     failing = false;
     await user.click(more());
-    expect(await screen.findByRole('link', { name: 'Talk' })).toBeInTheDocument();
+    expect(
+      await within(screen.getByRole('main')).findByRole('link', { name: 'Talk' }),
+    ).toBeInTheDocument();
     expect(visible()).toBeNull();
   });
 
@@ -580,7 +602,9 @@ describe('Rename', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(bodiesSentTo(fetchMock, RENAME)).toEqual([{ title: 'Final quiz' }]);
     expect(sentVersions()).toEqual(['4']);
-    expect(await screen.findByRole('link', { name: 'Final quiz' })).toBeInTheDocument();
+    expect(
+      await within(screen.getByRole('main')).findByRole('link', { name: 'Final quiz' }),
+    ).toBeInTheDocument();
     expect(actionsOf('Final quiz')).toHaveFocus();
     expect(region('status')).toHaveTextContent('Presentation renamed.');
     expect(invalidate).toHaveBeenCalledWith({ queryKey: QUERY_KEYS.presentations(ACME_ID) });
@@ -659,7 +683,7 @@ describe('Rename', () => {
     });
     await choose(user, 'Rename');
     await save(user, 'Final quiz');
-    await screen.findByRole('link', { name: 'Talk' });
+    await within(screen.getByRole('main')).findByRole('link', { name: 'Talk' });
 
     expect(within(dialog()).getByRole('alert')).toHaveTextContent(
       'Someone changed this presentation meanwhile. Check the title and save again.',
@@ -746,7 +770,9 @@ describe('Duplicate', () => {
 
     await choose(user, 'Duplicate');
 
-    expect(await screen.findByRole('link', { name: 'Copy of Quiz' })).toBeInTheDocument();
+    expect(
+      await within(screen.getByRole('main')).findByRole('link', { name: 'Copy of Quiz' }),
+    ).toBeInTheDocument();
     expect(region('status')).toHaveTextContent('"Copy of Quiz" created.');
     expect(bodiesSentTo(fetchMock, DUPLICATE)).toEqual([undefined]);
     expect(actionsOf()).toHaveFocus();
@@ -994,7 +1020,9 @@ describe('Archive and restore', () => {
     await choose(user, 'Archive');
 
     await waitFor(() =>
-      expect(screen.queryByRole('link', { name: 'Quiz' })).not.toBeInTheDocument(),
+      expect(
+        within(screen.getByRole('main')).queryByRole('link', { name: 'Quiz' }),
+      ).not.toBeInTheDocument(),
     );
     expect(bodiesSentTo(fetchMock, ARCHIVE)).toEqual([undefined]);
     expect(region('status')).toHaveTextContent('"Quiz" moved to the archive.');
@@ -1178,7 +1206,9 @@ describe('Permissions', () => {
   it('gives a viewer no actions in the archive', async () => {
     await openArchive({ role: 'viewer' });
 
-    expect(screen.getByRole('link', { name: 'Quiz' })).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('main')).getByRole('link', { name: 'Quiz' }),
+    ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Actions for/ })).not.toBeInTheDocument();
   });
 

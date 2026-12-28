@@ -5,7 +5,7 @@ import { UserMenu } from './UserMenu';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher';
 
 /** The signed-in menu, or a "Sign in" link (not on `/signin`, where the form is the only control). */
-export function HeaderAuth() {
+export function HeaderAuth({ switcher = true }: { readonly switcher?: boolean }) {
   const { t } = useTranslation();
   const session = useCurrentUser();
   const { pathname } = useLocation();
@@ -14,7 +14,7 @@ export function HeaderAuth() {
   if (session.status === 'signedIn') {
     return (
       <>
-        <WorkspaceSwitcher />
+        {switcher ? <WorkspaceSwitcher /> : null}
         <UserMenu displayName={session.user.displayName} />
       </>
     );

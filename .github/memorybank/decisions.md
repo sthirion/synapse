@@ -2,6 +2,28 @@
 
 Decisions that shape the features and stories. Newest first. Dates in UTC.
 
+## 2026-12-28: Big screen, themes and the poll winner
+
+- **The big screen is dark in both themes:** it carries the deep blue glow whatever the theme, because it
+  runs in rooms with a projector. Only its sheets follow the system theme of the computer that shows it.
+- **Text as large as fits:** the big screen starts with its largest text and steps down until nothing is cut
+  off. The smallest step holds the longest texts a slide allows. An image keeps at least 240 units first.
+- **The join page fills the screen:** before the start the big screen and the host view show the code and
+  the QR code as large as they fit, for the back of the room.
+- **"Most votes" only after the reveal:** the winning option of a poll is marked on the big screen, phones
+  and host view once the results are revealed, so that it does not sway voters. Ties are all marked, a poll
+  without votes marks none, and the options keep their order.
+
+## 2026-12-28: The leaderboard is a step of its own
+
+- **"Next" shows it:** after a quiz question's results are revealed, "Next" shows the leaderboard and only
+  the press after that moves on; after the last question the podium follows the leaderboard. As a separate
+  button it was easy to miss. The host can still show and hide both by hand.
+- **Only after a reveal:** a question skipped without a reveal goes straight to the next slide, because its
+  answers give no points.
+- **Not after polls:** a poll gives no points, so the standings would be the same as before it.
+- **The web client decides the order:** the server's `next` command still moves to the next slide.
+
 ## 2026-12-28: Polls
 
 - **No scores, time limit or weighting:** a poll asks what the room thinks, so there is no right answer to

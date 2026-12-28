@@ -29,6 +29,9 @@ The presenter view and the remote offer "Show leaderboard" while the current sli
 with revealed results, and "Show podium" only when that is also the last quiz question of the
 presentation. The big screens then show the top 5 or the top 3. Moving to another slide hides them.
 
+"Next" includes them: after the reveal of a quiz question it shows the leaderboard, after the last question
+also the podium, and only then moves on. A question that was not revealed is left without a leaderboard.
+
 Totals count revealed questions only. Equal points share a rank and the next rank is skipped; among
 them, the shorter summed answer time is listed first, then the nickname. After a reveal, each phone shows
 the participant's own total and rank.
@@ -46,7 +49,8 @@ with several choices), but not withdraw it. "Close answers" ends the voting.
 The presenter view shows the results throughout. The big screen shows them live, with the number of voters.
 With "Hide results until revealed" (off by default), it shows only the question, the image, the options and
 the number of votes until "Reveal results". Phones show results only after the reveal, whatever that
-setting says. Percentages are of voters, so with several choices they can total more than 100.
+setting says. After the reveal, "Most votes" marks the winning option, or all that tie.
+Percentages are of voters, so with several choices they can total more than 100.
 
 ## Prerequisites
 
@@ -325,6 +329,9 @@ shared type has no live views.
 - `image` is `{ url, width, height, alt, decorative }` or `null`. `imageRetry` grows when the connection
   returns, so that a failed image can be loaded again; only the big screens pass it. The presenter
   view draws the slide's image itself.
+- The big screen shows text as large as fits: it lowers the CSS property `--fit` from 1 to 0 until no element
+  with `data-fit` is cut off. A `BigScreen` view puts `data-fit` on its root and writes its sizes in
+  `bigscreen.css` with `--fit`; at 0 the longest texts of the type must fit.
 - `answer` is the participant's stored answer or `null`, `respond(payload)` sends one and resolves to the
   outcome, `sending` is true while it is under way, and `feedback` is `null` outside phase `results`.
 - `sentAnswer` is the answer on its way, `null` when none is. `answerRefused` says that the server holds an

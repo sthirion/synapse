@@ -65,7 +65,7 @@ test.describe('Workspace keyboard journeys @TEST', () => {
 
     // Then
     await expect(button).toHaveAttribute('aria-expanded', 'true');
-    await expect(banner.getByRole('listitem')).toHaveCount(2);
+    await expect(banner.locator('.workspace-switcher__panel').getByRole('listitem')).toHaveCount(2);
 
     // When
     const stops: TabStop[] = [];
@@ -89,7 +89,7 @@ test.describe('Workspace keyboard journeys @TEST', () => {
 
     // When
     await page.keyboard.press('Enter');
-    await expect(banner.getByRole('listitem')).toHaveCount(2);
+    await expect(banner.locator('.workspace-switcher__panel').getByRole('listitem')).toHaveCount(2);
     await page.keyboard.press('Tab');
     await expect(banner.getByRole('link', { name: /^Personal/ })).toBeFocused();
     await page.keyboard.press('Enter');
@@ -100,7 +100,7 @@ test.describe('Workspace keyboard journeys @TEST', () => {
       'aria-expanded',
       'false',
     );
-    await expect(banner.getByRole('listitem')).toHaveCount(0);
+    await expect(banner.locator('.workspace-switcher__panel').getByRole('listitem')).toHaveCount(0);
   });
 
   test('the owner invites, changes a role and removes a member with the keyboard only', async ({

@@ -15,7 +15,7 @@ export function QuizPreview({ config, image, variant }: PreviewProps) {
         <div className="preview-frame__text">
           {question ? <p className="preview-frame__title">{question}</p> : null}
           {options.length > 0 ? (
-            <ul className="preview-frame__options">
+            <ul className="preview-frame__options preview-frame__options--lettered">
               {options.map((option, index) => (
                 <li key={option.id}>
                   {option.text || t('editor.preview.option', { n: index + 1 })}
