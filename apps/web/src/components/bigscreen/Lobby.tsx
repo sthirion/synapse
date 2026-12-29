@@ -1,5 +1,7 @@
 import type { DisplayParticipantsEvent, HostParticipantsEvent } from '@synapse/shared';
+import { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useFit } from '../../hooks/useFit';
 import { JoinArea } from './JoinArea';
 
 export const MAX_NAMES = 40;
@@ -46,14 +48,16 @@ interface LobbyProps {
 }
 
 export function Lobby({ title, code, locked, participants }: LobbyProps) {
+  const ref = useRef<HTMLDivElement>(null);
+  useFit(ref);
   return (
-    <div className="bigscreen__lobby">
-      <h1 className="bigscreen__title">
+    <div className="bigscreen__lobby" ref={ref}>
+      <h1 className="bigscreen__title" data-fit>
         <bdi>{title}</bdi>
       </h1>
-      <div className="bigscreen__columns">
+      <div className="bigscreen__columns" data-fit>
         {code === null ? null : <JoinArea code={code} locked={locked} />}
-        <div className="bigscreen__people">
+        <div className="bigscreen__people" data-fit>
           {participants ? <Joined participants={participants} /> : null}
         </div>
       </div>

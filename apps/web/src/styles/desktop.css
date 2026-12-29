@@ -1,0 +1,900 @@
+/*
+ * The desktop layouts of the host's pages: library, editor and presenter view. The other files are
+ * written for a phone first; everything here needs a wide window, and the audience never sees it.
+ */
+
+@media (min-width: 64rem) {
+  .presentation-list {
+    grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr));
+  }
+
+  .presentation-card__title a {
+    color: var(--color-text);
+    text-decoration: none;
+  }
+
+  .presentation-card__title a:hover {
+    color: var(--color-primary);
+    text-decoration: underline;
+  }
+
+  .presentation-card {
+    flex-flow: row wrap;
+    align-content: flex-start;
+  }
+
+  .presentation-card > :is(h2, p) {
+    flex: 0 0 100%;
+  }
+
+  .presentation-card__detail {
+    color: var(--color-muted);
+  }
+
+  .active-sessions__item {
+    flex-flow: row wrap;
+    gap: 0 var(--space-3);
+    align-items: center;
+  }
+
+  .active-sessions__item .button {
+    margin-left: auto;
+  }
+
+  .active-sessions__title::before {
+    display: inline-block;
+    width: 0.625rem;
+    height: 0.625rem;
+    margin-right: 0.625rem;
+    content: '';
+    background: var(--color-signal);
+    border-radius: 50%;
+  }
+}
+
+/* Editor: slides, stage and settings side by side; each pane scrolls on its own. */
+@media (min-width: 68.75rem) {
+  .content:has(.editor) {
+    max-width: none;
+  }
+
+  .content:has(.editor) > .workspace-name {
+    display: none;
+  }
+
+  .editor > :not(.editor__bar, .editor__columns, .visually-hidden, dialog) {
+    margin: var(--space-1) 1.25rem;
+  }
+
+  .editor__bar {
+    flex-wrap: nowrap;
+    padding: 0.375rem 1.25rem;
+    margin: 0;
+    border-color: var(--color-line);
+  }
+
+  .editor__title {
+    flex: 0 1 32rem;
+  }
+
+  .editor__title label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .editor__bar .editor__title input {
+    font-size: 1.25rem;
+    font-weight: 700;
+    border: 1px solid var(--color-border);
+  }
+
+  .editor__status {
+    color: var(--color-muted);
+    white-space: nowrap;
+  }
+
+  .editor__bar > .button {
+    margin-left: auto;
+  }
+
+  .editor__columns {
+    grid-template-rows: auto 1fr;
+    grid-template-columns: 16rem minmax(0, 1fr) 23rem;
+    gap: var(--space-2);
+    padding: 0 1.25rem 1.25rem 0.25rem;
+    align-items: stretch;
+  }
+
+  .editor__columns > .editor__list {
+    grid-row: 1 / 3;
+    padding: var(--space-2) var(--space-2) 0 var(--space-1);
+    border-radius: 1.625rem;
+  }
+
+  .editor__columns > .slide-preview {
+    grid-row: 1;
+    grid-column: 2;
+    width: 100%;
+    padding: 1.25rem 1.5rem;
+    border-radius: 1.625rem;
+  }
+
+  .editor__main,
+  .slide-editor {
+    display: contents;
+  }
+
+  .slide-editor__settings,
+  .editor__notes {
+    grid-row: 1 / 3;
+    grid-column: 3;
+    gap: 1.25rem;
+    padding: 1.375rem;
+    border-radius: 1.625rem;
+  }
+
+  .slide-editor__notes {
+    grid-row: 2;
+    grid-column: 2;
+    width: 100%;
+    padding: var(--space-2) 1.5rem 1.25rem;
+    border-radius: 1.625rem;
+  }
+
+  /* Slide list */
+  .slide-list {
+    gap: 0.75rem;
+  }
+
+  .slide-entry {
+    position: relative;
+    gap: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .slide-entry__select {
+    align-items: flex-start;
+    gap: 0.375rem;
+    padding: 0;
+    font-size: 0.8125rem;
+    border: 0;
+  }
+
+  .slide-entry__number {
+    flex: none;
+    width: 1.5rem;
+    padding-top: 0.25rem;
+    font-weight: 600;
+    color: var(--color-muted);
+    text-align: right;
+  }
+
+  .slide-entry__thumb {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    justify-content: center;
+    aspect-ratio: 16 / 9;
+    padding: 0.625rem;
+    overflow: hidden;
+    line-height: 1.3;
+    background: var(--color-background);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius);
+  }
+
+  .slide-entry__select:hover .slide-entry__thumb {
+    border-color: var(--color-primary);
+  }
+
+  .slide-entry__select[aria-current='true'] .slide-entry__thumb {
+    border-color: var(--color-primary);
+    box-shadow: 0 0 0 1px var(--color-primary);
+  }
+
+  .slide-entry__label {
+    display: -webkit-box;
+    flex: none;
+    overflow: hidden;
+    font-weight: 600;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  .slide-entry__not-ready {
+    position: absolute;
+    top: 1.75rem;
+    left: 0.375rem;
+  }
+
+  .slide-sketch {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.25rem;
+    min-height: 0;
+  }
+
+  .slide-sketch__option {
+    height: 0.5rem;
+    background: var(--color-line);
+    border-radius: 0.125rem;
+  }
+
+  .slide-sketch__image {
+    grid-column: 1 / 3;
+    max-width: 100%;
+    max-height: 2.5rem;
+    object-fit: contain;
+    object-position: left;
+  }
+
+  .slide-sketch__type {
+    position: absolute;
+    top: 0.25rem;
+    right: 0.375rem;
+    display: inline-flex;
+    color: var(--color-muted);
+  }
+
+  .slide-sketch__type .icon {
+    width: 1rem;
+    height: 1rem;
+  }
+
+  .slide-entry__actions {
+    flex-wrap: nowrap;
+    gap: 0;
+    justify-content: space-between;
+    margin-left: 1.875rem;
+  }
+
+  .editor :is(.slide-entry__actions, .option-row__actions) :is(.icon-button, .button) {
+    min-width: var(--tap-target);
+    min-height: var(--tap-target);
+    padding: 0;
+    color: var(--color-muted);
+    background: transparent;
+    border: 0;
+  }
+
+  .editor :is(.slide-entry__actions, .option-row__actions) :is(.icon-button, .button):hover {
+    color: var(--color-text);
+    background: var(--color-tint);
+  }
+
+  .slide-entry__action .icon,
+  .option-row__actions .button .icon {
+    display: block;
+  }
+
+  .slide-entry__actions .compact-text,
+  .option-row__actions .compact-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .slide-add {
+    padding: var(--space-1) 0 var(--space-2) 1.875rem;
+  }
+
+  .slide-add__menu,
+  .slide-add__button {
+    width: 100%;
+  }
+
+  /* Stage */
+  .slide-preview__tabs {
+    width: fit-content;
+    padding: 0.1875rem;
+    margin: 0 auto var(--space-2);
+    background: var(--color-line);
+    border-radius: 0.625rem;
+  }
+
+  .slide-preview__tabs .button {
+    min-height: 2.25rem;
+    padding: 0 var(--space-2);
+    color: var(--color-text);
+    background: transparent;
+    border-color: transparent;
+  }
+
+  .slide-preview__tabs [aria-selected='true'] {
+    background: var(--color-background);
+  }
+
+  .preview-frame {
+    background: var(--color-background);
+    border: 1px solid var(--color-line);
+    box-shadow: 0 0.75rem 2rem rgb(0 0 0 / 12%);
+  }
+
+  .preview-frame--screen {
+    container-type: inline-size;
+    padding: 4%;
+  }
+
+  .preview-frame--screen .preview-frame__title {
+    margin-bottom: 0.75em;
+    font-size: clamp(1.25rem, 4.6cqi, 3.25rem);
+    line-height: 1.2;
+  }
+
+  .preview-frame--screen .preview-frame__body {
+    font-size: clamp(1rem, 2.6cqi, 1.75rem);
+  }
+
+  .preview-frame--screen .preview-frame__options {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5em;
+    padding: 0;
+    font-size: clamp(1rem, 2.8cqi, 1.875rem);
+    list-style: none;
+    counter-reset: option;
+  }
+
+  .preview-frame--screen .preview-frame__options li {
+    padding: 0.4em 0.7em;
+    border: 2px solid var(--color-border);
+    border-radius: 0.4em;
+    counter-increment: option;
+  }
+
+  .preview-frame--screen .preview-frame__options--lettered li::before {
+    margin-right: 0.5em;
+    font-weight: 700;
+    content: counter(option, upper-alpha);
+  }
+
+  /* Settings */
+  .editor input[type='file'] {
+    font: inherit;
+  }
+
+  .editor input[type='text'],
+  .editor textarea {
+    border-width: 1px;
+  }
+
+  .editor-field__count,
+  .editor-field__hint {
+    color: var(--color-muted);
+  }
+
+  .slide-editor__settings > .editor-field {
+    position: relative;
+  }
+
+  .slide-editor__settings > .editor-field > .editor-field__count {
+    position: absolute;
+    top: 0;
+    right: 0;
+  }
+
+  .option-rows,
+  .editor-image {
+    padding: 0;
+    border: 0;
+  }
+
+  .editor-image {
+    padding: var(--space-2);
+    border: 1px dashed var(--color-border);
+  }
+
+  .option-rows > legend,
+  .editor-image > legend {
+    padding: 0;
+    font-weight: 600;
+  }
+
+  .editor-image > legend {
+    padding: 0 0.375rem;
+  }
+
+  .option-rows > p {
+    margin: 0;
+  }
+
+  .option-rows__list {
+    gap: var(--space-1);
+  }
+
+  .option-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) repeat(3, auto);
+    gap: 0.25rem;
+    align-items: start;
+  }
+
+  .option-row:has(.option-row__correct) {
+    grid-template-columns: auto minmax(0, 1fr) repeat(3, auto);
+  }
+
+  .option-row .editor-field label,
+  .option-row .editor-field__count {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .option-row .editor-field {
+    position: relative;
+    grid-row: 1;
+  }
+
+  .option-row:has(.option-row__correct) .editor-field {
+    grid-column: 2;
+  }
+
+  .option-row__actions {
+    display: contents;
+  }
+
+  .option-row__correct {
+    position: relative;
+    grid-row: 1;
+    grid-column: 1;
+    margin-right: 0.25rem;
+  }
+
+  .option-row__correct input {
+    accent-color: var(--color-success);
+  }
+
+  .option-row__actions > * {
+    grid-row: 1;
+  }
+}
+
+/* A mouse needs less room than a finger. */
+@media (min-width: 68.75rem) and (hover: hover) and (pointer: fine) {
+  .editor__columns {
+    --tap-target: 2.25rem;
+  }
+
+  .editor__columns :is(.slide-entry__actions, .option-row__actions) {
+    --tap-target: 2rem;
+  }
+
+  .editor .option-row__actions :is(.icon-button, .button, .option-row__correct) {
+    min-height: 2.625rem;
+  }
+
+  /* The tools of a slide that is not selected appear over its lower edge. */
+  .slide-entry:not(:has([aria-current='true'])) .slide-entry__actions {
+    position: absolute;
+    right: 1px;
+    bottom: 1px;
+    left: 0;
+    background: var(--color-background);
+    border-top: 1px solid var(--color-line);
+    border-radius: 0 0 var(--radius) var(--radius);
+    opacity: 0;
+  }
+
+  .slide-entry:is(:hover, :focus-within) .slide-entry__actions {
+    opacity: 1;
+  }
+}
+
+/* A window that is too low scrolls as a page instead. */
+@media (min-width: 68.75rem) and (min-height: 37.5rem) {
+  #root:has(.editor) {
+    height: 100vh;
+    height: 100dvh;
+  }
+
+  #root:has(.editor) .app-main {
+    height: 100%;
+    min-height: 0;
+  }
+
+  .content:has(.editor) {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+
+  .editor {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .editor__columns {
+    flex: 1;
+    grid-template-rows: minmax(0, 1fr) auto;
+    min-height: 0;
+  }
+
+  .slide-list,
+  .slide-preview,
+  .slide-editor__settings,
+  .editor__notes {
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  /* Only the slides scroll: "Add slide" stays in view, and its menu may leave the pane. */
+  .editor__list {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .slide-list {
+    padding: 0.25rem;
+    margin: -0.25rem -0.25rem 0;
+  }
+}
+
+/* Presenter view: what is on, the controls under it, what comes next beside it. */
+@media (min-width: 64rem) {
+  .app-header:has(~ .app-main .presenter) {
+    display: none;
+  }
+
+  .app-main:has(.presenter) {
+    min-height: 100vh;
+  }
+
+  #root:has(.presenter) .app-main {
+    padding: 0;
+  }
+
+  .content:has(.presenter) {
+    max-width: none;
+  }
+
+  .content:has(.presenter) > .live-banner {
+    margin: var(--space-1) 1.5rem;
+  }
+
+  .presenter p {
+    margin: 0;
+  }
+
+  .presenter__bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.5rem;
+    align-items: center;
+    padding: 1.125rem 1.75rem 0.5rem;
+  }
+
+  .presenter__bar h1 {
+    flex: 1 1 16rem;
+    min-width: 0;
+    margin: 0;
+    font-size: 1.25rem;
+  }
+
+  .presenter__bar .host-back {
+    color: inherit;
+    white-space: nowrap;
+  }
+
+  .presenter__bar .host-controls {
+    flex-wrap: nowrap;
+    margin: 0;
+  }
+
+  .presenter__bar .host-control.host-control {
+    padding-inline: 1.25rem;
+    white-space: nowrap;
+    background: var(--glow-panel);
+  }
+
+  .presenter__bar p:has(.presenter__code) {
+    line-height: 1.1;
+    text-align: right;
+  }
+
+  .presenter__bar p > span:has(+ .presenter__code) {
+    display: block;
+    font-size: 0.8125rem;
+  }
+
+  .presenter__columns {
+    grid-template-columns: minmax(0, 1fr) minmax(18rem, 24rem);
+    gap: var(--space-2);
+    padding: 0.75rem 1.25rem 1.25rem;
+  }
+
+  .presenter__main,
+  .presenter__side {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .presenter__stage {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: 0.5rem 0.25rem 0.25rem;
+  }
+
+  .presenter__stage > :is(h2, p, .presenter__stats) {
+    margin-inline: 0.5rem;
+  }
+
+  .presenter__stage > :is(.quiz-options, .live-body, .standings) {
+    flex: 1 0 auto;
+    padding: 1.5rem;
+    border-radius: 1.625rem;
+  }
+
+  /* Before the start: how to join, large enough for a room that sees this window. */
+  .presenter__lobby {
+    display: grid;
+    flex: 1;
+    place-items: center;
+    padding: 1.5rem;
+    border-radius: 1.625rem;
+  }
+
+  .presenter__lobby .bigscreen__join {
+    display: grid;
+    grid-template-rows: 1fr auto auto auto auto 1fr;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: clamp(1.5rem, 4vw, 4rem);
+    width: auto;
+    max-width: 100%;
+    padding: 0;
+    font-size: 1.25rem;
+    text-align: left;
+  }
+
+  .presenter__lobby .bigscreen__qr {
+    grid-row: 1 / -1;
+    grid-column: 1;
+    width: min(50vh, calc(55vw - 22rem));
+    height: min(50vh, calc(55vw - 22rem));
+    margin: 0;
+  }
+
+  .presenter__lobby .bigscreen__join p {
+    grid-column: 2;
+    overflow-wrap: anywhere;
+  }
+
+  .presenter__lobby .bigscreen__join p:nth-child(1) {
+    grid-row: 2;
+  }
+
+  .presenter__lobby .bigscreen__join p:nth-child(2) {
+    grid-row: 3;
+  }
+
+  .presenter__lobby .bigscreen__join p:nth-child(3) {
+    grid-row: 4;
+  }
+
+  .presenter__lobby .bigscreen__join p:nth-child(4) {
+    grid-row: 5;
+  }
+
+  .presenter__lobby .bigscreen__join .bigscreen__code {
+    margin-bottom: 1rem;
+    font-size: clamp(2.5rem, calc(8vw - 2.5rem), 6.5rem);
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.1;
+    white-space: nowrap;
+  }
+
+  .presenter__stage .live-countdown p {
+    display: flex;
+    flex-direction: column-reverse;
+    font-size: 0.9375rem;
+    font-weight: 400;
+  }
+
+  .presenter__stage .live-countdown p:first-child span:last-child {
+    font-size: 3.5rem;
+    font-weight: 700;
+    line-height: 1;
+  }
+
+  .presenter__stats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 2rem;
+    align-items: baseline;
+    font-size: 1.5rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .presenter__stage h2 {
+    margin: 0;
+    font-size: clamp(1.5rem, 2.4vw, 2.25rem);
+    line-height: 1.2;
+  }
+
+  .presenter__stage .quiz-options {
+    gap: 0.75rem;
+    margin: 0;
+    font-size: 1.125rem;
+  }
+
+  .presenter__stage .quiz-option {
+    padding: 0.75rem 1rem;
+    font-weight: 600;
+    background: var(--color-surface);
+    border: 1px solid #858c99;
+    border-radius: 1.125rem;
+  }
+
+  .presenter__stage .standings__heading {
+    margin: 0 0 var(--space-2);
+  }
+
+  .presenter__stage .standings__list {
+    gap: 0.75rem;
+    align-items: stretch;
+  }
+
+  .presenter__stage .standings .standings__entry {
+    gap: var(--space-2);
+    width: 100%;
+    min-height: 0;
+    padding: 0.875rem 1.25rem;
+    font-size: 1.25rem;
+    font-weight: 600;
+    background: var(--color-surface);
+    border: 1px solid #858c99;
+    border-radius: 1.125rem;
+  }
+
+  .presenter__stage .standings .standings__entry--first {
+    font-size: 1.5rem;
+    background: var(--color-tint);
+    border-color: var(--color-primary);
+  }
+
+  .presenter__stage .quiz-bar {
+    flex: 0 0 100%;
+    height: 1rem;
+    margin: 0;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: 0.25rem;
+  }
+
+  /* In a poll row the bar stands below the numbers, in a column. */
+  .presenter__stage .poll-row .quiz-bar {
+    flex: none;
+  }
+
+  .presenter__stage .live-image {
+    max-height: 40vh;
+    object-fit: contain;
+    object-position: left;
+  }
+
+  .presenter__controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    align-items: center;
+  }
+
+  .presenter__controls > :is(.host-controls, .host-goto) {
+    margin: 0;
+  }
+
+  /* The move buttons, and an error under them. */
+  .presenter__controls > .host-controls:first-child .host-control {
+    min-height: 3.5rem;
+    font-size: 1.125rem;
+  }
+
+  .presenter__controls > .form__error:not(:empty) {
+    flex: 1 0 100%;
+    order: -1;
+  }
+
+  .presenter__controls > .form__error:empty {
+    display: none;
+  }
+
+  .presenter__side h2 {
+    font-size: 1rem;
+  }
+
+  .presenter__side .live-body {
+    font-size: 1.125rem;
+  }
+
+  .presenter__side ul:not(.participants__list) {
+    padding-left: 1.25rem;
+    margin: 0 0 var(--space-1);
+  }
+
+  .participants .participants__list {
+    gap: 0;
+    margin: 0;
+  }
+
+  .participants__item {
+    padding: 0.125rem 0;
+    border-color: var(--color-line);
+  }
+
+  .participants__item .button {
+    padding: 0 var(--space-1);
+    font-size: 0.875rem;
+    color: var(--color-muted);
+    background: transparent;
+    border-color: transparent;
+  }
+
+  .participants__item .button:hover {
+    color: var(--color-text);
+    border-color: var(--color-border);
+  }
+}
+
+@media (min-width: 64rem) and (hover: hover) and (pointer: fine) {
+  .participants {
+    --tap-target: 2rem;
+  }
+}
+
+@media (min-width: 64rem) and (min-height: 40rem) {
+  .app-main:has(.presenter) {
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+  }
+
+  .content:has(.presenter) {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+
+  .presenter {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .presenter__columns {
+    flex: 1;
+    grid-template-rows: minmax(0, 1fr);
+    align-items: stretch;
+    min-height: 0;
+  }
+
+  .presenter__stage {
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  .presenter__side {
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  .presenter__side > section {
+    flex: none;
+  }
+}

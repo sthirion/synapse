@@ -37,3 +37,14 @@ export function pollResults(results: unknown): PollShownResults {
     countFor: (optionId) => countOf(recordOf(counts)[optionId]),
   };
 }
+
+/** The options with the most votes: several when they tie, none without a vote. */
+export function mostVoted(
+  options: readonly PollViewOption[],
+  { countFor }: PollShownResults,
+): ReadonlySet<string> {
+  const most = Math.max(0, ...options.map(({ id }) => countFor(id) ?? 0));
+  return new Set(
+    most === 0 ? [] : options.flatMap(({ id }) => (countFor(id) === most ? [id] : [])),
+  );
+}

@@ -5,9 +5,10 @@ import {
   type HostStateView,
   type SlideRegistry,
 } from '@synapse/shared';
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
+import { useFit } from '../../hooks/useFit';
 import { useLiveSession } from '../../hooks/useLiveSession';
 import type { SlideLiveViews } from '../../slides/defineSlideLiveViews';
 import { slideLiveViews, type SlideLiveViewRegistry } from '../../slides/liveRegistry';
@@ -68,6 +69,17 @@ interface LoadedProps {
   readonly definitions: SlideRegistry;
 }
 
+/** The current slide beside the time and the join area, with its text as large as fits. */
+function SlideFrame({ children }: { readonly children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useFit(ref);
+  return (
+    <div className="bigscreen__slide" ref={ref}>
+      {children}
+    </div>
+  );
+}
+
 function Loaded({ role, live, state, module, definitions }: LoadedProps) {
   const { t } = useTranslation();
   const reconnections = useReconnections(live.reconnecting);
@@ -101,11 +113,11 @@ function Loaded({ role, live, state, module, definitions }: LoadedProps) {
   const counting = phase === 'open' && state.deadline !== null;
 
   return (
-    <div className="bigscreen__slide">
+    <SlideFrame>
       <h1 className="visually-hidden">
         <bdi>{state.title}</bdi>
       </h1>
-      <div className="bigscreen__view">
+      <div className="bigscreen__view" data-fit>
         {state.standings === 'hidden' ? (
           <module.BigScreen
             key={slide.id}
@@ -131,7 +143,7 @@ function Loaded({ role, live, state, module, definitions }: LoadedProps) {
           {code === null ? null : <JoinArea code={code} locked={state.joinLocked} />}
         </div>
       ) : null}
-    </div>
+    </SlideFrame>
   );
 }
 

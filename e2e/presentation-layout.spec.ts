@@ -94,7 +94,15 @@ async function expectFocusNotObscured(page: Page): Promise<void> {
       control: element.outerHTML.slice(0, 80),
       hasBar: bar !== null,
       inViewport: box.bottom > 0 && box.top < innerHeight && box.right > 0 && box.left < innerWidth,
-      covered: !!barBox && !bar?.contains(element) && top >= barBox.top && bottom <= barBox.bottom,
+      // The skip link lies over the bar: what counts is which of the two is painted on top.
+      covered:
+        !!barBox &&
+        !bar?.contains(element) &&
+        top >= barBox.top &&
+        bottom <= barBox.bottom &&
+        !element.contains(
+          document.elementFromPoint((box.left + box.right) / 2, (top + bottom) / 2),
+        ),
       outline: getComputedStyle(element).outlineStyle,
     };
   });

@@ -20,7 +20,7 @@ import { watchForProblems } from './support/console';
 import { tabTo } from './support/keyboard';
 import { hasHorizontalOverflow, MIN_TAP_TARGET, PHONE } from './support/layout';
 import { hostSession, type HostedSession } from './support/live';
-import { expectAccessibleState, expectUncovered, scrollTo } from './support/phone';
+import { expectAccessibleState, expectUncovered, FONTS, scrollTo, setFont } from './support/phone';
 import { expectImageLoaded, SQUARE_IMAGE } from './support/presentations';
 import { seedQuizDeck, type QuizSeed } from './support/quiz';
 import {
@@ -532,12 +532,15 @@ test.describe('Live quiz round @TEST', () => {
     const screens = [hostScreen, venue.page];
     const expectAllUncut = async (screen: Page) => {
       await expect(qrCode(screen)).toBeVisible();
-      await expectUncut(
-        screen.locator(
-          '.live-slide--quiz h2, .quiz-option, .quiz-option__label, .quiz-option__marks, ' +
-            '.quiz-mark, .quiz-answered',
-        ),
-      );
+      for (const font of [...FONTS].reverse()) {
+        await setFont(screen, font);
+        await expectUncut(
+          screen.locator(
+            '.live-slide--quiz h2, .quiz-option, .quiz-option__label, .quiz-option__marks, ' +
+              '.quiz-mark, .quiz-answered',
+          ),
+        );
+      }
       await expectNoSideOverflow(screen.locator('.live-slide--quiz h2, .quiz-option'));
       await expectTextSizes(screen);
       await expectNoScroll(screen);

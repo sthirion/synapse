@@ -2,6 +2,7 @@ import { useId, useRef, useState, type SubmitEvent } from 'react';
 import { joinCodeSchema } from '@synapse/shared';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router';
+import { Stage } from '../components/live/Stage';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 
 interface JoinFormProps {
@@ -63,9 +64,9 @@ export function JoinPage() {
   const { code } = useParams();
   useDocumentTitle(t('join.title'));
   return (
-    <>
+    <Stage art>
       <h1>{t('join.heading')}</h1>
       <JoinForm key={code ?? ''} initialCode={code ?? ''} />
-    </>
+    </Stage>
   );
 }

@@ -7,7 +7,7 @@ export function ContentAudience({ config }: AudienceProps) {
   const { t } = useTranslation();
   const title = contentText(config, 'title');
   return (
-    <div className="live-card">
+    <div className="live-card stage__card">
       <p>{t('live.content.lookAtScreen')}</p>
       {title ? (
         <h2>

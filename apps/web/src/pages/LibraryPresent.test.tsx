@@ -60,7 +60,7 @@ async function open(
   });
   const user = userEvent.setup();
   const rendered = renderApp(`/w/${ACME_ID}${path}`);
-  await screen.findByRole('link', { name: 'Quiz' });
+  await within(screen.getByRole('main')).findByRole('link', { name: 'Quiz' });
   return { user, fetchMock, ...rendered };
 }
 

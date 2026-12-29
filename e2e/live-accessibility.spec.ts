@@ -213,7 +213,7 @@ test.describe('Run and join a session with the keyboard only @TEST', () => {
     await expect(bigScreenHeading(screen)).toHaveText('The host has blanked the screen');
 
     // When the dialog is opened and confirmed
-    await walkTo(presenter, control(presenter, 'End session'));
+    await walkTo(presenter, control(presenter, 'End session'), { key: 'Shift+Tab' });
     await presenter.keyboard.press('Enter');
     const dialog = presenter.getByRole('dialog', { name: 'End this session?' });
     await expect(dialog).toBeVisible();

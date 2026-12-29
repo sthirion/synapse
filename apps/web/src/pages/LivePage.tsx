@@ -6,6 +6,7 @@ import { ConnectionBanners } from '../components/live/ConnectionBanners';
 import { Countdown } from '../components/live/Countdown';
 import { HeadingScreen } from '../components/live/HeadingScreen';
 import { StandingAnnouncer } from '../components/live/OwnStanding';
+import { Stage } from '../components/live/Stage';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { useLiveSession, type LiveFailure } from '../hooks/useLiveSession';
 import { useSessionAnnouncement } from '../hooks/useSessionAnnouncement';
@@ -94,49 +95,73 @@ function SessionView({ live, views }: SessionViewProps) {
 
   return (
     <>
-      <ConnectionBanners reconnecting={live.reconnecting} outOfDate={outOfDate} />
-      {!state ? (
-        <>
-          <h1>{t('live.heading')}</h1>
-          <p>{t('live.connecting')}</p>
-        </>
-      ) : !slide ? (
-        <>
-          <h1>
-            <bdi>{state.title}</bdi>
-          </h1>
-          <p>{t('live.lobby.joined')}</p>
-          <p>
-            <span>{t('live.lobby.nickname')}</span> <bdi>{state.me.nickname}</bdi>
-          </p>
-          <p>{t('live.lobby.waiting')}</p>
-        </>
-      ) : (
-        <>
-          <h1 className="visually-hidden">
-            <bdi>{state.title}</bdi>
-          </h1>
-          {module ? (
-            <module.Audience
-              key={slide.id}
-              config={slide.config}
-              image={slide.image}
-              phase={state.phase}
-              answer={state.me.response}
-              respond={live.respond}
-              sending={live.sending}
-              sentAnswer={live.sentAnswer}
-              answerRefused={live.answerRefused}
-              answerFailed={answerError !== null}
-              results={inResults ? (live.results[slide.id] ?? null) : null}
-              feedback={inResults ? (live.feedback[slide.id] ?? null) : null}
-              standing={live.standings}
-            />
-          ) : null}
-        </>
-      )}
+      <div className="stage__slide">
+        <div className="stage__banners">
+          <ConnectionBanners reconnecting={live.reconnecting} outOfDate={outOfDate} />
+        </div>
+        {!state ? (
+          <>
+            <h1 className="stage__title">{t('live.heading')}</h1>
+            <div className="stage__card">
+              <p>{t('live.connecting')}</p>
+            </div>
+          </>
+        ) : !slide ? (
+          <>
+            <h1 className="stage__title">
+              <bdi>{state.title}</bdi>
+            </h1>
+            <div className="stage__lobby">
+              <p className="stage__big">{t('live.lobby.joined')}</p>
+              <div className="stage__card">
+                <span
+                  className="stage__avatar"
+                  aria-hidden="true"
+                  data-initial={[...state.me.nickname][0]?.toUpperCase()}
+                />
+                <p className="stage__nickname">
+                  <span>{t('live.lobby.nickname')}</span> <bdi>{state.me.nickname}</bdi>
+                </p>
+                <p className="stage__waiting">{t('live.lobby.waiting')}</p>
+              </div>
+            </div>
+          </>
+        ) : (
+          <>
+            <h1 className="stage__title">
+              <bdi>{state.title}</bdi>
+            </h1>
+            {module ? (
+              <module.Audience
+                key={slide.id}
+                config={slide.config}
+                image={slide.image}
+                phase={state.phase}
+                answer={state.me.response}
+                respond={live.respond}
+                sending={live.sending}
+                sentAnswer={live.sentAnswer}
+                answerRefused={live.answerRefused}
+                answerFailed={answerError !== null}
+                results={inResults ? (live.results[slide.id] ?? null) : null}
+                feedback={inResults ? (live.feedback[slide.id] ?? null) : null}
+                standing={live.standings}
+              />
+            ) : null}
+          </>
+        )}
+        {/* Beside the question, and in view while the page scrolls. */}
+        <div className="stage__time">
+          <Countdown
+            phase={state?.phase ?? 'idle'}
+            deadline={state?.deadline ?? null}
+            serverNow={state?.serverNow ?? 0}
+            receivedAt={live.receivedAt}
+          />
+        </div>
+      </div>
       <StandingAnnouncer slideId={slide?.id ?? null} standing={live.standings} />
-      <div className={answerable ? 'live-dock' : undefined}>
+      <div className={answerable ? 'live-dock stage__dock' : 'stage__note'}>
         {state?.phase === 'closed' && slide ? <p>{t(texts.closed)}</p> : null}
         {/* Always mounted, so that the confirmation is announced when it appears. */}
         <div role="status">{slide && received ? <p>{t(texts.received)}</p> : null}</div>
@@ -146,12 +171,6 @@ function SessionView({ live, views }: SessionViewProps) {
             {t(ANSWER_MESSAGES[answerError.error] ?? 'live.answer.failed')}
           </p>
         ) : null}
-        <Countdown
-          phase={state?.phase ?? 'idle'}
-          deadline={state?.deadline ?? null}
-          serverNow={state?.serverNow ?? 0}
-          receivedAt={live.receivedAt}
-        />
       </div>
     </>
   );
@@ -174,12 +193,12 @@ function LiveSession({ sessionId, views }: LiveSessionProps) {
   else screen = <SessionView live={live} views={views} />;
 
   return (
-    <>
+    <Stage art={live.ending !== null}>
       <p role="status" className="visually-hidden" data-testid="announcer">
         {live.ending ? '' : announcement}
       </p>
       {screen}
-    </>
+    </Stage>
   );
 }
 
@@ -190,6 +209,12 @@ interface LivePageProps {
 export function LivePage({ views = slideLiveViews }: LivePageProps) {
   const { sessionId } = useParams();
   const parsed = z.uuid().safeParse(sessionId);
-  if (!parsed.success) return <NotJoined />;
+  if (!parsed.success) {
+    return (
+      <Stage art>
+        <NotJoined />
+      </Stage>
+    );
+  }
   return <LiveSession key={parsed.data} sessionId={parsed.data} views={views} />;
 }
