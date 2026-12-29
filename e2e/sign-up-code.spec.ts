@@ -81,6 +81,32 @@ function signUpByApi(context: BrowserContext, baseURL: string, host: Host, signU
   });
 }
 
+/**
+ * An owner signs up with the code, confirms, creates a workspace and invites a fresh address.
+ * Returns that person's own context and the invitation link sent to them.
+ */
+async function invitedPerson(
+  server: OwnServer,
+  newClientContext: (options: { baseURL: string }) => Promise<BrowserContext>,
+) {
+  const code = await startWithCode(server);
+  const { baseURL } = server;
+  const ownerContext = await newClientContext({ baseURL });
+  const owner = newHostIdentity();
+  expect((await signUpByApi(ownerContext, baseURL, owner, code)).status()).toBe(200);
+  const ownerPage = await ownerContext.newPage();
+  const ownerLink = await waitForMailLink(ownerContext.request, owner.email, 'verify-email');
+  await confirmFromLink(ownerPage, ownerLink, owner.password);
+  await expect(userMenuButton(ownerPage, owner.displayName)).toBeVisible();
+  const api = { request: ownerContext.request, baseURL };
+  const workspace = await createWorkspace(api);
+  const invitee = newHostIdentity();
+  await inviteByApi(api, workspace.id, invitee.email, 'editor');
+  const context = await newClientContext({ baseURL });
+  const invitation = await waitForMailLink(context.request, invitee.email, 'workspace-invitation');
+  return { workspace, invitee, context, invitation };
+}
+
 async function expectAccessibleInBothFonts(page: Page): Promise<void> {
   for (const font of FONTS) {
     await setFont(page, font);
@@ -249,27 +275,9 @@ test.describe('Sign-up with a code @TEST', () => {
     newClientContext,
   }) => {
     // Given
-    const code = await startWithCode(ownServer);
-    const ownerContext = await newClientContext({ baseURL: ownServer.baseURL });
-    const ownerPage = await ownerContext.newPage();
-    const owner = newHostIdentity();
-    await openSignUp(ownerPage);
-    await fillAccount(ownerPage, owner);
-    await codeField(ownerPage).fill(code);
-    await createAccount(ownerPage).click();
-    await expect(ownerPage).toHaveURL(/\/signup\/check-email$/);
-    const ownerLink = await waitForMailLink(ownerContext.request, owner.email, 'verify-email');
-    await confirmFromLink(ownerPage, ownerLink, owner.password);
-    await expect(userMenuButton(ownerPage, owner.displayName)).toBeVisible();
-    const api = { request: ownerContext.request, baseURL: ownServer.baseURL };
-    const workspace = await createWorkspace(api);
-    const invitee = newHostIdentity();
-    await inviteByApi(api, workspace.id, invitee.email, 'editor');
-    const context = await newClientContext({ baseURL: ownServer.baseURL });
-    const invitation = await waitForMailLink(
-      context.request,
-      invitee.email,
-      'workspace-invitation',
+    const { workspace, invitee, context, invitation } = await invitedPerson(
+      ownServer,
+      newClientContext,
     );
     const page = await context.newPage();
     await page.goto(invitation);
@@ -327,24 +335,7 @@ test.describe('Sign-up with a code @TEST', () => {
     newClientContext,
   }) => {
     // Given
-    const code = await startWithCode(ownServer);
-    const ownerContext = await newClientContext({ baseURL: ownServer.baseURL });
-    const owner = newHostIdentity();
-    await signUpByApi(ownerContext, ownServer.baseURL, owner, code);
-    const ownerPage = await ownerContext.newPage();
-    const ownerLink = await waitForMailLink(ownerContext.request, owner.email, 'verify-email');
-    await confirmFromLink(ownerPage, ownerLink, owner.password);
-    await expect(userMenuButton(ownerPage, owner.displayName)).toBeVisible();
-    const api = { request: ownerContext.request, baseURL: ownServer.baseURL };
-    const workspace = await createWorkspace(api);
-    const invitee = newHostIdentity();
-    await inviteByApi(api, workspace.id, invitee.email, 'editor');
-    const context = await newClientContext({ baseURL: ownServer.baseURL });
-    const invitation = await waitForMailLink(
-      context.request,
-      invitee.email,
-      'workspace-invitation',
-    );
+    const { invitee, context, invitation } = await invitedPerson(ownServer, newClientContext);
     const token = new URL(invitation).pathname.split('/').at(-1) ?? '';
     const page = await context.newPage();
     await openSignUp(page, `/signup?next=${encodeURIComponent(`/invite/${token}`)}`);

@@ -569,10 +569,18 @@ describe('SignUpPage with a sign-up code and an invitation', () => {
       expect(code).not.toBeRequired();
       expect(code).not.toHaveAttribute('aria-required');
 
+      await paste(user, CODE, 'example-code-123');
       await submit(user);
 
       await waitFor(() => expect(requestsTo(fetchMock, SIGN_UP)).toBe(2));
-      expect(bodiesSentTo(fetchMock, SIGN_UP)[1]).not.toHaveProperty('signUpCode');
+      expect(bodiesSentTo(fetchMock, SIGN_UP)[1]).toHaveProperty('signUpCode', 'example-code-123');
+
+      // The field is optional here: emptied again, it sends no code.
+      await user.clear(screen.getByLabelText(CODE));
+      await user.click(await screen.findByRole('button', { name: 'Create account' }));
+
+      await waitFor(() => expect(requestsTo(fetchMock, SIGN_UP)).toBe(3));
+      expect(bodiesSentTo(fetchMock, SIGN_UP)[2]).not.toHaveProperty('signUpCode');
     },
   );
 
@@ -646,6 +654,7 @@ describe('SignUpPage without a usable options answer', () => {
       await submit(user);
 
       expect(await screen.findByText('Something went wrong. Try again.')).toBeVisible();
+      expect(bodiesSentTo(fetchMock, SIGN_UP)[1]).toHaveProperty('signUpCode', 'example-code-123');
       expect(screen.getByLabelText(CODE)).toHaveValue('example-code-123');
     },
   );
