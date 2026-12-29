@@ -5,6 +5,8 @@ line under "Unreleased" with each change that users or operators notice.
 
 ## Unreleased
 
+- The check mark next to "Correct" on quiz slides is level with the word.
+
 ## 1.2.0 - 2026-12-29
 
 - Poll slides with one or several choices, live results and an option to hide them until the reveal.

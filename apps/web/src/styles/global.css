@@ -780,7 +780,8 @@ main:focus {
   fill: none;
   stroke: currentcolor;
   stroke-width: 4;
-  vertical-align: middle;
+  /* Centres the tick on the capital letters; `middle` centres on lowercase ones and sits low. */
+  vertical-align: -0.14em;
 }
 
 .quiz-result {
