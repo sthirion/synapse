@@ -5,11 +5,16 @@ line under "Unreleased" with each change that users or operators notice.
 
 ## Unreleased
 
-- Quiz question slides with timed scoring, and a leaderboard and podium on the big screen.
+## 1.2.0 - 2026-12-29
+
 - Poll slides with one or several choices, live results and an option to hide them until the reveal.
 - A new design with a logo and a side menu, and an editor and presenter view laid out for desktop screens.
 - Larger text on the big screen, a large join code and QR code before the start, and restyled phone pages.
 - Operators can set `SIGNUP_CODE`, so that a new account needs the code or a pending invitation.
+
+## 1.1.0 - 2026-12-29
+
+- Quiz question slides with timed scoring, and a leaderboard and podium on the big screen.
 
 ## 1.0.0 - 2026-12-26
 

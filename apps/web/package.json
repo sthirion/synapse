@@ -1,6 +1,6 @@
 {
   "name": "@synapse/web",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -12,7 +12,7 @@
   "dependencies": {
     "@dnd-kit/dom": "0.5.4",
     "@dnd-kit/react": "0.5.4",
-    "@synapse/shared": "1.0.0",
+    "@synapse/shared": "1.2.0",
     "@tanstack/react-query": "^5.108.10",
     "i18next": "^27.2.17",
     "qrcode": "^1.5.4",
