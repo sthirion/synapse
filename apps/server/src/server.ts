@@ -13,6 +13,7 @@ import { runMigrations } from './db/migrate.js';
 import { openSqlite } from './db/sqlite.js';
 import { EmailSendLimiter, SignInThrottle } from './auth/limits.js';
 import { createConfiguredPasswordPolicy } from './auth/password-policy.js';
+import { SignUpCodeLimiter, signUpModeOf } from './auth/sign-up-gate.js';
 import { createImageCleanupJob } from './images/image-cleanup-job.js';
 import { configureSharp } from './images/image-pipeline.js';
 import { ImageReferenceRegistry } from './images/image-references.js';
@@ -116,6 +117,7 @@ export function startServer({
         // In memory, one of each for the process; a restart starts their counts from zero.
         emailSendLimiter: new EmailSendLimiter(),
         signInThrottle: new SignInThrottle(),
+        signUpCodeLimiter: new SignUpCodeLimiter(),
         createWorkspaceLimiter: new CreateWorkspaceLimiter(),
         invitationLimiter: new InvitationLimiter(),
         invitationIpLimiter: new InvitationIpLimiter(),
@@ -137,6 +139,7 @@ export function startServer({
           port: config.port,
           version: getAppVersion(),
           nodeEnv: config.nodeEnv,
+          signUp: signUpModeOf(config.signUpCode),
         });
         resolve(server);
       });

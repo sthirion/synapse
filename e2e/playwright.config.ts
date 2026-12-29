@@ -67,6 +67,8 @@ export default defineConfig({
       PORT: port,
       DB_PATH: path.join(process.env.E2E_DATA_DIR, 'synapse.db'),
       DATA_DIR: process.env.E2E_DATA_DIR,
+      // Empty means open sign-up, whatever a developer's shell or .env says.
+      SIGNUP_CODE: '',
     },
   },
 });

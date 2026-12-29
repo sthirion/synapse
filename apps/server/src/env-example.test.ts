@@ -18,6 +18,14 @@ describe('.env.example', () => {
     expect(example).toMatch(/Folder for uploaded files/);
   });
 
+  it('lists SIGNUP_CODE as a live line without a value', () => {
+    expect(example).toMatch(/^SIGNUP_CODE=\r?$/m);
+  });
+
+  it('loads with the empty SIGNUP_CODE and then leaves sign-up open', () => {
+    expect(loadConfig({ NODE_ENV: 'development', SIGNUP_CODE: '' }).signUpCode).toBeUndefined();
+  });
+
   it('lists HIBP_ENABLED as a live line without a value', () => {
     expect(example).toMatch(/^HIBP_ENABLED=\r?$/m);
   });

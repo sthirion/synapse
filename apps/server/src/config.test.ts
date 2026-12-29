@@ -534,3 +534,26 @@ describe('a public origin in development', () => {
     },
   );
 });
+
+describe('loadConfig SIGNUP_CODE', () => {
+  it.each([undefined, ''])('leaves sign-up open for %j', (value) => {
+    expect(loadConfig({ SIGNUP_CODE: value }).signUpCode).toBeUndefined();
+  });
+
+  it.each(['x'.repeat(12), 'x'.repeat(100), 'two words in it'])('accepts "%s"', (value) => {
+    expect(loadConfig({ SIGNUP_CODE: value }).signUpCode).toBe(value);
+  });
+
+  it.each([
+    'x'.repeat(11),
+    'x'.repeat(101),
+    ` ${'x'.repeat(12)}`,
+    `${'x'.repeat(12)} `,
+    ' '.repeat(20),
+  ])('refuses "%s", naming the variable and never the value', (value) => {
+    const error = catchConfigError({ SIGNUP_CODE: value });
+
+    expect(error.variables).toEqual(['SIGNUP_CODE']);
+    expect(error.message).not.toContain(value);
+  });
+});

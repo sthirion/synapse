@@ -3,6 +3,7 @@ import {
   deletionCheckResponse,
   inviteVerifyCallback,
   meResponse,
+  signUpOptionsResponse,
   type ApproveEmailChangeRequest,
   type ChangeEmailRequest,
   type ChangePasswordRequest,
@@ -14,6 +15,7 @@ import {
   type ResendVerificationRequest,
   type ResetPasswordRequest,
   type SignInRequest,
+  type SignUpOptionsResponse,
   type SignUpRequest,
   type UpdateDisplayNameRequest,
 } from '@synapse/shared';
@@ -42,6 +44,12 @@ export async function fetchCurrentUser(signal?: AbortSignal): Promise<MeResponse
     if (error instanceof ApiRequestError && error.status === 401) return null;
     throw error;
   }
+}
+
+/** What the sign-up form has to ask for. */
+export async function fetchSignUpOptions(signal?: AbortSignal): Promise<SignUpOptionsResponse> {
+  const body = await apiRequest<unknown>('/api/sign-up-options', signal ? { signal } : {});
+  return signUpOptionsResponse.parse(body);
 }
 
 export function signUp(body: SignUpRequest): Promise<unknown> {

@@ -11,6 +11,10 @@ export const meResponse = z.object({
 });
 export type MeResponse = z.infer<typeof meResponse>;
 
+/** `GET /api/sign-up-options`: what the sign-up form has to ask for. */
+export const signUpOptionsResponse = z.object({ codeRequired: z.boolean() });
+export type SignUpOptionsResponse = z.infer<typeof signUpOptionsResponse>;
+
 export const passwordRejectionReason = z.enum(['too_short', 'too_long', 'common', 'breached']);
 export type PasswordRejectionReason = z.infer<typeof passwordRejectionReason>;
 

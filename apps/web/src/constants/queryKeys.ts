@@ -18,6 +18,7 @@ export const QUERY_KEYS = {
   hostSession: (workspaceId: string, sessionId: string, read: number) =>
     ['host-session', workspaceId, sessionId, read] as const,
   me: ['me'],
+  signUpOptions: ['sign-up-options'],
   liveCode: (code: string) => ['live-code', code] as const,
   /** Holds a secret; the cache is in memory only and drops it with the page. */
   display: (token: string) => ['display', token] as const,

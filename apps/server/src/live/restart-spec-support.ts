@@ -57,6 +57,8 @@ export function serverEnv(dataDir: string, port: number): Record<string, string>
     DB_PATH: path.join(dataDir, 'synapse.db'),
     DATA_DIR: dataDir,
     LOG_LEVEL: 'debug',
+    // A spawned server inherits `process.env`; empty keeps sign-up open whatever a developer set.
+    SIGNUP_CODE: '',
   };
 }
 

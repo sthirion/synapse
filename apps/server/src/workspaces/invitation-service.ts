@@ -194,6 +194,12 @@ export class InvitationService {
     return existing.id;
   }
 
+  /** Whether the token is of a pending, unexpired invitation for this address. Changes nothing. */
+  isPendingFor(token: string, email: string): boolean {
+    const found = this.lookupByToken(this.repository, token);
+    return found !== undefined && found.email === normalizeInvitationEmail(email);
+  }
+
   preview(token: string): InvitationPreviewResponse {
     const found = this.findByToken(this.repository, token);
     return {
@@ -232,9 +238,13 @@ export class InvitationService {
   }
 
   /** A malformed token is as unknown as any other: no query is made for it. */
+  private lookupByToken(repository: InvitationRepository, token: string) {
+    if (!invitationTokenSchema.safeParse(token).success) return undefined;
+    return repository.findPendingByTokenHash(hashInvitationToken(token), this.now());
+  }
+
   private findByToken(repository: InvitationRepository, token: string) {
-    if (!invitationTokenSchema.safeParse(token).success) throw new InvitationNotFoundError();
-    const found = repository.findPendingByTokenHash(hashInvitationToken(token), this.now());
+    const found = this.lookupByToken(repository, token);
     if (!found) throw new InvitationNotFoundError();
     return found;
   }

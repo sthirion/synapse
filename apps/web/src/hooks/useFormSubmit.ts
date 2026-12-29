@@ -63,12 +63,16 @@ export function useFormSubmit<Field extends string, Body>(options: FormSubmitOpt
   const [pending, setPending] = useState(false);
   const inFlight = useRef(false);
   const fieldElements = useRef<Partial<Record<Field, HTMLInputElement | null>>>({});
+  // An invalid field that the failure itself brings on screen is focused once it is there.
+  const awaitedFocus = useRef<Field | undefined>(undefined);
 
   function fail(next: FormErrors<Field>) {
     setErrors(next);
     setFailedSubmits((count) => count + 1);
     const firstInvalid = options.fieldOrder.find((name) => next.fields[name]);
-    if (firstInvalid) fieldElements.current[firstInvalid]?.focus();
+    const element = firstInvalid ? fieldElements.current[firstInvalid] : undefined;
+    element?.focus();
+    awaitedFocus.current = element ? undefined : firstInvalid;
   }
 
   async function submit() {
@@ -101,6 +105,10 @@ export function useFormSubmit<Field extends string, Body>(options: FormSubmitOpt
   function fieldRef(name: Field): RefCallback<HTMLInputElement> {
     return (element) => {
       fieldElements.current[name] = element;
+      if (element && awaitedFocus.current === name) {
+        awaitedFocus.current = undefined;
+        element.focus();
+      }
     };
   }
 

@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, type Mock } from 'vitest';
 import {
@@ -16,12 +16,22 @@ import { renderApp } from '../test/renderApp';
 import { TOKEN } from '../test/workspaceFixtures';
 
 const SIGN_UP = 'POST /api/auth/sign-up/email';
+const OPTIONS = 'GET /api/sign-up-options';
 const VALID_PASSWORD = 'correct horse battery';
 
 let fetchMock: Mock<typeof fetch>;
 
-function install(signUpHandler: Handler) {
-  fetchMock = installFetch({ 'GET /api/me': signedOut, [SIGN_UP]: signUpHandler });
+const codeRequired =
+  (required: boolean): Handler =>
+  () =>
+    jsonResponse(200, { codeRequired: required });
+
+function install(signUpHandler: Handler, optionsHandler: Handler = codeRequired(false)) {
+  fetchMock = installFetch({
+    'GET /api/me': signedOut,
+    [OPTIONS]: optionsHandler,
+    [SIGN_UP]: signUpHandler,
+  });
 }
 
 async function openSignUp() {
@@ -320,7 +330,7 @@ describe('SignUpPage submission', () => {
     await submit(user);
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Too many attempts. Wait a minute and try again.',
+      'Too many attempts. Try again later.',
     );
     expect(screen.getByLabelText('Display name')).toHaveValue('  Ada  ');
     expect(screen.getByLabelText('Password')).toHaveValue(VALID_PASSWORD);
@@ -365,6 +375,301 @@ describe('SignUpPage submission', () => {
 });
 
 const nextQuery = (next: string) => `?next=${encodeURIComponent(next)}`;
+
+const CODE = 'Sign-up code';
+const HINT = 'The host of this site gives out this code.';
+const EMPTY = 'Enter the sign-up code.';
+const TOO_LONG = 'Sign-up code must be at most 100 characters.';
+const REFUSED = 'A valid sign-up code is needed. Check the code and try again.';
+
+const refuse: Handler = () => apiErrorResponse(403, 'sign_up_code_invalid');
+
+async function openInvited() {
+  const user = userEvent.setup();
+  renderApp({ pathname: '/signup', search: nextQuery(`/invite/${TOKEN}`) });
+  await screen.findByLabelText('Email');
+  return { user };
+}
+
+/** The options request is made and its answer has been taken in. */
+async function optionsSettled() {
+  await waitFor(() => expect(requestsTo(fetchMock, OPTIONS)).toBe(1));
+  await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+}
+
+async function paste(user: ReturnType<typeof userEvent.setup>, label: string, value: string) {
+  await user.click(screen.getByLabelText(label));
+  await user.paste(value);
+}
+
+describe('SignUpPage with a required sign-up code', () => {
+  beforeEach(() => {
+    install(ok, codeRequired(true));
+  });
+
+  it('shows a required field with a linked hint after the password', async () => {
+    await openSignUp();
+
+    const code = await screen.findByLabelText(CODE);
+    expect(code).toBeRequired();
+    expect(code).toHaveAccessibleDescription(HINT);
+    expect(code).toHaveAttribute('type', 'text');
+    expect(code).toHaveAttribute('autocomplete', 'off');
+    expect(code).toHaveAttribute('autocapitalize', 'none');
+    expect(code).toHaveAttribute('spellcheck', 'false');
+    expect(
+      screen.getByLabelText('Password').compareDocumentPosition(code) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it.each([
+    ['an empty', ''],
+    ['a blank', '   '],
+  ])('sends nothing for %s code and focuses the field', async (_label, value) => {
+    const { user } = await openSignUp();
+    await screen.findByLabelText(CODE);
+    await fill(user, VALID);
+    if (value) await paste(user, CODE, value);
+
+    await submit(user);
+
+    expect(screen.getByLabelText(CODE)).toHaveAccessibleDescription(`${EMPTY} ${HINT}`);
+    expect(screen.getByLabelText(CODE)).toHaveFocus();
+    expect(requestsTo(fetchMock, SIGN_UP)).toBe(0);
+  });
+
+  it('leaves the focus on an earlier invalid field', async () => {
+    const { user } = await openSignUp();
+    await screen.findByLabelText(CODE);
+
+    await submit(user);
+
+    expect(screen.getByLabelText('Email')).toHaveFocus();
+    expect(screen.getByLabelText(CODE)).toHaveAttribute('aria-invalid', 'true');
+  });
+
+  it('sends nothing for a code of 101 characters', async () => {
+    const { user } = await openSignUp();
+    await screen.findByLabelText(CODE);
+    await fill(user, VALID);
+    await paste(user, CODE, 'x'.repeat(101));
+
+    await submit(user);
+
+    expect(screen.getByLabelText(CODE)).toHaveAccessibleDescription(`${TOO_LONG} ${HINT}`);
+    expect(requestsTo(fetchMock, SIGN_UP)).toBe(0);
+  });
+
+  it('sends a code of 100 characters without the spaces around it', async () => {
+    const { user } = await openSignUp();
+    await screen.findByLabelText(CODE);
+    await fill(user, VALID);
+    await paste(user, CODE, `  ${'x'.repeat(100)}  `);
+
+    await submit(user);
+
+    await waitFor(() =>
+      expect(bodiesSentTo(fetchMock, SIGN_UP)).toEqual([
+        expect.objectContaining({ signUpCode: 'x'.repeat(100) }),
+      ]),
+    );
+  });
+
+  it('shows a refusal at the field, keeps the input and announces each new one', async () => {
+    install(refuse, codeRequired(true));
+    const { user } = await openSignUp();
+    await screen.findByLabelText(CODE);
+    await fill(user, VALID);
+    await paste(user, CODE, 'wrong-code-123');
+
+    await submit(user);
+    const first = await screen.findByRole('alert');
+
+    const code = screen.getByLabelText(CODE);
+    expect(first).toHaveTextContent(REFUSED);
+    expect(code).toHaveAttribute('aria-invalid', 'true');
+    expect(code).toHaveAccessibleDescription(`${REFUSED} ${HINT}`);
+    expect(code).toHaveFocus();
+    expect(code).toHaveValue('wrong-code-123');
+    expect(screen.getByLabelText('Email')).toHaveValue('Ada@Example.com');
+    expect(screen.getByLabelText('Display name')).toHaveValue('  Ada  ');
+    expect(screen.getByLabelText('Password')).toHaveValue(VALID_PASSWORD);
+
+    await submit(user);
+
+    await waitFor(() => expect(requestsTo(fetchMock, SIGN_UP)).toBe(2));
+    await waitFor(() => expect(screen.getByRole('alert')).not.toBe(first));
+    expect(screen.getByLabelText(CODE)).toHaveFocus();
+  });
+
+  it('shows the 429 message without marking a field and keeps the code', async () => {
+    install(() => apiErrorResponse(429, 'rate_limited'), codeRequired(true));
+    const { user } = await openSignUp();
+    await screen.findByLabelText(CODE);
+    await fill(user, VALID);
+    await paste(user, CODE, 'example-code-123');
+
+    await submit(user);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Too many attempts. Try again later.',
+    );
+    expect(screen.getByLabelText(CODE)).toHaveValue('example-code-123');
+    expect(screen.getByLabelText(CODE)).not.toHaveAttribute('aria-invalid');
+  });
+
+  it('maps a validation_failed detail for the code onto the field', async () => {
+    install(
+      () => apiErrorResponse(400, 'validation_failed', [{ path: 'signUpCode', message: 'x' }]),
+      codeRequired(true),
+    );
+    const { user } = await openSignUp();
+    await screen.findByLabelText(CODE);
+    await fill(user, VALID);
+    await paste(user, CODE, 'example-code-123');
+
+    await submit(user);
+
+    await waitFor(() =>
+      expect(screen.getByLabelText(CODE)).toHaveAccessibleDescription(`${TOO_LONG} ${HINT}`),
+    );
+  });
+});
+
+describe('SignUpPage with a sign-up code and an invitation', () => {
+  it('hides the field and sends no code', async () => {
+    install(ok, codeRequired(true));
+    const { user } = await openInvited();
+    await optionsSettled();
+    await fill(user, VALID);
+
+    expect(screen.queryByLabelText(CODE)).not.toBeInTheDocument();
+    await submit(user);
+
+    await waitFor(() => expect(requestsTo(fetchMock, SIGN_UP)).toBe(1));
+    expect(bodiesSentTo(fetchMock, SIGN_UP)[0]).not.toHaveProperty('signUpCode');
+  });
+
+  it.each([
+    ['true', codeRequired(true)],
+    ['failed', () => apiErrorResponse(500, 'internal_error')],
+  ])(
+    'shows an optional, focused field after a refusal when the options answer is %s',
+    async (_label, options) => {
+      install(refuse, options);
+      const { user } = await openInvited();
+      await fill(user, VALID);
+
+      await submit(user);
+
+      const code = await screen.findByLabelText(CODE);
+      expect(code).toHaveFocus();
+      expect(code).toHaveAttribute('aria-invalid', 'true');
+      expect(code).not.toBeRequired();
+      expect(code).not.toHaveAttribute('aria-required');
+
+      await submit(user);
+
+      await waitFor(() => expect(requestsTo(fetchMock, SIGN_UP)).toBe(2));
+      expect(bodiesSentTo(fetchMock, SIGN_UP)[1]).not.toHaveProperty('signUpCode');
+    },
+  );
+
+  it('blocks a code of 101 characters in the optional field', async () => {
+    install(refuse, codeRequired(true));
+    const { user } = await openInvited();
+    await fill(user, VALID);
+    await submit(user);
+    await screen.findByLabelText(CODE);
+    await paste(user, CODE, 'x'.repeat(101));
+
+    await submit(user);
+
+    expect(screen.getByLabelText(CODE)).toHaveAccessibleDescription(`${TOO_LONG} ${HINT}`);
+    expect(requestsTo(fetchMock, SIGN_UP)).toBe(1);
+  });
+});
+
+describe('SignUpPage without a usable options answer', () => {
+  it.each([
+    ['says no code', codeRequired(false)],
+    ['is pending', pending],
+    ['is an error status', () => apiErrorResponse(500, 'internal_error')],
+    ['has an unexpected body', () => jsonResponse(200, { codeRequired: 'yes' })],
+    [
+      'fails on the network',
+      () => {
+        throw new TypeError('network');
+      },
+    ],
+  ])('submits without a code field or an error when it %s', async (_label, options) => {
+    install(ok, options);
+    const { user, router } = await openSignUp();
+    await optionsSettled();
+
+    expect(screen.queryByLabelText(CODE)).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await fill(user, VALID);
+    await submit(user);
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/signup/check-email'));
+    expect(bodiesSentTo(fetchMock, SIGN_UP)[0]).not.toHaveProperty('signUpCode');
+  });
+
+  it.each([
+    ['says no code', codeRequired(false)],
+    ['is pending', pending],
+  ])(
+    'adds a required, focused field on a refusal that stays when it %s',
+    async (_label, options) => {
+      let attempts = 0;
+      install(
+        () => (attempts++ === 0 ? refuse(undefined) : apiErrorResponse(500, 'internal_error')),
+        options,
+      );
+      const { user } = await openSignUp();
+      await fill(user, VALID);
+
+      await submit(user);
+
+      const code = await screen.findByLabelText(CODE);
+      expect(code).toHaveFocus();
+      expect(code).toBeRequired();
+      expect(screen.getByRole('alert')).toHaveTextContent(REFUSED);
+
+      await submit(user);
+      expect(screen.getByLabelText(CODE)).toHaveAccessibleDescription(`${EMPTY} ${HINT}`);
+      expect(requestsTo(fetchMock, SIGN_UP)).toBe(1);
+
+      await paste(user, CODE, 'example-code-123');
+      await submit(user);
+
+      expect(await screen.findByText('Something went wrong. Try again.')).toBeVisible();
+      expect(screen.getByLabelText(CODE)).toHaveValue('example-code-123');
+    },
+  );
+
+  it('adds the field on a late answer without moving the focus or clearing the input', async () => {
+    let answer: (response: Response) => void = () => undefined;
+    install(
+      ok,
+      () =>
+        new Promise<Response>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const { user } = await openSignUp();
+    await fill(user, { name: 'Ada' });
+    expect(screen.queryByLabelText(CODE)).not.toBeInTheDocument();
+
+    answer(jsonResponse(200, { codeRequired: true }));
+
+    expect(await screen.findByLabelText(CODE)).toBeRequired();
+    expect(screen.getByLabelText('Display name')).toHaveFocus();
+    expect(screen.getByLabelText('Display name')).toHaveValue('Ada');
+  });
+});
 
 describe('SignUpPage with next (AC-13, AC-18)', () => {
   it('prefills the invited email from navigation state and keeps it editable', async () => {

@@ -423,6 +423,16 @@ export class ParticipantRemovedError extends AppError {
   }
 }
 
+/** One answer for a missing code, a wrong code and an unusable invitation. */
+export class SignUpCodeInvalidError extends AppError {
+  readonly status = 403;
+  readonly code = 'sign_up_code_invalid';
+
+  constructor() {
+    super('Sign-up code is missing or invalid.');
+  }
+}
+
 /** A limit was reached; `retryAfterSeconds` goes into the `Retry-After` header. */
 export class RateLimitedError extends AppError {
   readonly status = 429;

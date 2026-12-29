@@ -45,6 +45,7 @@ export const ApiErrorCode = z.enum([
   'presentation_not_ready',
   'presentation_empty',
   'session_already_active',
+  'sign_up_code_invalid',
 ]);
 export type ApiErrorCode = z.infer<typeof ApiErrorCode>;
 

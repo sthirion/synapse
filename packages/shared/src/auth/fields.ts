@@ -3,6 +3,11 @@ import { z } from 'zod';
 export const EMAIL_MAX_LENGTH = 254;
 export const DISPLAY_NAME_MAX_LENGTH = 50;
 export const PASSWORD_MIN_LENGTH = 15;
+
+/** Bounds of the operator's sign-up code; a submitted code has only the upper one. */
+export const SIGN_UP_CODE_MIN_LENGTH = 12;
+export const SIGN_UP_CODE_MAX_LENGTH = 100;
+
 export const PASSWORD_MAX_LENGTH = 128;
 export const RESET_TOKEN_MAX_LENGTH = 256;
 

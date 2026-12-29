@@ -23,7 +23,7 @@ const START_TIMEOUT_MS = 30_000;
 const STOP_TIMEOUT_MS = 15_000;
 const REMOVE_OPTIONS = { recursive: true, force: true, maxRetries: 10, retryDelay: 200 };
 /** Settings a shell could carry in that would change the limits or what is served. */
-const NOT_PASSED_ON = /^(SESSION_MAX_PARTICIPANTS|STATIC_DIR|AUTH_SECRET|MAIL_|SMTP_)/i;
+const NOT_PASSED_ON = /^(SESSION_MAX_PARTICIPANTS|STATIC_DIR|AUTH_SECRET|SIGNUP_CODE|MAIL_|SMTP_)/i;
 
 function freePort() {
   return new Promise((resolve, reject) => {

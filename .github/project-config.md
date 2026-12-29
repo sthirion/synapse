@@ -193,6 +193,9 @@ apps/web/src/
 - Live sessions: starting, reading, ending and creating a display link are workspace routes with
   `session.run`; all but starting also require the caller to be the host (`403 forbidden`). Listing the
   active sessions needs `workspace.view`.
+- Sign-up (`POST /api/auth/sign-up/email`) needs no account. With `SIGNUP_CODE` set, the credential is that
+  code or a pending invitation for the same address (`403 sign_up_code_invalid` otherwise), with a per-IP
+  limit on refused codes. `GET /api/sign-up-options` is public and says only whether a code is needed.
 - The public live routes (`GET /api/live/codes/:code`, `POST /api/live/join`, `POST /api/live/display`) need
   no account: the join code or display token is the credential, with a per-IP limit on failed tries.
 - The Socket.IO namespace `/live` accepts only `PUBLIC_ORIGIN` and authenticates each connection by role:
@@ -221,6 +224,8 @@ apps/web/src/
   unless `MAIL_TRANSPORT=smtp`, the mail goes to an in-memory outbox, not to a real mailbox: read the
   link from the dev log (printed only with `NODE_ENV=development`, the `.env.example` default) or from
   `GET /api/dev/outbox?to=<email>` on the server (for example `to=ada@example.com`).
+- **Sign-up code**: `SIGNUP_CODE` is optional (12 to 100 characters, no padding); leave it empty locally for
+  open sign-up.
 - **Local data**: SQLite file at `apps/server/data/synapse.db` (gitignored); override with `DB_PATH`.
   Uploaded images go under `DATA_DIR/images` (default `apps/server/data`, gitignored; `DATA_DIR` is
   required in production).

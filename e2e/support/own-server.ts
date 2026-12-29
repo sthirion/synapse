@@ -74,8 +74,11 @@ export class OwnServer {
     return child !== undefined && child.exitCode === null && child.signalCode === null;
   }
 
-  /** Resolves once this process listens; rejects with the cause, leaving no process behind. */
-  async start(): Promise<void> {
+  /**
+   * Resolves once this process listens; rejects with the cause, leaving no process behind. Sign-up
+   * is open unless `signUpCode` is given, also when the shell sets `SIGNUP_CODE`.
+   */
+  async start({ signUpCode = '' }: { readonly signUpCode?: string } = {}): Promise<void> {
     if (this.running) throw new Error('The restart server is already running.');
     // `node` directly: a stop through npm may not reach the server, and no `.env` is read.
     const child = spawn(process.execPath, ['dist/index.js'], {
@@ -91,6 +94,7 @@ export class OwnServer {
         PORT: String(this.port),
         DB_PATH: path.join(this.dataDir, 'synapse.db'),
         DATA_DIR: this.dataDir,
+        SIGNUP_CODE: signUpCode,
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     });

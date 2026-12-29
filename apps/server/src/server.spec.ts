@@ -6,6 +6,7 @@ import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { ServerType } from '@hono/node-server';
 import { HealthResponse } from '@synapse/shared';
+import { main } from './main.js';
 import { startServer } from './server.js';
 
 const packageVersion = (
@@ -58,7 +59,10 @@ interface Started {
 }
 
 /** Probes a free port and starts on it, retrying when another process takes it in between. */
-async function startOnFreePort(host: string): Promise<Started> {
+async function startOnFreePort(
+  host: string,
+  extraEnv: Record<string, string> = {},
+): Promise<Started> {
   for (let attempt = 1; ; attempt += 1) {
     const port = await freePort(host);
     const { lines, write } = capture();
@@ -70,6 +74,7 @@ async function startOnFreePort(host: string): Promise<Started> {
           STATIC_DIR: 'static-test',
           DB_PATH: ':memory:',
           DATA_DIR: dataDir,
+          ...extraEnv,
         },
         write,
       });
@@ -122,6 +127,72 @@ describe('startServer', () => {
       if (started) await closeServer(started.server as Server);
     }
   });
+
+  it.each([
+    ['no SIGNUP_CODE', {}, 'open'],
+    ['an empty SIGNUP_CODE', { SIGNUP_CODE: '' }, 'open'],
+    ['a SIGNUP_CODE of 12 characters', { SIGNUP_CODE: 'Zq'.repeat(6) }, 'code_required'],
+    ['a SIGNUP_CODE of 100 characters', { SIGNUP_CODE: 'Zq'.repeat(50) }, 'code_required'],
+  ])(
+    'startServer with %s logs signUp on server_started and no code (story 149 AC-012)',
+    async (_name, extraEnv: Record<string, string>, signUp) => {
+      // Given
+      let started: Started | undefined;
+
+      try {
+        // When
+        started = await startOnFreePort('127.0.0.1', extraEnv);
+
+        // Then
+        const logged = started.lines.filter((line) => line['msg'] === 'server_started');
+        expect(logged).toHaveLength(1);
+        expect(logged[0]?.['signUp']).toBe(signUp);
+        expect(Object.keys(logged[0] ?? {}).sort()).toEqual(
+          ['host', 'level', 'msg', 'nodeEnv', 'port', 'signUp', 'time', 'version'].sort(),
+        );
+        expect(JSON.stringify(started.lines)).not.toContain('ZqZq');
+      } finally {
+        if (started) await closeServer(started.server as Server);
+      }
+    },
+  );
+
+  it.each([
+    ['11 characters', 'Zq7-Kw9-Xv1'],
+    ['101 characters', `Zq7-${'k'.repeat(97)}`],
+    ['padded', ' Zq7-Kw9-Xv1-Pm3 '],
+    ['only white space', '              '],
+  ])(
+    'main with a SIGNUP_CODE that is %s logs startup_failed without the value and opens no port (story 149 AC-010)',
+    async (_name, code) => {
+      // Given
+      const port = await freePort('127.0.0.1');
+      const { lines, write } = capture();
+      const codes: number[] = [];
+
+      // When
+      await main({
+        env: {
+          PORT: String(port),
+          HOST: '127.0.0.1',
+          STATIC_DIR: 'static-test',
+          DB_PATH: ':memory:',
+          DATA_DIR: dataDir,
+          SIGNUP_CODE: code,
+        },
+        write,
+        setExitCode: (exitCode) => codes.push(exitCode),
+      });
+
+      // Then
+      expect(codes).toEqual([1]);
+      expect(lines).toEqual([
+        expect.objectContaining({ msg: 'startup_failed', variables: ['SIGNUP_CODE'] }),
+      ]);
+      if (code.trim()) expect(JSON.stringify(lines)).not.toContain(code.trim());
+      await expect(fetch(`http://127.0.0.1:${port}/api/health`)).rejects.toThrow();
+    },
+  );
 
   it('startServer when the port is in use rejects without a server_started line', async () => {
     // Given
