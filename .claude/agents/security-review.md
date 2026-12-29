@@ -34,6 +34,7 @@ When `/story` delegates to you, follow `.claude/skills/agent-handoff/SKILL.md`.
    - **Covered** — the file and line that mitigates it, or the test that proves it.
    - **Not in this change** — its entry point is neither added nor changed here.
    - **Finding** — its entry point is in this change and nothing mitigates it.
+   - **Planned** — a later story in the feature's `tasks.md`, not yet done, adds the mitigation; name it. Never for missing authentication or authorization.
 
    An entry point this change adds that the threat model does not list is a Should Fix.
 
@@ -41,12 +42,14 @@ When `/story` delegates to you, follow `.claude/skills/agent-handoff/SKILL.md`.
 
 | Finding | Severity |
 | --- | --- |
-| Exploitable: you can say who does what and what they get | Must Fix |
+| Exploitable, and the attacker gets something that matters (access, data, another user locked out, cost) | Must Fix |
+| Exploitable with little effect | Should Fix |
 | Threat on an entry point in this change with no mitigation | Must Fix |
+| Threat whose mitigation is **Planned** | Should Fix |
 | Authorization rule with no negative test | Should Fix |
 | Missing hardening step with no way to exploit it today | Should Fix |
 
-Report only what this change introduces or exposes. No generic advice. A secret is named by file and line, never quoted.
+Report only what this change introduces or exposes. No generic advice. Behaviour that the acceptance criteria ask for, or that the threat model accepts as a risk, is not a finding: if you think it is unsafe, ask about it in the summary. A secret is named by file and line, never quoted.
 
 ## Output
 

@@ -116,12 +116,13 @@ Reviewers are strictly **read-only**. They observe, evaluate, and rate — they 
 | 5 | No findings; every threat on an entry point in the change is covered |
 | 4 | Only Should Fix items |
 | 3 | A Must Fix that is not exploitable on its own, such as a threat with no mitigation in code |
-| 2 | Any exploitable finding |
+| 2 | Any exploitable finding that is Must Fix |
 | 1 | Authentication or authorization is missing across the change |
 
 **Key signals for downgrade**:
 
-- Any exploitable finding → always ≤ 2
+- Any exploitable Must Fix → always ≤ 2
+- An exploitable finding with little effect is Should Fix and does not lower the rating below 4
 - A threat on an entry point in this change with no mitigation in code → always ≤ 3
 - A missing negative test for an authorization rule → Should Fix
 - No threat model to check against → confidence LOW when the task says the run is `--auto`, where nobody else reviews before the merge; otherwise MEDIUM. Say why in the summary.

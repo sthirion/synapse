@@ -204,7 +204,7 @@ apps/web/src/
 ## Security Review
 
 - **Mode**: `auto`
-- **Sensitive paths**: `apps/server/src/auth/**`, `apps/server/src/mail/**`, `apps/server/src/workspaces/**`, `apps/server/src/middleware.ts`, `apps/server/src/config.ts`, `apps/server/src/live/origin.ts`, `packages/shared/src/auth/**`, `apps/web/src/services/auth.ts`, `apps/web/src/components/RequireAuth.tsx`, `apps/web/src/components/RedirectIfSignedIn.tsx`, `apps/web/src/components/PasswordField.tsx`, `apps/web/src/components/*Section.tsx`, `apps/web/src/pages/SignInPage.tsx`, `apps/web/src/pages/SignUpPage.tsx`, `apps/web/src/pages/ResetPasswordPage.tsx`, `apps/web/src/pages/ForgotPasswordPage.tsx`, `apps/web/src/pages/VerifyEmailPage.tsx`, `apps/web/src/pages/AccountPage.tsx`, `apps/web/src/pages/CheckEmailPage.tsx`
+- **Sensitive paths**: `apps/server/src/auth/**`, `apps/server/src/mail/**`, `apps/server/src/workspaces/**`, `apps/server/src/middleware.ts`, `apps/server/src/config.ts`, `apps/server/src/live/origin.ts`, `packages/shared/src/auth/**`, `apps/web/src/services/auth.ts`, `apps/web/src/components/RequireAuth.tsx`, `apps/web/src/components/RedirectIfSignedIn.tsx`, `apps/web/src/components/PasswordField.tsx`, `apps/web/src/components/*Section.tsx`, `apps/web/src/pages/SignInPage.tsx`, `apps/web/src/pages/SignUpPage.tsx`, `apps/web/src/pages/ResetPasswordPage.tsx`, `apps/web/src/pages/ForgotPasswordPage.tsx`, `apps/web/src/pages/VerifyEmailPage.tsx`, `apps/web/src/pages/ConfirmEmailChangePage.tsx`, `apps/web/src/services/emailLink.ts`, `apps/web/src/pages/AccountPage.tsx`, `apps/web/src/pages/CheckEmailPage.tsx`
 - **Label**: `security`
 
 ## Local Development

@@ -17,7 +17,7 @@ Read with `.claude/skills/security-checklist/SKILL.md`, which has the categories
   Safe: `new URL(value, window.location.origin)`, then allow only the protocols and origins you expect.
 - [ ] **Is a `next` or `returnUrl` parameter used for a redirect unchecked?**
   Why: a link to your sign-in page sends the user to an attacker (open redirect).
-  Safe: resolve it with `new URL` and require your own origin; a leading `/` alone allows `//other.site`.
+  Safe: resolve it with `new URL` and require your own origin; a leading `/` alone allows `//other.site`. Check the result too: `/.//other.site` passes both checks and its `pathname` is `//other.site`.
 - [ ] **Does a `message` event handler act without checking `event.origin`?**
   Why: any page holding a window reference can send messages.
   Safe: compare with an exact allowed origin, and name the target origin in `postMessage`.
@@ -39,3 +39,6 @@ Read with `.claude/skills/security-checklist/SKILL.md`, which has the categories
 - [ ] **Does anything rely on the interface to keep a user out (hidden button, guarded route)?**
   Why: the request can be sent without the interface.
   Safe: the API enforces the rule; the interface only reflects it.
+- [ ] **Is cached user data dropped whenever the session ends or the user changes, not only on sign-out?**
+  Why: after an expired session or a password reset, the next user of the tab sees it.
+  Safe: clear the whole cache in every path that ends a session, and before loading a new user.

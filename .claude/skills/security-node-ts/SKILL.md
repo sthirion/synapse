@@ -45,9 +45,9 @@ Read with `.claude/skills/security-checklist/SKILL.md`, which has the categories
 
 ## Framework and Network
 
-- [ ] **Is the client address taken from `X-Forwarded-For` without a matching proxy setting?**
-  Why: with `trust proxy` set to `true`, the client chooses its own address and escapes rate limits.
-  Safe: trust only your proxies, by address or hop count.
+- [ ] **Is the client address taken from a request header the proxy does not overwrite?**
+  Why: with `trust proxy` set to `true`, or a library told to read another header first, the client chooses its own address and escapes rate limits.
+  Safe: trust only your proxies, by address or hop count, and read only headers they set.
 - [ ] **Is the authorization middleware applied to the new route?**
   Why: a route registered before the middleware, or on another router, skips it.
   Safe: apply it on the router, and allow public routes by name.
