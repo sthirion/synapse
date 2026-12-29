@@ -65,7 +65,7 @@ async function flow(): Promise<Flow> {
   const h = track(createAuthHarness());
   const cookie = sessionCookiePair(await h.createVerifiedUser()) ?? '';
   const { approve } = await requestChangeEmail(h, cookie);
-  await h.get(approve.path);
+  await h.approveEmail(approve);
   await waitForMails(h, NEW_EMAIL, 'change-email-verify', 1);
   await h.signUp({ email: OTHER_EMAIL, password: OTHER_PASSWORD, name: 'Grace' });
   await settleMails();
@@ -146,7 +146,7 @@ describe('GET /api/auth/verify-email with a broken change-email link (AC-008)', 
     },
   );
 
-  it('with an approve-shaped token of exactly 2048 characters reaches the library, which refuses it', async () => {
+  it('with a forged approve token of exactly 2048 characters is refused before the library', async () => {
     // Given
     const f = await flow();
     const calls = f.h.libraryCalls;
@@ -156,7 +156,7 @@ describe('GET /api/auth/verify-email with a broken change-email link (AC-008)', 
 
     // Then
     expect(response.headers.get('Location')).toBe(ACCOUNT_INVALID_TOKEN);
-    expect(f.h.libraryCalls).toBe(calls + 1);
+    expect(f.h.libraryCalls).toBe(calls);
   });
 
   it.each<[string, string]>([
@@ -248,11 +248,12 @@ describe('GET /api/auth/verify-email with a broken change-email link (AC-008)', 
     const f = await flow();
 
     // When
-    const response = await f.h.get(f.h.verifyLink(OTHER_EMAIL).path);
+    const opened = await f.h.get(f.h.verifyLink(OTHER_EMAIL).path);
+    const confirmed = await f.h.confirmEmail(OTHER_EMAIL, OTHER_PASSWORD);
 
     // Then
-    expect(response.status).toBe(302);
-    expect(response.headers.get('Location')).toBe(SIGN_UP_CALLBACK);
+    expect(opened.headers.get('Location')).toMatch(/^\/verify-email\?token=/);
+    expect(confirmed.status).toBe(200);
     expect(userRows(f.h)).toContainEqual({ email: OTHER_EMAIL, email_verified: 1 });
   });
 
@@ -308,24 +309,25 @@ describe('the 24 hour lifetime of a change-email link (AC-008)', () => {
     vi.setSystemTime(TEST_START + DAY_MS - 2000);
 
     // When
-    const response = await h.get(approve.path);
+    const response = await h.approveEmail(approve);
 
     // Then
-    expect(response.headers.get('Location')).toBe(APPROVED_CALLBACK);
+    expect(response.status).toBe(200);
   });
 
-  it('an approve link followed 2 s after 24 h redirects to /account?error=TOKEN_EXPIRED and mails nothing', async () => {
+  it('an approve link opened 2 s after 24 h redirects to /account?error=TOKEN_EXPIRED, is refused and mails nothing', async () => {
     // Given
     const { h, cookie, approve } = await pending();
     vi.setSystemTime(TEST_START + DAY_MS + 2000);
 
     // When
-    const response = await h.get(approve.path);
+    const opened = await h.get(approve.path);
+    const pressed = await h.approveEmail(approve);
     await settleMails();
 
     // Then
-    expect(response.status).toBe(302);
-    expect(response.headers.get('Location')).toBe('/account?error=TOKEN_EXPIRED');
+    expect(opened.headers.get('Location')).toBe('/account?error=TOKEN_EXPIRED');
+    expect(pressed.status).toBe(400);
     expect(h.mailsOf(NEW_EMAIL)).toEqual([]);
     expect((await meUserOf(h, cookie))['email']).toBe(TEST_EMAIL);
   });
@@ -333,7 +335,7 @@ describe('the 24 hour lifetime of a change-email link (AC-008)', () => {
   it('a verify link followed 2 s after its 24 h redirects to /account?error=TOKEN_EXPIRED and keeps the old email', async () => {
     // Given
     const { h, cookie, approve, verifyPath } = await pending();
-    await h.get(approve.path);
+    await h.approveEmail(approve);
     await waitForMails(h, NEW_EMAIL, 'change-email-verify', 1);
     const path = verifyPath();
     vi.setSystemTime(TEST_START + DAY_MS + 2000);
@@ -349,7 +351,7 @@ describe('the 24 hour lifetime of a change-email link (AC-008)', () => {
   it('a verify link followed 2 s before 24 h still changes the email', async () => {
     // Given
     const { h, approve, verifyPath } = await pending();
-    await h.get(approve.path);
+    await h.approveEmail(approve);
     await waitForMails(h, NEW_EMAIL, 'change-email-verify', 1);
     const path = verifyPath();
     vi.setSystemTime(TEST_START + DAY_MS - 2000);
@@ -365,7 +367,7 @@ describe('the 24 hour lifetime of a change-email link (AC-008)', () => {
     // Given
     const { h, approve } = await pending();
     vi.setSystemTime(TEST_START + DAY_MS - 2000);
-    await h.get(approve.path);
+    await h.approveEmail(approve);
     await waitForMails(h, NEW_EMAIL, 'change-email-verify', 1);
     const verify = changeEmailLinkOf(h, NEW_EMAIL, 'change-email-verify');
     vi.setSystemTime(TEST_START + DAY_MS + 3_600_000);

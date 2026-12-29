@@ -7,6 +7,7 @@ import {
   OTHER_EMAIL,
   RESEND_PATH,
   TEST_EMAIL,
+  TEST_PASSWORD,
   TEST_START as START,
   UNKNOWN_EMAIL,
   createAuthHarness,
@@ -14,6 +15,7 @@ import {
   forwardedFor,
   headersWithoutVolatile,
   resendBody,
+  settleMails,
   trackHarnesses,
   type AuthHarness,
   type PostExtra,
@@ -55,12 +57,11 @@ async function useAllSlots(h: AuthHarness, email = TEST_EMAIL): Promise<void> {
 const verifyMails = (h: AuthHarness, email = TEST_EMAIL) => h.mailsOf(email, 'verify-email').length;
 
 describe('resend is limited to 3 per hour per target email, silently (AC-005)', () => {
-  it('POST /api/auth/send-verification-email as the fourth request for one email in an hour returns 200 {} and calls no library and sends no mail (AC-005)', async () => {
+  it('POST /api/auth/send-verification-email as the fourth request for one email in an hour returns 200 {} and sends no mail (AC-005)', async () => {
     // Given
     const h = await unverifiedHarness();
     await useAllSlots(h);
     const mailsBefore = verifyMails(h);
-    const callsBefore = h.libraryCalls;
 
     // When
     const response = await resend(h, TEST_EMAIL);
@@ -68,23 +69,20 @@ describe('resend is limited to 3 per hour per target email, silently (AC-005)', 
     // Then
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({});
-    expect(h.libraryCalls).toBe(callsBefore);
     expect(verifyMails(h)).toBe(mailsBefore);
   });
 
-  it('POST /api/auth/send-verification-email forwards exactly three requests to the library and mails three times (AC-005)', async () => {
+  it('POST /api/auth/send-verification-email mails twice, because the sign-up mail used the first slot (AC-005)', async () => {
     // Given
     const h = await unverifiedHarness();
     const mailsBefore = verifyMails(h);
-    const callsBefore = h.libraryCalls;
 
     // When
     await useAllSlots(h);
     await resend(h, TEST_EMAIL);
 
     // Then
-    expect(h.libraryCalls - callsBefore).toBe(EMAIL_SEND_MAX);
-    expect(verifyMails(h) - mailsBefore).toBe(EMAIL_SEND_MAX);
+    expect(verifyMails(h) - mailsBefore).toBe(EMAIL_SEND_MAX - 1);
   });
 
   it('POST /api/auth/send-verification-email 3599999 ms after the first is still refused (AC-005)', async () => {
@@ -224,7 +222,7 @@ describe('resend is limited to 3 per hour per target email, silently (AC-005)', 
     expect(verifyMails(h)).toBe(mailsBefore + 2);
   });
 
-  it('POST /api/auth/send-verification-email forwarded and answered 429 by the IP limit still consumes an email slot (AC-005)', async () => {
+  it('POST /api/auth/send-verification-email answered 429 by the IP limit uses no email slot (AC-005)', async () => {
     // Given
     const h = await unverifiedHarness();
     const ip = IP_OVER_LIMIT;
@@ -235,16 +233,43 @@ describe('resend is limited to 3 per hour per target email, silently (AC-005)', 
     for (let index = 0; index < EMAIL_SEND_MAX; index += 1) {
       limited.push((await resend(h, TEST_EMAIL, forwardedFor(ip))).status);
     }
-    const callsBefore = h.libraryCalls;
+    const mailsBefore = verifyMails(h);
 
     // When
-    const response = await resend(h, TEST_EMAIL, forwardedFor(ip));
+    const response = await resend(h, TEST_EMAIL);
 
     // Then
     expect(limited).toEqual(Array(EMAIL_SEND_MAX).fill(429));
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({});
-    expect(h.libraryCalls).toBe(callsBefore);
+    expect(verifyMails(h)).toBe(mailsBefore + 1);
+  });
+
+  it('repeated unverified sign-ins mail no more than three times an hour (AC-005)', async () => {
+    // Given
+    const h = await unverifiedHarness();
+
+    // When
+    for (let index = 0; index < EMAIL_SEND_MAX + 2; index += 1) {
+      await h.signIn(TEST_EMAIL, TEST_PASSWORD, forwardedFor(nextIp()));
+    }
+    await settleMails();
+
+    // Then
+    expect(verifyMails(h)).toBe(EMAIL_SEND_MAX);
+  });
+
+  it('repeated sign-ups with a known email send no more than three notices an hour (AC-005)', async () => {
+    // Given
+    const h = await unverifiedHarness();
+
+    // When
+    for (let index = 0; index < EMAIL_SEND_MAX + 2; index += 1) {
+      await h.signUp({}, forwardedFor(nextIp()));
+    }
+    await settleMails();
+
+    // Then
+    expect(h.mailsOf(TEST_EMAIL, 'already-registered')).toHaveLength(EMAIL_SEND_MAX);
   });
 });
 
@@ -275,7 +300,7 @@ describe('the email limit reveals nothing about the account (AC-006)', () => {
     expect(unknown).toEqual(known);
   });
 
-  it('POST /api/auth/send-verification-email mails the known account exactly three times and the unknown email never (AC-006)', async () => {
+  it('POST /api/auth/send-verification-email mails the known account up to the limit and the unknown email never (AC-006)', async () => {
     // Given
     const h = await unverifiedHarness();
     const mailsBefore = verifyMails(h);
@@ -285,7 +310,7 @@ describe('the email limit reveals nothing about the account (AC-006)', () => {
     await fourAnswers(h, UNKNOWN_EMAIL);
 
     // Then
-    expect(verifyMails(h) - mailsBefore).toBe(EMAIL_SEND_MAX);
+    expect(verifyMails(h) - mailsBefore).toBe(EMAIL_SEND_MAX - 1);
     expect(verifyMails(h, UNKNOWN_EMAIL)).toBe(0);
   });
 
@@ -305,10 +330,9 @@ describe('the email limit reveals nothing about the account (AC-006)', () => {
   it('POST /api/auth/send-verification-email logs exactly one email_send_limited line with only the request id and the route (AC-012)', async () => {
     // Given
     const h = await unverifiedHarness();
-    await useAllSlots(h);
 
     // When
-    await resend(h, TEST_EMAIL);
+    await useAllSlots(h);
 
     // Then
     const limited = h.lines
@@ -328,7 +352,7 @@ describe('the email limit reveals nothing about the account (AC-006)', () => {
     const h = await unverifiedHarness();
 
     // When
-    await useAllSlots(h);
+    for (let index = 1; index < EMAIL_SEND_MAX; index += 1) await resend(h, TEST_EMAIL);
 
     // Then
     expect(h.lines.some((line) => line.includes('email_send_limited'))).toBe(false);

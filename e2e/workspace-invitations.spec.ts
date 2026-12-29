@@ -1,5 +1,5 @@
 import { expect, test } from './helpers/fixtures';
-import { createSignedInHost, userMenuButton } from './helpers/host';
+import { confirmFromLink, createSignedInHost, userMenuButton } from './helpers/host';
 import { uniqueDisplayName, uniqueEmail, uniquePassword } from './helpers/identity';
 import { waitForMailLink } from './helpers/outbox';
 import {
@@ -85,10 +85,15 @@ test.describe('Invitation journeys @TEST', () => {
 
     // When
     await inviteePage.getByLabel('Display name').fill(inviteeName);
-    await inviteePage.getByLabel('Password', { exact: true }).fill(uniquePassword());
+    const inviteePassword = uniquePassword();
+    await inviteePage.getByLabel('Password', { exact: true }).fill(inviteePassword);
     await inviteePage.getByRole('button', { name: 'Create account' }).click();
     await expect(inviteePage).toHaveURL(/\/signup\/check-email$/);
-    await inviteePage.goto(await waitForMailLink(request, inviteeEmail, 'verify-email'));
+    await confirmFromLink(
+      inviteePage,
+      await waitForMailLink(request, inviteeEmail, 'verify-email'),
+      inviteePassword,
+    );
 
     // Then
     await expect(inviteePage).toHaveURL(new URL(`/invite/${token}`, baseURL).toString());

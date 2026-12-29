@@ -308,7 +308,7 @@ describe('NFKC passwords and token storage (AC-016, AC-017)', () => {
       // Given
       const h = createAuthHarness();
       const verified = await h.createVerifiedUser(TEST_EMAIL, password);
-      expect(verified.status).toBe(302);
+      expect(verified.status).toBe(200);
 
       // When
       const response = await h.signIn(TEST_EMAIL, composed);
@@ -331,7 +331,7 @@ describe('NFKC passwords and token storage (AC-016, AC-017)', () => {
       const url = new URL(message.links[0] ?? '');
       return url.searchParams.get('token') ?? '';
     });
-    const verified = await h.get(h.verifyLink(TEST_EMAIL).path);
+    const verified = await h.confirmEmail(TEST_EMAIL);
     await h.signIn(TEST_EMAIL, TEST_PASSWORD);
 
     // When
@@ -342,7 +342,7 @@ describe('NFKC passwords and token storage (AC-016, AC-017)', () => {
     const sessionTokens = h.sessions().map((session) => session.token);
 
     // Then
-    expect(verified.status).toBe(302);
+    expect(verified.status).toBe(200);
     expect(tokens.length).toBeGreaterThanOrEqual(2);
     for (const token of tokens) {
       expect(token.split('.')).toHaveLength(3);

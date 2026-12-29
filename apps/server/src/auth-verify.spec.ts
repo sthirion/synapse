@@ -6,6 +6,7 @@ import {
   TEST_AUTH_SECRET,
   TEST_EMAIL,
   TEST_ORIGIN,
+  TEST_PASSWORD,
   UNKNOWN_EMAIL,
   VERIFY_PATH,
   createAuthHarness,
@@ -30,16 +31,32 @@ async function signedUpHarness() {
 }
 
 describe('following a verification link (AC-003)', () => {
-  it('GET /api/auth/verify-email with a valid link returns 302 to /verify-email with a session cookie and verifies the user', async () => {
+  it('GET /api/auth/verify-email with a valid link leads to the password page and changes nothing', async () => {
+    // Given
+    const h = await signedUpHarness();
+    const link = h.verifyLink(TEST_EMAIL);
+
+    // When
+    const response = await h.get(link.path);
+
+    // Then
+    expect(response.status).toBe(302);
+    expect(response.headers.get('location')).toBe(
+      `/verify-email?token=${encodeURIComponent(link.token)}`,
+    );
+    expect(response.headers.getSetCookie()).toEqual([]);
+    expect(emailVerified(h)).toBe(0);
+  });
+
+  it('confirming with the password verifies the user and sets the session cookie', async () => {
     // Given
     const h = await signedUpHarness();
 
     // When
-    const response = await h.get(h.verifyLink(TEST_EMAIL).path);
+    const response = await h.confirmEmail(TEST_EMAIL);
 
     // Then
-    expect(response.status).toBe(302);
-    expect(response.headers.get('location')).toBe('/verify-email');
+    expect(response.status).toBe(200);
     expect(response.headers.getSetCookie()).toHaveLength(1);
     const cookie = onlyCookie(response);
     expect(cookie.name).toBe('synapse.session_token');
@@ -51,10 +68,24 @@ describe('following a verification link (AC-003)', () => {
     expect(emailVerified(h)).toBe(1);
   });
 
-  it('GET /api/me with the cookie of a followed link returns the verified user (AC-003)', async () => {
+  it('confirming with another password is refused and leaves the account unverified', async () => {
     // Given
     const h = await signedUpHarness();
-    const link = await h.get(h.verifyLink(TEST_EMAIL).path);
+
+    // When
+    const response = await h.confirmEmail(TEST_EMAIL, 'not-the-password-of-ada');
+
+    // Then
+    expect(response.status).toBe(401);
+    expect(ApiError.parse(await response.json()).error.code).toBe('invalid_credentials');
+    expect(response.headers.getSetCookie()).toEqual([]);
+    expect(emailVerified(h)).toBe(0);
+  });
+
+  it('GET /api/me with the cookie of a confirmed link returns the verified user (AC-003)', async () => {
+    // Given
+    const h = await signedUpHarness();
+    const link = await h.confirmEmail(TEST_EMAIL);
 
     // When
     const response = await h.get(ME_PATH, sessionCookiePair(link));
@@ -70,7 +101,7 @@ describe('following a verification link (AC-003)', () => {
   });
 
   it.each([
-    ['POST', true, 404, 'not_found'],
+    ['POST', true, 400, 'validation_failed'],
     ['POST', false, 403, 'origin_rejected'],
     ['HEAD', false, 404, 'not_found'],
   ] as const)(
@@ -157,7 +188,7 @@ describe('expired, invalid and used links (AC-004)', () => {
     expect(response.headers.getSetCookie()).toEqual([]);
   });
 
-  it('a valid token for a user that does not exist redirects to USER_NOT_FOUND (AC-004)', async () => {
+  it('a valid token for a user that does not exist is refused when the password is sent (AC-004)', async () => {
     // Given
     const h = await signedUpHarness();
     const token = forgeVerificationToken({
@@ -168,10 +199,10 @@ describe('expired, invalid and used links (AC-004)', () => {
     });
 
     // When
-    const response = await h.get(verifyUrl(token));
+    const response = await h.post(VERIFY_PATH, { token, password: TEST_PASSWORD });
 
     // Then
-    expect(response.headers.get('location')).toBe('/verify-email?error=USER_NOT_FOUND');
+    expect(response.status).toBe(401);
     expect(response.headers.getSetCookie()).toEqual([]);
   });
 
@@ -214,18 +245,17 @@ describe('expired, invalid and used links (AC-004)', () => {
     expect(emailVerified(h)).toBe(0);
   });
 
-  it('a link followed after the account is verified redirects to /verify-email without a session (AC-004)', async () => {
+  it('a link confirmed after the account is verified is refused without checking a password (AC-004)', async () => {
     // Given
     const h = await signedUpHarness();
-    const { path } = h.verifyLink(TEST_EMAIL);
-    await h.get(path);
+    await h.confirmEmail(TEST_EMAIL);
 
     // When
-    const response = await h.get(path);
+    const response = await h.confirmEmail(TEST_EMAIL);
 
     // Then
-    expect(response.status).toBe(302);
-    expect(response.headers.get('location')).toBe('/verify-email');
+    expect(response.status).toBe(400);
+    expect(ApiError.parse(await response.json()).error.code).toBe('invalid_token');
     expect(response.headers.getSetCookie()).toEqual([]);
   });
 });

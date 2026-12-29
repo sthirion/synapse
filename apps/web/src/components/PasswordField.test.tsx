@@ -124,3 +124,18 @@ describe('PasswordField in current-password mode', () => {
     expect(input).not.toHaveAttribute('aria-describedby');
   });
 });
+
+describe('PasswordField shown as text', () => {
+  it('keeps the password away from spell checking and keyboard rewriting', async () => {
+    const user = userEvent.setup();
+    render(<Harness mode="current" />);
+
+    await user.click(screen.getByRole('button', { name: /show/i }));
+
+    const input = screen.getByLabelText('Password');
+    expect(input).toHaveAttribute('type', 'text');
+    expect(input).toHaveAttribute('spellcheck', 'false');
+    expect(input).toHaveAttribute('autocapitalize', 'none');
+    expect(input).toHaveAttribute('autocorrect', 'off');
+  });
+});

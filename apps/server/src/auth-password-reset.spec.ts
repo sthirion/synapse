@@ -1,7 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, passwordRejectedError } from '@synapse/shared';
 import {
+  CHANGE_PASSWORD_PATH,
   LINK_QUERY,
+  NEW_EMAIL,
+  changePasswordBody,
+  requestChangeEmail,
+  withCookie,
   NEW_PASSWORD,
   OTHER_EMAIL,
   OTHER_PASSWORD,
@@ -54,6 +59,7 @@ const track = trackHarnesses([
   LONG_EMAIL,
   LONG_LOCAL_PART,
   LONG_NAME,
+  NEW_EMAIL,
   NEW_PASSWORD,
   SECOND_PASSWORD,
   BREACHED_PASSWORD,
@@ -572,7 +578,7 @@ describe('POST /api/auth/reset-password sets the new password (AC-006)', () => {
     expect(await signInStatus(h, OTHER_EMAIL, OTHER_PASSWORD)).toBe(200);
   });
 
-  it('with an older token of the same account still valid after a newer one was used', async () => {
+  it('rejects an older token of the same account after a newer one was used', async () => {
     // Given
     const { h, token: older } = await adaWithToken();
     const newer = await requestToken(h);
@@ -582,7 +588,37 @@ describe('POST /api/auth/reset-password sets the new password (AC-006)', () => {
     const second = await reset(h, older, SECOND_PASSWORD);
 
     // Then
-    expect([first.status, second.status]).toEqual([200, 200]);
+    expect([first.status, second.status]).toEqual([200, 400]);
+  });
+
+  it('rejects a reset token issued before a signed-in password change', async () => {
+    // Given
+    const { h, token } = await adaWithToken();
+    const cookie = sessionCookiePair(await h.signIn(TEST_EMAIL, TEST_PASSWORD)) ?? '';
+    const changed = await h.post(CHANGE_PASSWORD_PATH, changePasswordBody(), withCookie(cookie));
+
+    // When
+    const response = await reset(h, token, SECOND_PASSWORD);
+
+    // Then
+    expect(changed.status).toBe(200);
+    await expectInvalidToken(response);
+  });
+
+  it('rejects a reset token issued before the account changed its email', async () => {
+    // Given
+    const { h, token } = await adaWithToken();
+    const cookie = sessionCookiePair(await h.signIn(TEST_EMAIL, TEST_PASSWORD)) ?? '';
+    const { approve, verifyPath } = await requestChangeEmail(h, cookie);
+    await h.approveEmail(approve, cookie);
+    await waitForMails(h, NEW_EMAIL, 'change-email-verify', 1);
+    await h.get(verifyPath());
+
+    // When
+    const response = await reset(h, token, SECOND_PASSWORD);
+
+    // Then
+    await expectInvalidToken(response);
   });
 });
 

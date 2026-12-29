@@ -237,18 +237,26 @@ describe('AC-20 following the link returns to the invitation', () => {
     return h;
   }
 
-  it('AC-20 a valid link answers 302 to exactly the invite callback, verifies the user and sets the session cookie', async () => {
+  it('AC-20 a valid link leads to the password page with next kept, and confirming signs the invitee in', async () => {
     // Given
     const h = await signedUp();
+    const link = h.verifyLink(INVITEE);
 
     // When
-    const response = await h.get(h.verifyLink(INVITEE).path);
+    const opened = await h.get(link.path);
+    const verifiedOnOpen = emailVerified(h);
+    const confirmed = await h.confirmEmail(INVITEE);
 
     // Then
-    expect(response.status).toBe(302);
-    expect(response.headers.get('Location')).toBe(INVITE_CALLBACK);
+    expect(opened.status).toBe(302);
+    expect(opened.headers.get('Location')).toBe(
+      `/verify-email?token=${encodeURIComponent(link.token)}&next=${NEXT}`,
+    );
+    expect(opened.headers.getSetCookie()).toEqual([]);
+    expect(verifiedOnOpen).toBe(0);
+    expect(confirmed.status).toBe(200);
     expect(emailVerified(h)).toBe(1);
-    const cookie = onlyCookie(response);
+    const cookie = onlyCookie(confirmed);
     expect(cookie.name).toBe('synapse.session_token');
     expect(cookie.attributes.get('path')).toBe('/');
   });
@@ -278,11 +286,12 @@ describe('AC-20 following the link returns to the invitation', () => {
     await waitForMails(h, INVITEE, 'verify-email', 1);
 
     // When
-    const verified = await h.get(h.verifyLink(INVITEE).path);
+    const opened = await h.get(h.verifyLink(INVITEE).path);
+    const verified = await h.confirmEmail(INVITEE);
 
     // Then
-    expect(verified.status).toBe(302);
-    const location = verified.headers.get('Location') ?? '';
+    expect(verified.status).toBe(200);
+    const location = opened.headers.get('Location') ?? '';
     expect(new URL(location, TEST_ORIGIN).searchParams.get('next')).toBe(`/invite/${token}`);
     const session = sessionCookiePair(verified) ?? '';
     const preview = await h.get(`/api/invitations/${token}`, session);
@@ -316,11 +325,6 @@ describe('AC-20 following the link returns to the invitation', () => {
         }),
     ],
     ['INVALID_TOKEN', (h: AuthHarness) => tamperLastSegment(h.verifyLink(INVITEE).token)],
-    [
-      'USER_NOT_FOUND',
-      () =>
-        forgeVerificationToken({ secret: TEST_AUTH_SECRET, email: UNKNOWN_EMAIL, ...unixNow() }),
-    ],
   ] as const)(
     'AC-20 a link the library refuses with %s answers 302 to the error location with next kept',
     async (code, tokenOf) => {
@@ -336,6 +340,23 @@ describe('AC-20 following the link returns to the invitation', () => {
       expect(response.headers.getSetCookie()).toEqual([]);
     },
   );
+
+  it('AC-20 a link for an account that does not exist is refused when the password is sent', async () => {
+    // Given
+    const h = await signedUp();
+    const token = forgeVerificationToken({
+      secret: TEST_AUTH_SECRET,
+      email: UNKNOWN_EMAIL,
+      ...unixNow(),
+    });
+
+    // When
+    const response = await h.post(VERIFY_PATH, { token, password: TEST_PASSWORD });
+
+    // Then
+    expect(response.status).toBe(401);
+    expect(response.headers.getSetCookie()).toEqual([]);
+  });
 
   it('AC-20 a change-email token with the invite callback answers 302 to INVALID_TOKEN with next and the library is not called', async () => {
     // Given

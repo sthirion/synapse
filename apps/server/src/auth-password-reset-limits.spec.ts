@@ -12,6 +12,8 @@ import {
   OTHER_EMAIL,
   OTHER_PASSWORD,
   REQUEST_RESET_PATH,
+  RESEND_PATH,
+  resendBody,
   SECOND_PASSWORD,
   RESET_PASSWORD_PATH,
   TEST_EMAIL,
@@ -96,11 +98,10 @@ function expectRetryAfterWithin(response: Response, windowSeconds: number): void
 }
 
 describe('reset requests are limited to 3 per hour per target email, silently (AC-003)', () => {
-  it('POST /api/auth/request-password-reset as the fourth request for one email returns 200 {}, calls no library and mails nothing', async () => {
+  it('POST /api/auth/request-password-reset as the fourth request for one email returns 200 {} and mails nothing', async () => {
     // Given
     const h = await twoAccounts();
     await useAllSlots(h);
-    const calls = h.libraryCalls;
 
     // When
     const response = await requestReset(h, TEST_EMAIL);
@@ -108,7 +109,6 @@ describe('reset requests are limited to 3 per hour per target email, silently (A
     // Then
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({});
-    expect(h.libraryCalls).toBe(calls);
     expect(resetMails(h)).toBe(EMAIL_SEND_MAX);
   });
 
@@ -239,21 +239,19 @@ describe('reset requests are limited to 3 per hour per target email, silently (A
     expect(resetMails(h, UNKNOWN_EMAIL)).toBe(0);
   });
 
-  it('POST /api/auth/request-password-reset refused by the email limit does not count against the IP limit', async () => {
+  it('POST /api/auth/request-password-reset after three resends for the address still mails a reset link', async () => {
     // Given
     const h = await twoAccounts();
-    await useAllSlots(h);
-    for (let index = 0; index < EMAIL_MAIL_RATE_RULE.max + 1; index += 1) {
-      await requestReset(h, TEST_EMAIL, forwardedFor(IP_A));
+    for (let index = 0; index < EMAIL_SEND_MAX; index += 1) {
+      await h.post(RESEND_PATH, resendBody(TEST_EMAIL), forwardedFor(IP_B));
     }
 
     // When
-    const response = await requestReset(h, OTHER_EMAIL, forwardedFor(IP_A));
-    await waitForMails(h, OTHER_EMAIL, 'reset-password', 1);
+    await requestReset(h, TEST_EMAIL, forwardedFor(IP_A));
+    await waitForMails(h, TEST_EMAIL, 'reset-password', 1);
 
     // Then
-    expect(response.status).toBe(200);
-    expect(resetMails(h, OTHER_EMAIL)).toBe(1);
+    expect(resetMails(h)).toBe(1);
   });
 });
 
@@ -299,22 +297,19 @@ describe('reset requests are limited to 3 per minute per IP (AC-004)', () => {
     expect(resetMails(h)).toBe(1);
   });
 
-  it('POST /api/auth/request-password-reset with both limits reached answers 200 {} from the email limit and mails nothing', async () => {
+  it('POST /api/auth/request-password-reset with both limits reached answers 429 from the IP limit and mails nothing', async () => {
     // Given
     const h = await twoAccounts();
     for (let index = 0; index < EMAIL_SEND_MAX; index += 1) {
       await requestReset(h, TEST_EMAIL, forwardedFor(IP_A));
     }
     await waitForMails(h, TEST_EMAIL, 'reset-password', EMAIL_SEND_MAX);
-    const calls = h.libraryCalls;
 
     // When
     const response = await requestReset(h, TEST_EMAIL, forwardedFor(IP_A));
 
     // Then
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({});
-    expect(h.libraryCalls).toBe(calls);
+    expect(response.status).toBe(429);
     expect(resetMails(h)).toBe(EMAIL_SEND_MAX);
   });
 

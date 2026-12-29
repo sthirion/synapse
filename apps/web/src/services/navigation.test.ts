@@ -43,6 +43,8 @@ describe('safeNextPath', () => {
     ['sign-up page', '/signup'],
     ['check-email page', '/signup/check-email'],
     ['verify-email page', '/verify-email'],
+    ['a dot segment that leaves a protocol-relative path', '/.//evil.example'],
+    ['dot segments that leave a protocol-relative path', '/a/..//evil.example/x'],
   ])('falls back to the default for %s', (_label, next) => {
     expect(safeNextPath(next)).toBe(DEFAULT_DESTINATION);
   });

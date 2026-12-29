@@ -255,6 +255,20 @@ describe('ResetPasswordPage success', () => {
     expect(await screen.findByLabelText('Password')).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Ada' })).not.toBeInTheDocument();
   });
+
+  it('signs out another account the browser may still hold', async () => {
+    fetchMock = installFetch({
+      'GET /api/me': signedInAs('Ada'),
+      [RESET]: ok,
+      'POST /api/auth/sign-out': ok,
+    });
+    const { user, router } = await openForm();
+
+    await submitPassword(user, PASSWORD);
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/signin'));
+    expect(requestsTo(fetchMock, 'POST /api/auth/sign-out')).toBe(1);
+  });
 });
 
 describe('ResetPasswordPage refused token', () => {

@@ -63,7 +63,9 @@ describe('EmailSendLimiter', () => {
   it('allows 3 requests and refuses the 4th inside the window', () => {
     const limiter = new EmailSendLimiter({ now: clock().now });
 
-    const results = Array.from({ length: EMAIL_SEND_MAX + 1 }, () => limiter.tryConsume(EMAIL));
+    const results = Array.from({ length: EMAIL_SEND_MAX + 1 }, () =>
+      limiter.tryConsume(EMAIL, 'verification'),
+    );
 
     expect(results).toEqual([true, true, true, false]);
   });
@@ -71,70 +73,71 @@ describe('EmailSendLimiter', () => {
   it('allows a request exactly one window after the first', () => {
     const time = clock();
     const limiter = new EmailSendLimiter({ now: time.now });
-    for (let i = 0; i < EMAIL_SEND_MAX; i += 1) limiter.tryConsume(EMAIL);
+    for (let i = 0; i < EMAIL_SEND_MAX; i += 1) limiter.tryConsume(EMAIL, 'verification');
 
     time.advance(EMAIL_SEND_WINDOW_MS);
 
-    expect(limiter.tryConsume(EMAIL)).toBe(true);
+    expect(limiter.tryConsume(EMAIL, 'verification')).toBe(true);
   });
 
   it('refuses a request 1 ms before the window has passed', () => {
     const time = clock();
     const limiter = new EmailSendLimiter({ now: time.now });
-    for (let i = 0; i < EMAIL_SEND_MAX; i += 1) limiter.tryConsume(EMAIL);
+    for (let i = 0; i < EMAIL_SEND_MAX; i += 1) limiter.tryConsume(EMAIL, 'verification');
 
     time.advance(EMAIL_SEND_WINDOW_MS - 1);
 
-    expect(limiter.tryConsume(EMAIL)).toBe(false);
+    expect(limiter.tryConsume(EMAIL, 'verification')).toBe(false);
   });
 
   it('slides: only the times inside the window count', () => {
     const time = clock();
     const limiter = new EmailSendLimiter({ now: time.now });
-    limiter.tryConsume(EMAIL);
+    limiter.tryConsume(EMAIL, 'verification');
     time.advance(1_000_000);
-    limiter.tryConsume(EMAIL);
-    limiter.tryConsume(EMAIL);
+    limiter.tryConsume(EMAIL, 'verification');
+    limiter.tryConsume(EMAIL, 'verification');
     time.advance(EMAIL_SEND_WINDOW_MS - 1_000_000);
 
-    expect(limiter.tryConsume(EMAIL)).toBe(true);
-    expect(limiter.tryConsume(EMAIL)).toBe(false);
+    expect(limiter.tryConsume(EMAIL, 'verification')).toBe(true);
+    expect(limiter.tryConsume(EMAIL, 'verification')).toBe(false);
   });
 
   it('records nothing for a refused request', () => {
     const time = clock();
     const limiter = new EmailSendLimiter({ now: time.now });
-    for (let i = 0; i < EMAIL_SEND_MAX; i += 1) limiter.tryConsume(EMAIL);
+    for (let i = 0; i < EMAIL_SEND_MAX; i += 1) limiter.tryConsume(EMAIL, 'verification');
     time.advance(EMAIL_SEND_WINDOW_MS - 1);
-    limiter.tryConsume(EMAIL);
+    limiter.tryConsume(EMAIL, 'verification');
 
     time.advance(1);
 
-    expect(limiter.tryConsume(EMAIL)).toBe(true);
+    expect(limiter.tryConsume(EMAIL, 'verification')).toBe(true);
   });
 
   it('shares one counter between spellings of one address and keeps others apart', () => {
     const limiter = new EmailSendLimiter({ now: clock().now });
-    limiter.tryConsume('Host@Example.com');
-    limiter.tryConsume(' host@example.com ');
-    limiter.tryConsume('ｈｏｓｔ@example.com');
+    limiter.tryConsume('Host@Example.com', 'verification');
+    limiter.tryConsume(' host@example.com ', 'verification');
+    limiter.tryConsume('ｈｏｓｔ@example.com', 'verification');
 
-    expect(limiter.tryConsume(EMAIL)).toBe(false);
-    expect(limiter.tryConsume('other@example.com')).toBe(true);
+    expect(limiter.tryConsume(EMAIL, 'verification')).toBe(false);
+    expect(limiter.tryConsume('other@example.com', 'verification')).toBe(true);
   });
 
   it('keeps independent counters per instance', () => {
     const first = new EmailSendLimiter({ now: clock().now });
     const second = new EmailSendLimiter({ now: clock().now });
-    for (let i = 0; i < EMAIL_SEND_MAX; i += 1) first.tryConsume(EMAIL);
+    for (let i = 0; i < EMAIL_SEND_MAX; i += 1) first.tryConsume(EMAIL, 'verification');
 
-    expect(second.tryConsume(EMAIL)).toBe(true);
+    expect(second.tryConsume(EMAIL, 'verification')).toBe(true);
   });
 
   it('holds the cap of entries when more distinct emails arrive', () => {
     const limiter = new EmailSendLimiter({ now: clock().now });
 
-    for (let i = 0; i <= LIMITER_MAX_ENTRIES; i += 1) limiter.tryConsume(`user${i}@example.com`);
+    for (let i = 0; i <= LIMITER_MAX_ENTRIES; i += 1)
+      limiter.tryConsume(`user${i}@example.com`, 'verification');
 
     expect(limiter.size).toBe(LIMITER_MAX_ENTRIES);
   });
@@ -142,17 +145,17 @@ describe('EmailSendLimiter', () => {
   it('evicts the entry with the oldest update when full', () => {
     const time = clock();
     const limiter = new EmailSendLimiter({ now: time.now });
-    limiter.tryConsume('first@example.com');
+    limiter.tryConsume('first@example.com', 'verification');
     for (let i = 1; i < LIMITER_MAX_ENTRIES; i += 1) {
       time.advance(1);
-      limiter.tryConsume(`user${i}@example.com`);
+      limiter.tryConsume(`user${i}@example.com`, 'verification');
     }
     time.advance(1);
-    limiter.tryConsume('new@example.com');
+    limiter.tryConsume('new@example.com', 'verification');
 
     // An evicted entry starts again with all its slots free; a kept one had used one.
     const results = Array.from({ length: EMAIL_SEND_MAX }, () =>
-      limiter.tryConsume('first@example.com'),
+      limiter.tryConsume('first@example.com', 'verification'),
     );
 
     expect(results).toEqual([true, true, true]);
@@ -161,10 +164,10 @@ describe('EmailSendLimiter', () => {
   it('sweeps expired entries when a new key is added', () => {
     const time = clock();
     const limiter = new EmailSendLimiter({ now: time.now });
-    for (let i = 0; i < 5; i += 1) limiter.tryConsume(`user${i}@example.com`);
+    for (let i = 0; i < 5; i += 1) limiter.tryConsume(`user${i}@example.com`, 'verification');
     time.advance(EMAIL_SEND_WINDOW_MS);
 
-    limiter.tryConsume('new@example.com');
+    limiter.tryConsume('new@example.com', 'verification');
 
     expect(limiter.size).toBe(1);
   });
@@ -172,29 +175,39 @@ describe('EmailSendLimiter', () => {
   it('does not sweep an entry whose newest time is 1 ms inside the window', () => {
     const time = clock();
     const limiter = new EmailSendLimiter({ now: time.now });
-    limiter.tryConsume('old@example.com');
+    limiter.tryConsume('old@example.com', 'verification');
     time.advance(EMAIL_SEND_WINDOW_MS - 1);
 
-    limiter.tryConsume('new@example.com');
+    limiter.tryConsume('new@example.com', 'verification');
 
     expect(limiter.size).toBe(2);
   });
 
   it('keeps no email in its map keys', () => {
     const limiter = new EmailSendLimiter({ now: clock().now });
-    limiter.tryConsume(EMAIL);
+    limiter.tryConsume(EMAIL, 'verification');
 
     const keys = [...(limiter as unknown as { entries: Map<string, unknown> }).entries.keys()];
 
     expect(keys).toHaveLength(1);
-    expect(keys[0]).toMatch(/^[0-9a-f]{64}$/);
+    expect(keys[0]).toMatch(/^verification:[0-9a-f]{64}$/);
     expect(keys[0]).not.toContain('host');
+  });
+
+  it('counts each purpose on its own', () => {
+    const limiter = new EmailSendLimiter({ now: clock().now });
+    for (let i = 0; i < EMAIL_SEND_MAX; i += 1) limiter.tryConsume(EMAIL, 'verification');
+
+    expect(limiter.tryConsume(EMAIL, 'verification')).toBe(false);
+    expect(limiter.tryConsume(EMAIL, 'reset-password')).toBe(true);
+    expect(limiter.tryConsume(EMAIL, 'sign-up-notice')).toBe(true);
+    expect(limiter.tryConsume(EMAIL, 'change-email')).toBe(true);
   });
 
   it('uses Date.now when no clock is given', () => {
     const limiter = new EmailSendLimiter();
 
-    expect(limiter.tryConsume(EMAIL)).toBe(true);
+    expect(limiter.tryConsume(EMAIL, 'verification')).toBe(true);
   });
 });
 
