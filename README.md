@@ -181,6 +181,17 @@ Uploaded images are stored under `DATA_DIR` (default `apps/server/data` outside 
 **Production requires `DATA_DIR` set to the persistent volume**; the server refuses to start without it.
 A backup must include both the SQLite file (`DB_PATH`) and `DATA_DIR/images`.
 
+Sign-up is open by default. Set `SIGNUP_CODE` to limit new accounts to people who have the code:
+
+- The code is 12 to 100 characters without leading or trailing spaces, and case-sensitive. Unset or empty
+  means open sign-up; any other value stops the start. The `server_started` log line says which applies
+  (`signUp`: `open` or `code_required`).
+- A pending invitation for the same email address replaces the code, so every host can still invite people
+  to an organization workspace, and those people get an account.
+- After 10 refused codes (missing ones included) from one IP address within 15 minutes, further tries that
+  need a code are answered `429`. The count is kept in memory.
+- Existing accounts are not affected.
+
 ## Adding a slide type
 
 The contract and versioning rules are in the

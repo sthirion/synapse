@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   RESET_TOKEN_MAX_LENGTH,
+  SIGN_UP_CODE_MAX_LENGTH,
   displayNameSchema,
   emailSchema,
   existingPasswordSchema,
@@ -25,6 +26,13 @@ export function inviteVerifyCallback(token: string): string {
   return `${INVITE_CALLBACK_PREFIX}${invitationTokenSchema.parse(token)}`;
 }
 
+/** The invitation token of an exact invite callback; undefined for any other value. */
+export function inviteTokenOfCallback(callback: string): string | undefined {
+  return INVITE_VERIFY_CALLBACK_PATTERN.test(callback)
+    ? callback.slice(INVITE_CALLBACK_PREFIX.length)
+    : undefined;
+}
+
 const verifyCallback = z.union([
   z.literal(VERIFY_EMAIL_CALLBACK),
   z.string().regex(INVITE_VERIFY_CALLBACK_PATTERN),
@@ -35,6 +43,8 @@ export const signUpRequest = z.strictObject({
   password: passwordSchema,
   name: displayNameSchema,
   callbackURL: verifyCallback,
+  /** Needed only when the server has a sign-up code; empty after trimming counts as missing. */
+  signUpCode: z.string().trim().max(SIGN_UP_CODE_MAX_LENGTH).optional(),
 });
 export type SignUpRequest = z.infer<typeof signUpRequest>;
 

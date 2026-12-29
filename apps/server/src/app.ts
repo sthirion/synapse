@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import type { Context } from 'hono';
-import type { HealthResponse, SlideRegistry } from '@synapse/shared';
+import { inviteTokenOfCallback, type HealthResponse, type SlideRegistry } from '@synapse/shared';
 import { createAuthSessionRepository } from './auth/auth-session-repository.js';
 import { endSessionsOfDeletedUser } from './live/account-deletion.js';
 import type { LiveDeps } from './live/socket-server.js';
@@ -22,6 +22,7 @@ import { registerAuthRoutes, type EmailLinks } from './auth/auth-routes.js';
 import { createEmailLinks } from './auth/email-links-service.js';
 import { EmailSendLimiter, SignInThrottle } from './auth/limits.js';
 import { createConfiguredPasswordPolicy, type PasswordPolicy } from './auth/password-policy.js';
+import { SignUpCodeLimiter, SignUpGate } from './auth/sign-up-gate.js';
 import type { Database } from './db/database.js';
 import type { OutboxStore } from './mail/outbox-transport.js';
 import type { MailService } from './mail/types.js';
@@ -106,6 +107,8 @@ export interface CreateAppOptions {
   emailSendLimiter?: EmailSendLimiter | false;
   signInThrottle?: SignInThrottle | false;
   currentPasswordThrottle?: SignInThrottle | false;
+  /** The per-IP limit of refused sign-up codes; default a new instance. */
+  signUpCodeLimiter?: SignUpCodeLimiter;
   /** The per-user workspace create limit; default a new instance, `false` turns it off (tests). */
   createWorkspaceLimiter?: CreateWorkspaceLimiter | false;
   /** Replaces the sign-up hook step that creates the personal workspace (test seam). */
@@ -181,6 +184,7 @@ export function createAppContext({
   emailSendLimiter = new EmailSendLimiter(),
   signInThrottle = new SignInThrottle(),
   currentPasswordThrottle = new SignInThrottle(),
+  signUpCodeLimiter = new SignUpCodeLimiter(),
   emailLinks,
   createWorkspaceLimiter = new CreateWorkspaceLimiter(),
   onUserCreated,
@@ -268,8 +272,24 @@ export function createAppContext({
         },
       ),
     );
+  const invitationService = new InvitationService(
+    invitationRepositoryOverride ?? createInvitationRepository(db),
+    createInvitationMailer(mail, logger, config.publicOrigin),
+    {
+      limiter: invitationLimiter === false ? undefined : invitationLimiter,
+      ...(now ? { now } : {}),
+    },
+  );
   registerAuthRoutes(app, {
     auth: gateway,
+    signUpGate: new SignUpGate({
+      code: config.signUpCode,
+      limiter: signUpCodeLimiter,
+      isInvited: (callbackURL, email) => {
+        const token = inviteTokenOfCallback(callbackURL);
+        return token !== undefined && invitationService.isPendingFor(token, email);
+      },
+    }),
     config,
     logger,
     signInThrottle: signInThrottle === false ? undefined : signInThrottle,
@@ -297,14 +317,6 @@ export function createAppContext({
   // routes when it is mounted, so the hook must run first.
   const workspaceRouter = createWorkspaceRouter({ auth: gateway, repository: workspaceRepository });
   registerWorkspaceSubRoutes(workspaceRouter, { service: workspaceService, logger });
-  const invitationService = new InvitationService(
-    invitationRepositoryOverride ?? createInvitationRepository(db),
-    createInvitationMailer(mail, logger, config.publicOrigin),
-    {
-      limiter: invitationLimiter === false ? undefined : invitationLimiter,
-      ...(now ? { now } : {}),
-    },
-  );
   registerInvitationRoutes(workspaceRouter, { service: invitationService, logger });
   const imageService = new ImageService(
     createImageRepository(db),

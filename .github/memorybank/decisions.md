@@ -2,6 +2,18 @@
 
 Decisions that shape the features and stories. Newest first. Dates in UTC.
 
+## 2026-12-29: Sign-up code
+
+- **Optional setting:** `SIGNUP_CODE` limits account creation. It is 12 to 100 characters without leading or
+  trailing spaces; unset or empty means sign-up is open, and any other value stops the start. It is compared
+  exactly (case-sensitive) in constant time, before any other sign-up work, and never logged.
+- **Invitations replace the code:** a pending, unexpired invitation for the same address is enough, and a
+  wrong code sent with it is ignored. So every host can still give people an account by inviting them.
+- **Refused-code limit:** 10 refusals (missing codes included) per client IP in any rolling 15 minutes, then
+  `429` for tries that need a code, also with the right one. The count is in memory; the library's sign-up
+  limit does not see refused requests.
+- **Not included:** personal codes, expiring codes and an admin page.
+
 ## 2026-12-28: Big screen, themes and the poll winner
 
 - **The big screen is dark in both themes:** it carries the deep blue glow whatever the theme, because it

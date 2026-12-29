@@ -326,6 +326,39 @@ describe('shell strings come from the English file', () => {
     expect(unwrappedTexts()).toEqual([]);
   });
 
+  it('wraps the sign-up code field with each of its messages', async () => {
+    const user = userEvent.setup();
+    installFetch({
+      'GET /api/me': signedOut,
+      'GET /api/sign-up-options': () => jsonResponse(200, { codeRequired: true }),
+      'POST /api/auth/sign-up/email': () => apiErrorResponse(403, 'sign_up_code_invalid'),
+    });
+    renderApp('/signup');
+    const code = await screen.findByLabelText(marked(en.signUp.codeLabel));
+    const press = () => user.click(screen.getByRole('button', { name: marked(en.signUp.submit) }));
+
+    await press();
+    expect(screen.getByText(marked(en.authErrors.signUpCodeRequired))).toBeVisible();
+    expect(unwrappedTexts()).toEqual([]);
+
+    await user.click(code);
+    await user.paste('x'.repeat(101));
+    await press();
+    expect(screen.getByText(marked(en.authErrors.signUpCodeTooLong))).toBeVisible();
+
+    await user.clear(code);
+    await user.type(code, 'wrong-code-123');
+    await user.type(screen.getByLabelText(marked(en.signUp.emailLabel)), 'ada@example.com');
+    await user.type(screen.getByLabelText(marked(en.signUp.nameLabel)), 'Ada');
+    await user.type(
+      screen.getByLabelText(marked(en.signUp.passwordLabel)),
+      'correct horse battery',
+    );
+    await press();
+    expect(await screen.findByText(marked(en.authErrors.signUpCodeInvalid))).toBeVisible();
+    expect(unwrappedTexts()).toEqual([]);
+  });
+
   it('wraps the forgot-password validation message and the neutral result', async () => {
     const user = userEvent.setup();
     installFetch({ 'GET /api/me': signedOut, 'POST /api/auth/request-password-reset': ok });

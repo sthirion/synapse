@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ApiError, ApiErrorCode, ApiErrorDetail } from './api-error.js';
 
 describe('ApiErrorCode', () => {
-  it('lists the earlier codes unchanged, then the nine live session codes', () => {
+  it('lists the earlier codes unchanged, then the live session and sign-up codes', () => {
     expect(ApiErrorCode.options).toEqual([
       'validation_failed',
       'unauthenticated',
@@ -48,6 +48,7 @@ describe('ApiErrorCode', () => {
       'presentation_not_ready',
       'presentation_empty',
       'session_already_active',
+      'sign_up_code_invalid',
     ]);
   });
 

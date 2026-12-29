@@ -1,7 +1,12 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { MAX_PARTICIPANTS_PER_SESSION, emailSchema } from '@synapse/shared';
+import {
+  MAX_PARTICIPANTS_PER_SESSION,
+  SIGN_UP_CODE_MAX_LENGTH,
+  SIGN_UP_CODE_MIN_LENGTH,
+  emailSchema,
+} from '@synapse/shared';
 
 export const NODE_ENVS = ['development', 'test', 'production'] as const;
 export const LOG_LEVELS = ['debug', 'info', 'warn', 'error'] as const;
@@ -41,6 +46,8 @@ export interface Config {
   hibpEnabled: boolean;
   /** The cap on active participants of one session (`SESSION_MAX_PARTICIPANTS`). */
   maxParticipantsPerSession: number;
+  /** `SIGNUP_CODE`: needed to create an account; undefined when open. Never log or return it. */
+  signUpCode: string | undefined;
 }
 
 /** Public on purpose: used outside production only, and refused in production. */
@@ -243,6 +250,23 @@ function loadAuthSecret(
   return raw;
 }
 
+/** Unset or empty leaves sign-up open. Like `AUTH_SECRET`, the value never appears in a message. */
+function loadSignUpCode(
+  env: Env,
+  fail: (name: string, problem: string) => void,
+): string | undefined {
+  const raw = readVariable(env, 'SIGNUP_CODE');
+  if (raw === undefined) return undefined;
+  if (isPadded(raw)) fail('SIGNUP_CODE', 'must not have leading or trailing whitespace');
+  else if (raw.length < SIGN_UP_CODE_MIN_LENGTH || raw.length > SIGN_UP_CODE_MAX_LENGTH) {
+    fail(
+      'SIGNUP_CODE',
+      `must be ${SIGN_UP_CODE_MIN_LENGTH} to ${SIGN_UP_CODE_MAX_LENGTH} characters`,
+    );
+  }
+  return raw;
+}
+
 export function loadConfig(env: Env = process.env): Config {
   const variables: string[] = [];
   const problems: string[] = [];
@@ -344,6 +368,8 @@ export function loadConfig(env: Env = process.env): Config {
     }
   }
 
+  const signUpCode = loadSignUpCode(env, fail);
+
   if (variables.length > 0) throw new ConfigError(variables, problems);
 
   return {
@@ -359,5 +385,6 @@ export function loadConfig(env: Env = process.env): Config {
     authSecret,
     hibpEnabled,
     maxParticipantsPerSession,
+    signUpCode,
   };
 }

@@ -94,6 +94,65 @@ function addMember(userId: string, ws: WorkspaceContext, role: 'admin' | 'editor
     .run(ws.id, userId, role, AT, AT);
 }
 
+describe('InvitationService.isPendingFor', () => {
+  /** Invites Ada through the service and returns the mailed token. */
+  function invitedToken(): string {
+    service.invite(workspace, OWNER, ADA, 'viewer');
+    return sent[sent.length - 1]!.token;
+  }
+
+  it('is true for a pending invitation and the address in any letter case, and keeps it', () => {
+    const token = invitedToken();
+
+    expect(service.isPendingFor(token, ' Ada@Example.com ')).toBe(true);
+    expect(rows()).toHaveLength(1);
+  });
+
+  it('is false for another address', () => {
+    expect(service.isPendingFor(invitedToken(), 'eve@example.com')).toBe(false);
+  });
+
+  it('is false for an expired invitation', () => {
+    const token = invitedToken();
+    current += INVITATION_LIFETIME_MS;
+
+    expect(service.isPendingFor(token, ADA)).toBe(false);
+  });
+
+  it('is false for a revoked invitation', () => {
+    const token = invitedToken();
+    service.revoke(workspace, rows()[0]!['id'] as string);
+
+    expect(service.isPendingFor(token, ADA)).toBe(false);
+  });
+
+  it('is false for a used (accepted) invitation', () => {
+    const token = invitedToken();
+    addUser('ada-user', 'Ada', ADA);
+    service.accept(token, {
+      id: 'ada-user',
+      email: ADA,
+      emailVerified: true,
+      displayName: 'Ada',
+    });
+
+    expect(service.isPendingFor(token, ADA)).toBe(false);
+  });
+
+  it('is false for a replaced token', () => {
+    const token = invitedToken();
+    service.resend(workspace, OWNER, rows()[0]!['id'] as string);
+
+    expect(service.isPendingFor(token, ADA)).toBe(false);
+  });
+
+  it.each([UNKNOWN_TOKEN, 'short'])('is false for the token %s', (token) => {
+    invitedToken();
+
+    expect(service.isPendingFor(token, ADA)).toBe(false);
+  });
+});
+
 beforeEach(() => {
   const { db, sqlite: connection } = createTestDatabase();
   sqlite = connection;

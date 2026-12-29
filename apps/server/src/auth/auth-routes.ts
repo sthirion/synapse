@@ -17,6 +17,8 @@ import {
   type ChangeEmailRequest,
   type ConfirmEmailRequest,
   type MeResponse,
+  type SignUpOptionsResponse,
+  type SignUpRequest,
 } from '@synapse/shared';
 import type { Config } from '../config.js';
 import {
@@ -53,8 +55,10 @@ import type { SignInThrottle } from './limits.js';
 import { OWNS_SHARED_WORKSPACES_LIBRARY_CODE } from './delete-user-hook.js';
 import { PASSWORD_REJECTED_CODES, PASSWORD_ROUTES, type PasswordField } from './password-hook.js';
 import { requireUser } from './require-user.js';
+import type { SignUpGate } from './sign-up-gate.js';
 
 export const ME_PATH = '/api/me';
+export const SIGN_UP_OPTIONS_PATH = '/api/sign-up-options';
 export const MAX_VERIFICATION_TOKEN_LENGTH = 2048;
 export const VERIFY_ERROR_CODES = ['TOKEN_EXPIRED', 'INVALID_TOKEN', 'USER_NOT_FOUND'] as const;
 
@@ -524,6 +528,8 @@ export interface AuthRoutesOptions {
   /** Per account lockout of wrong current passwords; absent means none (test seam). */
   currentPasswordThrottle?: SignInThrottle | undefined;
   links: EmailLinks;
+  /** Who may create an account: the sign-up code or an invitation. */
+  signUpGate: SignUpGate;
 }
 
 /** What the routes need to know about mailed links; `createEmailLinks` is the real one. */
@@ -550,7 +556,15 @@ function emailOf(parsed: unknown): string | undefined {
 
 export function registerAuthRoutes(
   app: App,
-  { auth, config, logger, signInThrottle, currentPasswordThrottle, links }: AuthRoutesOptions,
+  {
+    auth,
+    config,
+    logger,
+    signInThrottle,
+    currentPasswordThrottle,
+    links,
+    signUpGate,
+  }: AuthRoutesOptions,
 ): void {
   /** Answers for library calls that threw; already logged, so `finish` leaves them alone. */
   const thrown = new WeakSet<Response>();
@@ -811,7 +825,11 @@ export function registerAuthRoutes(
     }
     const sessionEmail = sessionUser?.email;
     const text = await c.req.text();
-    const parsed = parseAuthBody(route.path, c.req.header('Content-Type'), text);
+    let parsed = parseAuthBody(route.path, c.req.header('Content-Type'), text);
+    // Before any other sign-up work: a refused request reaches neither the library nor its hooks.
+    if (route.path === SIGN_UP_PATH) {
+      parsed = signUpGate.admit(parsed as SignUpRequest, c.req.raw.headers);
+    }
     if (route.path === CHANGE_EMAIL_PATH && sessionEmail !== undefined) {
       assertNewEmailDiffers(parsed, sessionEmail);
     }
@@ -868,6 +886,12 @@ export function registerAuthRoutes(
     successHeaders.delete('Content-Length');
     return jsonResponse({}, response.status, successHeaders);
   };
+
+  app.get(SIGN_UP_OPTIONS_PATH, (c) => {
+    c.header('Cache-Control', 'no-store');
+    const body: SignUpOptionsResponse = { codeRequired: signUpGate.codeRequired };
+    return c.json(body);
+  });
 
   app.post(CONFIRM_EMAIL_PATH, confirmEmail);
   app.post(APPROVE_EMAIL_CHANGE_PATH, approveEmailChange);

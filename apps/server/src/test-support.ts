@@ -10,6 +10,7 @@ import { afterEach, expect } from 'vitest';
 import { createApp, type App } from './app.js';
 import { createAuth, createAuthGateway, type AuthGateway } from './auth/auth.js';
 import { EmailSendLimiter, SignInThrottle } from './auth/limits.js';
+import { SignUpCodeLimiter } from './auth/sign-up-gate.js';
 import { createConfiguredPasswordPolicy } from './auth/password-policy.js';
 import type { ImagePipeline } from './images/image-pipeline.js';
 import type { ImageReferenceRegistry } from './images/image-references.js';
@@ -293,6 +294,10 @@ export interface AuthHarnessOptions {
   imagePipeline?: ImagePipeline;
   imageStore?: ImageStore;
   imageReferences?: ImageReferenceRegistry;
+  /** `SIGNUP_CODE` of the config; default unset (open sign-up). */
+  signUpCode?: string;
+  /** The limit of refused sign-up codes; default a new one on the clock of `now`. Always on. */
+  signUpCodeLimiter?: SignUpCodeLimiter;
   /** `SESSION_MAX_PARTICIPANTS` of the config; default unset (500). */
   maxParticipants?: number;
   /** The active sessions, so a test can ask what it holds. */
@@ -412,6 +417,7 @@ export function createAuthHarness(options: AuthHarnessOptions = {}) {
       ? {}
       : { DATA_DIR: options.dataDir ?? path.join(tmpdir(), 'synapse-unused-data') }),
     ...(options.hibp?.enabled === undefined ? {} : { HIBP_ENABLED: String(options.hibp.enabled) }),
+    ...(options.signUpCode === undefined ? {} : { SIGNUP_CODE: options.signUpCode }),
     ...(options.maxParticipants === undefined
       ? {}
       : { SESSION_MAX_PARTICIPANTS: String(options.maxParticipants) }),
@@ -495,6 +501,8 @@ export function createAuthHarness(options: AuthHarnessOptions = {}) {
   };
   const app: App = createApp({
     emailSendLimiter: limitsOn ? emailSendLimiter : false,
+    signUpCodeLimiter:
+      options.signUpCodeLimiter ?? new SignUpCodeLimiter(options.now ? { now: options.now } : {}),
     signInThrottle: limitsOn ? signInThrottle : false,
     currentPasswordThrottle: limitsOn
       ? new SignInThrottle(options.now ? { now: options.now } : {})

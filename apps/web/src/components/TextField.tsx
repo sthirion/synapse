@@ -14,6 +14,9 @@ interface TextFieldProps {
   readonly inputRef?: Ref<HTMLInputElement>;
   /** Help text under the field, linked with `aria-describedby`. */
   readonly hint?: string;
+  readonly required?: boolean;
+  /** For secrets and codes: the keyboard must not capitalize, correct or spell-check the value. */
+  readonly verbatim?: boolean;
 }
 
 export function TextField({
@@ -27,6 +30,8 @@ export function TextField({
   errorKey = 0,
   inputRef,
   hint,
+  required = false,
+  verbatim = false,
 }: TextFieldProps) {
   const inputId = useId();
   const errorId = useId();
@@ -43,6 +48,8 @@ export function TextField({
         name={name}
         type={type}
         autoComplete={autoComplete}
+        required={required}
+        {...(verbatim ? { spellCheck: false, autoCapitalize: 'none', autoCorrect: 'off' } : {})}
         value={value}
         onChange={(event) => onChange(event.target.value)}
         aria-invalid={error ? 'true' : undefined}

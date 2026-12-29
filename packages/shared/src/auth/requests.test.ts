@@ -12,6 +12,7 @@ import {
   signInRequest,
   signUpRequest,
   updateDisplayNameRequest,
+  inviteTokenOfCallback,
 } from './requests.js';
 
 const password = 'correct horse battery';
@@ -136,6 +137,28 @@ describe('invite verification callback', () => {
     callbackURL,
   });
   const resendWith = (callbackURL: string) => ({ email: 'ada@example.com', callbackURL });
+
+  it('inviteTokenOfCallback returns the token of an invite callback', () => {
+    expect(inviteTokenOfCallback(invite)).toBe(token);
+  });
+
+  it.each(['/verify-email', `${invite}x`])('inviteTokenOfCallback gives none for %s', (value) => {
+    expect(inviteTokenOfCallback(value)).toBeUndefined();
+  });
+
+  it('trims the sign-up code before the length bound', () => {
+    const body = { ...signUpWith('/verify-email'), signUpCode: ` ${'x'.repeat(100)} ` };
+    expect(signUpRequest.parse(body).signUpCode).toBe('x'.repeat(100));
+  });
+
+  it.each([
+    ['101 characters', 'x'.repeat(101)],
+    ['a number', 123456789012],
+    ['null', null],
+  ])('refuses a sign-up code of %s', (_label, signUpCode) => {
+    const body = { ...signUpWith('/verify-email'), signUpCode };
+    expect(signUpRequest.safeParse(body).success).toBe(false);
+  });
 
   it('inviteVerifyCallback returns the invite callback for a valid token', () => {
     expect(inviteVerifyCallback(token)).toBe(invite);
