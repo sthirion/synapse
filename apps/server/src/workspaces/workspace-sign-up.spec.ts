@@ -40,7 +40,7 @@ const rowsOf = (h: AuthHarness, userId: string) =>
   );
 
 const cookieOf = async (h: AuthHarness, email = TEST_EMAIL): Promise<string> =>
-  sessionCookiePair(await h.get(h.verifyLink(email).path)) ?? '';
+  sessionCookiePair(await h.confirmEmail(email)) ?? '';
 
 const list = async (h: AuthHarness, cookie: string) => {
   const response = await h.get(WORKSPACES_PATH, cookie);

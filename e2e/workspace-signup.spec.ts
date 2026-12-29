@@ -1,5 +1,5 @@
 import { expect, test } from './helpers/fixtures';
-import { newHostIdentity, signUpThroughUi, userMenuButton } from './helpers/host';
+import { confirmFromLink, newHostIdentity, signUpThroughUi, userMenuButton } from './helpers/host';
 import { waitForMailLink } from './helpers/outbox';
 import { WORKSPACE_HOME_URL } from './support/workspaces';
 
@@ -15,7 +15,7 @@ test.describe('Workspaces after sign-up @TEST', () => {
     });
 
     // When
-    await page.goto(link);
+    await confirmFromLink(page, link, host.password);
 
     // Then
     await expect(userMenuButton(page, host.displayName)).toBeVisible();

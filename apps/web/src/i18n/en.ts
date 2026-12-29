@@ -887,6 +887,27 @@ export const en = {
     invalidHeading: 'Verification link not valid',
     invalidMessage: 'This link was already used or is incomplete. Request a new one below.',
     signIn: 'Go to sign in',
+    confirmHeading: 'Confirm your email address',
+    confirmMessage:
+      'Enter the password you chose when you signed up. If you did not sign up, close this page.',
+    passwordLabel: 'Password',
+    confirm: 'Confirm email address',
+    confirming: 'Confirming...',
+    wrongPassword: 'The password is incorrect.',
+    forgotPassword: 'Forgot password?',
+  },
+  confirmEmailChange: {
+    title: 'Confirm email change - Synapse',
+    heading: 'Confirm email change',
+    message: 'Change the email address of your account to {{email}}?',
+    warning: 'If you did not ask for this change, close this page and change your password.',
+    submit: 'Change email address',
+    submitting: 'Confirming...',
+    done: 'Change approved. We sent a link to your new email address. Open it within 24 hours to finish the change.',
+    invalidHeading: 'This link cannot be used',
+    invalidMessage:
+      'This email change link has expired, was already used or belongs to another account. Start the change again from your account page.',
+    toAccount: 'Go to your account',
   },
   signIn: {
     title: 'Sign in - Synapse',

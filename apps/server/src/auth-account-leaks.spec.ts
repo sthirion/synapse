@@ -68,7 +68,7 @@ describe('a full account flow leaves no secret in logs or bodies (AC-016)', () =
     await h.post(UPDATE_USER_PATH, { name: NEW_NAME, email: OTHER_EMAIL }, withCookie(fresh));
     await h.post(CHANGE_EMAIL_PATH, changeEmailBody(OTHER_EMAIL), withCookie(fresh));
     const { approve, verifyPath } = await requestChangeEmail(h, fresh);
-    await h.get(approve.path);
+    await h.approveEmail(approve);
     await waitForMails(h, NEW_EMAIL, 'change-email-verify', 1);
     const verify = changeEmailLinkOf(h, NEW_EMAIL, 'change-email-verify');
     await h.get(verifyPath());
@@ -205,7 +205,7 @@ describe('an unmapped library failure on an account route (AC-016)', () => {
 });
 
 describe('a library failure on a change-email link (AC-016)', () => {
-  it('is logged once with the request id, status and code only and redirects to /account?error=INVALID_TOKEN', async () => {
+  it('is logged once with the request id, status and code only and answers invalid_token', async () => {
     // Given
     let breakVerify = false;
     const h = track(
@@ -222,11 +222,11 @@ describe('a library failure on a change-email link (AC-016)', () => {
     breakVerify = true;
 
     // When
-    const response = await h.get(approve.path);
+    const response = await h.approveEmail(approve);
 
     // Then
-    expect(response.status).toBe(302);
-    expect(response.headers.get('Location')).toBe('/account?error=INVALID_TOKEN');
+    expect(response.status).toBe(400);
+    expect(await response.text()).toContain('invalid_token');
     const failures = logEntries(h, 'auth_library_error');
     expect(failures).toHaveLength(1);
     const { time, level, requestId, status, libraryCode, msg, errorName, ...rest } =

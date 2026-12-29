@@ -75,6 +75,8 @@ function SignInForm({ onSubmitStart }: { readonly onSubmitStart: () => void }) {
     send: async (body) => {
       setUnverifiedEmail(null);
       await signIn(body);
+      // Whatever the tab still holds was read for an earlier user (expired session, password reset).
+      queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== QUERY_KEYS.me[0] });
       await queryClient.refetchQueries({ queryKey: QUERY_KEYS.me });
       await navigate(safeNextPath(next), { replace: true });
     },

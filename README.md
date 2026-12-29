@@ -86,8 +86,8 @@ Then:
 1. Sign up with any address, for example `ada@example.com`.
 2. Open the verification link. Find it in the server log (printed when `NODE_ENV=development`, the
    `.env.example` default) or at `GET /api/dev/outbox?to=ada@example.com` on the server
-   (`http://localhost:3300` by default), which lists the captured mail of that address. The link
-   signs you in.
+   (`http://localhost:3300` by default), which lists the captured mail of that address. The page
+   it opens asks for the password you chose, then signs you in.
 
 The outbox route exists only where the outbox transport runs, never in production.
 

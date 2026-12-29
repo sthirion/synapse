@@ -306,7 +306,11 @@ export async function createLiveServer({
       1,
     );
     const link = new URL(mail?.links[0] ?? '');
-    const cookie = sessionCookiePair(await request('GET', `${link.pathname}${link.search}`)) ?? '';
+    const token = link.searchParams.get('token');
+    const confirmed = await request('POST', '/api/auth/verify-email', {
+      body: { token, password: TEST_PASSWORD },
+    });
+    const cookie = sessionCookiePair(confirmed) ?? '';
     const row = sqlite
       .prepare(
         "SELECT u.id AS id, w.id AS workspaceId FROM users u JOIN workspaces w ON w.owner_user_id = u.id AND w.kind = 'personal' WHERE u.email = ?",

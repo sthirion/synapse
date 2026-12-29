@@ -27,6 +27,8 @@ export function safeNextPath(next: string | null | undefined): string {
     return DEFAULT_DESTINATION;
   }
   if (url.origin !== window.location.origin) return DEFAULT_DESTINATION;
+  // Dot segments collapse in parsing, so `/.//host` passes the checks above and becomes `//host`.
+  if (url.pathname.startsWith('//')) return DEFAULT_DESTINATION;
   if (AUTH_PAGE_PATHS.has(url.pathname.replace(/\/+$/, ''))) return DEFAULT_DESTINATION;
   return `${url.pathname}${url.search}${url.hash}`;
 }
