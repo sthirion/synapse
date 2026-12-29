@@ -5,6 +5,8 @@ line under "Unreleased" with each change that users or operators notice.
 
 ## Unreleased
 
+## 1.2.0 - 2026-12-29
+
 - Poll slides with one or several choices, live results and an option to hide them until the reveal.
 - A new design with a logo and a side menu, and an editor and presenter view laid out for desktop screens.
 - Larger text on the big screen, a large join code and QR code before the start, and restyled phone pages.
