@@ -5,6 +5,8 @@ line under "Unreleased" with each change that users or operators notice.
 
 ## Unreleased
 
+## 1.1.0 - 2026-12-29
+
 - Quiz question slides with timed scoring, and a leaderboard and podium on the big screen.
 
 ## 1.0.0 - 2026-12-26
