@@ -75,10 +75,15 @@ Generate `design.md` with:
 - Data models and storage design
 - Non-functional requirements (performance, security, accessibility)
 - Dependencies on existing services
+- **Threat model** — fill in the template's section of that name, one line per entry:
+  - The PRD touches authentication, authorization, tokens, uploads, payments or personal data: list the assets, actors and entry points (endpoints, pages, jobs, outbound calls the feature adds). Give **every entry point** at least one threat (STRIDE: spoofing, tampering, repudiation, information disclosure, denial of service, elevation of privilege), how the design handles it, and the test that proves it.
+  - It touches none of these: the section says "No security-relevant scope" and why, in one line.
 
 ### `/approve design`
 
 Design is confirmed. Move to **PHASE 2: TASK_BREAKDOWN**.
+
+When the design has a threat model with entry points, propose the folders that implement them as globs for **Sensitive paths** under **Security Review** in `.github/project-config.md`, so `/story` runs `@security-review` on changes there. The user adds them; you do not edit that file.
 
 Generate `tasks.md` with tasks that are:
 

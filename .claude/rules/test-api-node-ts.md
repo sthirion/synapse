@@ -29,7 +29,7 @@ Examples:
 ## Frameworks
 
 - **Test runner**: Vitest (or Jest) with `describe` / `it` blocks.
-- **HTTP assertions**: Supertest (`request(app)`) against the Express app instance.
+- **HTTP assertions**: Supertest (`request(app)`) against the app instance (for Hono or Fastify, use the framework's own test helper).
 - **Assertions**: the runner's `expect`.
 - **Test data**: a builder or factory function — never hardcode magic values inline.
 - **Mocking**: `vi.mock` / `jest.mock` for service/repository substitutes only.

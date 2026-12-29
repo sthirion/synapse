@@ -6,12 +6,12 @@
 // Usage:
 //   node validate-skill-examples.mjs                 validate all configured skills
 //   node validate-skill-examples.mjs --skill <name>  validate one skill
-// Exit code = number of stale references + registry warnings.
+// Exit code: 1 when anything is stale (a reference or a registry warning), otherwise 0.
 
 import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  loadConfig, walkFiles, collectLibraries, readTable, PATTERN_COLUMNS, LIBRARY_COLUMNS, registryPath, repoRoot,
+  loadConfig, walkFiles, rootWarnings, collectLibraries, readTable, PATTERN_COLUMNS, LIBRARY_COLUMNS, registryPath, repoRoot,
 } from './drift-lib.mjs';
 
 const config = loadConfig();
@@ -27,6 +27,7 @@ const c = {
 };
 
 const files = walkFiles(config.roots, config.excludeDirs);
+for (const warning of rootWarnings(config.roots, files)) console.warn(c.yellow(`WARNING: ${warning}`));
 
 // --- Declared packages (all supported manifests) ---
 const packages = new Set();
@@ -113,9 +114,13 @@ if (registryWarnings.length > 0) {
 }
 
 console.log('');
-if (totalIssues === 0 && registryWarnings.length === 0) {
+const stale = totalIssues > 0 || registryWarnings.length > 0;
+if (!stale && Object.keys(config.skillSymbols).length === 0) {
+  console.log(c.yellow('No skillSymbols configured - nothing validated. Run @drift /scan to set them up.'));
+} else if (!stale) {
   console.log(c.green('Result: ALL CHECKS PASSED'));
 } else {
   console.log(c.red(`Result: ${totalIssues} stale reference(s), ${registryWarnings.length} registry warning(s)`));
 }
-process.exit(totalIssues + registryWarnings.length);
+// Not the count: exit codes wrap at 256, so 256 issues would read as success.
+process.exitCode = stale ? 1 : 0;
