@@ -1,4 +1,5 @@
 import { createHash, createHmac } from 'node:crypto';
+import { APPROVE_EMAIL_CHANGE_PATH } from './auth/auth-routes.js';
 import type { Server } from 'node:http';
 import { createServer as createNetServer } from 'node:net';
 import type { AddressInfo } from 'node:net';
@@ -495,6 +496,9 @@ export function createAuthHarness(options: AuthHarnessOptions = {}) {
   const app: App = createApp({
     emailSendLimiter: limitsOn ? emailSendLimiter : false,
     signInThrottle: limitsOn ? signInThrottle : false,
+    currentPasswordThrottle: limitsOn
+      ? new SignInThrottle(options.now ? { now: options.now } : {})
+      : false,
     createWorkspaceLimiter: limitsOn ? createWorkspaceLimiter : false,
     invitationLimiter: limitsOn ? invitationLimiter : false,
     invitationIpLimiter: limitsOn ? invitationIpLimiter : false,
@@ -581,7 +585,22 @@ export function createAuthHarness(options: AuthHarnessOptions = {}) {
   const get = (path: string, cookie?: string): Promise<Response> =>
     send(path, cookie ? { headers: { Cookie: cookie } } : undefined);
 
-  /** Signs up, follows the link and returns the response of the link with its session cookie. */
+  /** What the verification page does with the newest link: posts its token and the password. */
+  const confirmEmail = (
+    email: string,
+    password: string = TEST_PASSWORD,
+    extra: PostExtra = {},
+  ): Promise<Response> => post(VERIFY_PATH, { token: verifyLink(email).token, password }, extra);
+
+  /** What the confirm-email page does with an approve link: posts its token. */
+  const approveEmail = (link: { token: string }, cookie?: string): Promise<Response> =>
+    post(
+      APPROVE_EMAIL_CHANGE_PATH,
+      { token: link.token },
+      cookie ? { headers: { Cookie: cookie } } : {},
+    );
+
+  /** Signs up, confirms the link and returns that response with its session cookie. */
   async function createVerifiedUser(
     email = TEST_EMAIL,
     password = TEST_PASSWORD,
@@ -589,7 +608,7 @@ export function createAuthHarness(options: AuthHarnessOptions = {}) {
   ): Promise<Response> {
     const response = await signUp({ email, password, name });
     if (response.status !== 200) throw new Error(`sign-up answered ${response.status}`);
-    return get(verifyLink(email).path);
+    return confirmEmail(email, password);
   }
 
   const queryAll = <Row>(sql: string, ...parameters: unknown[]): Row[] =>
@@ -616,6 +635,8 @@ export function createAuthHarness(options: AuthHarnessOptions = {}) {
     signIn,
     mailsOf,
     verifyLink,
+    confirmEmail,
+    approveEmail,
     createVerifiedUser,
     queryAll,
     sessions,

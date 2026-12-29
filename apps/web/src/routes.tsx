@@ -7,6 +7,7 @@ import { RequireAuth } from './components/RequireAuth';
 import { SessionLoading } from './components/SessionStatus';
 import { WorkspaceLayout } from './components/WorkspaceLayout';
 import { CheckEmailPage } from './pages/CheckEmailPage';
+import { ConfirmEmailChangePage } from './pages/ConfirmEmailChangePage';
 import { CreateWorkspacePage } from './pages/CreateWorkspacePage';
 import { ErrorPage } from './pages/ErrorPage';
 import { ForgotPasswordPage } from './pages/ForgotPasswordPage';
@@ -56,6 +57,8 @@ const pageRoutes: RouteObject[] = [
   { path: '/verify-email', element: <VerifyEmailPage /> },
   { path: '/forgot-password', element: <ForgotPasswordPage /> },
   { path: '/reset-password', element: <ResetPasswordPage /> },
+  // Public: the link is often opened in a browser that is not signed in.
+  { path: '/account/confirm-email', element: <ConfirmEmailChangePage /> },
   {
     path: '/account',
     element: <RequireAuth>{onDemand(AccountPage, <SessionLoading />)}</RequireAuth>,

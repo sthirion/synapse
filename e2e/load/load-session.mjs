@@ -90,16 +90,19 @@ async function verificationLink(baseURL, email) {
 /** Signs up and verifies one host; resolves with the signed-in cookie. */
 async function signUpHost(baseURL) {
   const email = `load-${randomBytes(6).toString('hex')}@example.com`;
+  const password = randomBytes(24).toString('base64url');
   await call(baseURL, 'sign_up', '/api/auth/sign-up/email', {
     method: 'POST',
-    body: {
-      email,
-      name: 'Load Host',
-      password: randomBytes(24).toString('base64url'),
-      callbackURL: '/verify-email',
-    },
+    body: { email, name: 'Load Host', password, callbackURL: '/verify-email' },
   });
-  const { cookie } = await call(baseURL, 'verify', await verificationLink(baseURL, email));
+  // The link alone signs nobody in: its token is confirmed with the password.
+  const token = new globalThis.URL(await verificationLink(baseURL, email)).searchParams.get(
+    'token',
+  );
+  const { cookie } = await call(baseURL, 'verify', '/api/auth/verify-email', {
+    method: 'POST',
+    body: { token, password },
+  });
   if (!cookie) throw new LoadError('verify_without_cookie');
   return cookie;
 }

@@ -1,4 +1,5 @@
 import {
+  confirmFromLink,
   createSignedInHost,
   newHostIdentity,
   signOutThroughMenu,
@@ -28,7 +29,11 @@ function journey(sizeLabel: string): void {
     await expect(page).toHaveURL(/\/signup\/check-email$/);
 
     // When
-    await page.goto(await waitForMailLink(request, host.email, 'verify-email'));
+    await confirmFromLink(
+      page,
+      await waitForMailLink(request, host.email, 'verify-email'),
+      host.password,
+    );
 
     // Then
     await expect(userMenuButton(page, host.displayName)).toBeVisible();

@@ -80,7 +80,10 @@ interface SendEntry {
   updatedAt: number;
 }
 
-/** At most `EMAIL_SEND_MAX` forwarded mail requests per target email in any rolling window. */
+/** Each kind of mail has its own counter, so one kind can never use up another's allowance. */
+export type MailPurpose = 'verification' | 'sign-up-notice' | 'reset-password' | 'change-email';
+
+/** At most `EMAIL_SEND_MAX` mails of one purpose per target email in any rolling window. */
 export class EmailSendLimiter {
   private readonly entries = new Map<string, SendEntry>();
   private readonly keyOf = createKeyer();
@@ -95,9 +98,9 @@ export class EmailSendLimiter {
   }
 
   /** True and records the time when a slot is free; false and nothing recorded otherwise. */
-  tryConsume(email: string): boolean {
+  tryConsume(email: string, purpose: MailPurpose): boolean {
     const now = this.now();
-    const key = this.keyOf(email);
+    const key = `${purpose}:${this.keyOf(email)}`;
     const entry = this.entries.get(key);
     if (!entry) {
       makeRoom(

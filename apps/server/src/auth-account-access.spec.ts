@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { ApiError } from '@synapse/shared';
 import {
   ACCOUNT_ROUTES,
-  APPROVED_CALLBACK,
   CHANGE_EMAIL_PATH,
   CHANGE_PASSWORD_PATH,
   NEW_EMAIL,
@@ -150,17 +149,24 @@ describe('the four account routes check the Origin (AC-013)', () => {
     });
   });
 
-  it('GET /api/auth/verify-email is not Origin-checked: a link followed with a foreign Origin works', async () => {
+  it('GET on an approve link only leads to the confirm page, also with a foreign Origin, and the press on it is Origin-checked', async () => {
     // Given
     const { h, cookie } = await adaWithSession();
     const { approve } = await requestChangeEmail(h, cookie);
 
     // When
-    const response = await h.send(approve.path, { headers: { Origin: 'https://evil.example' } });
+    const opened = await h.send(approve.path, { headers: { Origin: 'https://evil.example' } });
+    const pressed = await h.post(
+      '/api/auth/approve-email-change',
+      { token: approve.token },
+      { origin: 'https://evil.example' },
+    );
 
     // Then
-    expect(response.status).toBe(302);
-    expect(response.headers.get('Location')).toBe(APPROVED_CALLBACK);
+    expect(opened.status).toBe(302);
+    expect(opened.headers.get('Location')).toMatch(/^\/account\/confirm-email\?token=/);
+    expect(pressed.status).toBe(403);
+    expect((await h.approveEmail(approve)).status).toBe(200);
   });
 });
 
@@ -216,7 +222,6 @@ describe('only the account routes of the library are mounted (AC-017)', () => {
     ['GET', '/api/auth/update-user'],
     ['GET', '/api/auth/change-email'],
     ['GET', '/api/auth/delete-user'],
-    ['POST', '/api/auth/verify-email'],
     ['POST', '/api/auth/change-email/verify'],
     ['POST', '/api/auth/update-user/x'],
   ])('%s %s returns 404 not_found without calling the library', async (method, path) => {

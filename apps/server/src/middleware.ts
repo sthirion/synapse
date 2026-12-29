@@ -6,8 +6,7 @@ import type { WorkspaceKind, WorkspaceRole } from '@synapse/shared';
 import type { Logger } from './logger.js';
 import type { WorkspaceRepository } from './workspaces/workspace-repository.js';
 import { OriginRejectedError, PayloadTooLargeError } from './errors.js';
-import { RESET_LINK_ROUTE_PATH } from './auth/auth.js';
-import { resetLinkToken } from './auth/auth-routes.js';
+import { AUTH_BASE_PATH, RESET_LINK_ROUTE_PATH, RESET_PASSWORD_PATH } from './auth/auth.js';
 import { isSafeRequestId, REQUEST_ID_HEADER } from './request-id.js';
 
 export { isSafeRequestId, REQUEST_ID_HEADER };
@@ -80,8 +79,9 @@ const INVITATION_BODY_PATHS: ReadonlySet<string> = new Set([
   '/api/invitations/decline',
 ]);
 
-/** Join codes and display tokens: everything below the prefix is secret, a raw `/` included. */
-const LIVE_SECRET_PATHS = [
+/** Reset tokens, join codes and display tokens: all below the prefix is secret, a raw `/` included. */
+const SECRET_PATHS = [
+  [`${AUTH_BASE_PATH}${RESET_PASSWORD_PATH}/`, RESET_LINK_ROUTE_PATH],
   ['/api/live/codes/', '/api/live/codes/:code'],
   ['/j/', '/j/:code'],
   ['/display/', '/display/:token'],
@@ -92,9 +92,8 @@ const LIVE_SECRET_PATHS = [
  * so they are logged as their route patterns.
  */
 export function loggablePath(path: string): string {
-  if (resetLinkToken(path) !== undefined) return RESET_LINK_ROUTE_PATH;
-  const live = LIVE_SECRET_PATHS.find(([prefix]) => path.startsWith(prefix));
-  if (live) return live[1];
+  const secret = SECRET_PATHS.find(([prefix]) => path.startsWith(prefix));
+  if (secret) return secret[1];
   if (path.startsWith(INVITE_PAGE_PREFIX)) return INVITE_PAGE_LOGGED;
   if (path.startsWith(INVITATION_API_PREFIX) && !INVITATION_BODY_PATHS.has(path)) {
     return INVITATION_API_LOGGED;

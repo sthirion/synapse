@@ -629,11 +629,34 @@ describe('change-email mail callbacks', () => {
     const { mail, sent } = stubMail();
     const limiter = new EmailSendLimiter();
     const callbacks = createMailCallbacks(configFor(), mail, logger, limiter);
-    for (let i = 0; i < EMAIL_SEND_MAX + 1; i += 1) {
+    for (let i = 0; i < EMAIL_SEND_MAX; i += 1) {
       await callbacks.sendVerificationEmail({ user: USER, token: 'tok.en' });
     }
+    await callbacks.sendChangeEmailConfirmation({ user: USER, token: 'tok.en' });
 
     expect(sent).toHaveLength(EMAIL_SEND_MAX + 1);
+  });
+});
+
+describe('every mail a caller can trigger is limited per recipient', () => {
+  const kinds = [
+    ['sendVerificationEmail', 'sign-in/email'],
+    ['sendResetPassword', 'request-password-reset'],
+    ['onExistingUserSignUp', 'sign-up/email'],
+  ] as const;
+
+  it.each(kinds)('%s sends three mails an hour and logs the held one', async (name, route) => {
+    const { logger, lines } = captureLogger();
+    const { mail, sent } = stubMail();
+    const callbacks = createMailCallbacks(configFor(), mail, logger, new EmailSendLimiter());
+    const request = new Request(`http://localhost/api/auth/${route}`);
+
+    for (let i = 0; i < EMAIL_SEND_MAX + 1; i += 1) {
+      await callbacks[name]({ user: USER, token: 'tok.en' }, request);
+    }
+
+    expect(sent).toHaveLength(EMAIL_SEND_MAX);
+    expect(lines).toEqual([expect.objectContaining({ msg: 'email_send_limited', route })]);
   });
 });
 
@@ -679,7 +702,9 @@ describe('mail callbacks', () => {
     expect(sent[0]?.text).toContain(
       `${ORIGIN}/api/auth/verify-email?token=tok.en&callbackURL=%2Fverify-email`,
     );
-    expect(sent[0]?.text).toContain('Hi Ada,');
+    // The name was typed by whoever signed up with this address, so the mail leaves it out.
+    expect(sent[0]?.text).toContain('Hi,');
+    expect(sent[0]?.text).not.toContain('Ada,');
   });
 
   it('does not wait for a send that never finishes', async () => {

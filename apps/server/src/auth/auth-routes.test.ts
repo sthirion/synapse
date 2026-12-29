@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { ApiError, meResponse, passwordRejectedError } from '@synapse/shared';
 import { z } from 'zod';
 import { createApp, type CreateAppOptions } from '../app.js';
+import { requestTypeOf } from './auth.js';
+import type { EmailLinks } from './auth-routes.js';
 import { PasswordRejectedError, ValidationError } from '../errors.js';
 import { loadConfig } from '../config.js';
 import { createLogger } from '../logger.js';
@@ -13,7 +15,6 @@ import {
   callbackMatchesRequestType,
   changeEmailRedirectFor,
   findAllowedRoute,
-  inviteRedirectFor,
   lengthReasonOf,
   parseAuthBody,
   parseResetLink,
@@ -24,7 +25,7 @@ import {
   rewriteLibraryError,
   verifyErrorLocation,
 } from './auth-routes.js';
-import { EMAIL_SEND_MAX, SIGN_IN_LOCK_MS, SIGN_IN_MAX_FAILURES, SignInThrottle } from './limits.js';
+import { SIGN_IN_LOCK_MS, SIGN_IN_MAX_FAILURES, SignInThrottle } from './limits.js';
 
 const ORIGIN = 'http://localhost:3300';
 const PASSWORD = 'correct horse battery staple';
@@ -807,8 +808,25 @@ interface Harness {
   lines: Record<string, unknown>[];
 }
 
+/** Takes every token as one the server signed; the claims are whatever its middle part says. */
+function stubLinks(overrides: Partial<EmailLinks> = {}): EmailLinks {
+  return {
+    read: (token) => {
+      const requestType = requestTypeOf(token);
+      return { ok: true, claims: { email: 'ada@example.com', exp: 0, requestType } };
+    },
+    isPending: () => true,
+    consume: () => {},
+    isVerified: () => false,
+    passwordMatches: () => Promise.resolve(false),
+    isEmailTaken: () => false,
+    sendApprovalForTaken: () => Promise.resolve(),
+    ...overrides,
+  };
+}
+
 function harness(
-  limiters: Pick<CreateAppOptions, 'emailSendLimiter' | 'signInThrottle'> = {},
+  limiters: Pick<CreateAppOptions, 'emailSendLimiter' | 'signInThrottle' | 'emailLinks'> = {},
 ): Harness {
   const lines: Record<string, unknown>[] = [];
   const logger = createLogger({
@@ -831,6 +849,7 @@ function harness(
     mail: createTestMail(config, logger, outbox),
     outbox,
     auth: gateway,
+    emailLinks: stubLinks(),
     ...limiters,
   });
   return { app, handler, getSession, lines };
@@ -868,7 +887,6 @@ describe('the /api/auth mount', () => {
     ['POST', '/api/auth/sign-in%2Femail'],
     ['GET', '/api/auth'],
     ['HEAD', VERIFY],
-    ['POST', VERIFY],
   ])('answers %s %s as not_found without calling the library', async (method, path) => {
     const { app, handler } = harness();
 
@@ -1112,231 +1130,6 @@ describe('the /api/auth mount', () => {
       expect.objectContaining({ status: 500, libraryCode: 'THROWN', errorName: 'TypeError' }),
     ]);
     expect(JSON.stringify(lines)).not.toContain('ada@example.com');
-  });
-});
-
-describe('the email send limiter on the resend route', () => {
-  const resendBody = (email: string) => JSON.stringify({ email, callbackURL: '/verify-email' });
-
-  it('forwards 3 requests and answers the 4th with 200 {} without calling the library', async () => {
-    const { app, handler } = harness();
-    for (let i = 0; i < EMAIL_SEND_MAX; i += 1) await post(app, RESEND, resendBody('a@b.io'));
-    handler.mockClear();
-
-    const response = await post(app, RESEND, resendBody('a@b.io'));
-
-    expect(response.status).toBe(200);
-    expect(await response.text()).toBe('{}');
-    expect(handler).not.toHaveBeenCalled();
-  });
-
-  it('answers the refused request exactly like a forwarded one (status, body, headers)', async () => {
-    const { app, handler } = harness();
-    handler.mockImplementation(() => Promise.resolve(new Response('{}')));
-    const answers: Response[] = [];
-    for (let i = 0; i <= EMAIL_SEND_MAX; i += 1) {
-      answers.push(await post(app, RESEND, resendBody('a@b.io')));
-    }
-
-    const [first, refused] = [answers[0] as Response, answers[EMAIL_SEND_MAX] as Response];
-    expect(refused.status).toBe(first.status);
-    expect(await refused.text()).toBe(await first.text());
-    expect(headersWithoutVolatile(refused)).toEqual(headersWithoutVolatile(first));
-  });
-
-  it('shares the counter between spellings of one address and not with another address', async () => {
-    const { app, handler } = harness();
-    for (const email of ['host@example.com', 'HOST@example.com', 'host@example.com']) {
-      await post(app, RESEND, resendBody(email));
-    }
-    handler.mockClear();
-
-    await post(app, RESEND, resendBody('Host@Example.com'));
-    expect(handler).not.toHaveBeenCalled();
-
-    await post(app, RESEND, resendBody('other@example.com'));
-    expect(handler).toHaveBeenCalledTimes(1);
-  });
-
-  it('logs one email_send_limited line with the request id and route only', async () => {
-    const { app, lines } = harness();
-    for (let i = 0; i <= EMAIL_SEND_MAX; i += 1) await post(app, RESEND, resendBody('a@b.io'));
-
-    const logged = lines.filter((line) => line['msg'] === 'email_send_limited');
-
-    expect(logged).toEqual([
-      {
-        time: expect.any(String) as unknown,
-        level: 'info',
-        msg: 'email_send_limited',
-        requestId: expect.any(String) as unknown,
-        route: 'send-verification-email',
-      },
-    ]);
-    expect(JSON.stringify(lines)).not.toContain('a@b.io');
-  });
-
-  it('does not count a request whose body fails validation', async () => {
-    const { app, handler } = harness();
-    for (let i = 0; i < 5; i += 1) await post(app, RESEND, '{"email":"nope"}');
-
-    await post(app, RESEND, resendBody('a@b.io'));
-
-    expect(handler).toHaveBeenCalledTimes(1);
-  });
-
-  it('does not limit sign-up or sign-in requests with the same email', async () => {
-    const { app, handler } = harness();
-    for (let i = 0; i < EMAIL_SEND_MAX + 2; i += 1) {
-      await post(app, SIGN_IN, JSON.stringify({ email: 'a@b.io', password: 'x' }));
-      await post(app, SIGN_UP, JSON.stringify({ ...validSignUp, email: 'a@b.io' }));
-    }
-
-    expect(handler).toHaveBeenCalledTimes((EMAIL_SEND_MAX + 2) * 2);
-  });
-
-  it('does not use up a slot for a request the origin check rejects', async () => {
-    const { app, handler } = harness();
-    for (let i = 0; i < EMAIL_SEND_MAX + 1; i += 1) {
-      await post(app, RESEND, resendBody('a@b.io'), { Origin: 'http://evil.example' });
-    }
-
-    await post(app, RESEND, resendBody('a@b.io'));
-
-    expect(handler).toHaveBeenCalledTimes(1);
-  });
-
-  it('uses up a slot for a forwarded request even when the library answers 429', async () => {
-    const { app, handler } = harness();
-    handler.mockImplementation(() => Promise.resolve(new Response('{}', { status: 429 })));
-    for (let i = 0; i < EMAIL_SEND_MAX; i += 1) await post(app, RESEND, resendBody('a@b.io'));
-    handler.mockClear();
-
-    const response = await post(app, RESEND, resendBody('a@b.io'));
-
-    expect(handler).not.toHaveBeenCalled();
-    expect(response.status).toBe(200);
-  });
-
-  it('does not limit when the limiter is turned off', async () => {
-    const { app, handler } = harness({ emailSendLimiter: false });
-    for (let i = 0; i < EMAIL_SEND_MAX + 2; i += 1) await post(app, RESEND, resendBody('a@b.io'));
-
-    expect(handler).toHaveBeenCalledTimes(EMAIL_SEND_MAX + 2);
-  });
-});
-
-describe('the email send limiter on the request-password-reset route', () => {
-  const requestBody = (email: string) => JSON.stringify({ email, redirectTo: '/reset-password' });
-
-  it('forwards 3 requests and answers the 4th with 200 {} without calling the library', async () => {
-    const { app, handler } = harness();
-    for (let i = 0; i < EMAIL_SEND_MAX; i += 1) {
-      await post(app, REQUEST_RESET, requestBody('a@b.io'));
-    }
-    handler.mockClear();
-
-    const response = await post(app, REQUEST_RESET, requestBody('A@B.io'));
-
-    expect(response.status).toBe(200);
-    expect(await response.text()).toBe('{}');
-    expect(handler).not.toHaveBeenCalled();
-  });
-
-  it('logs email_send_limited with the route name and without the address', async () => {
-    const { app, lines } = harness();
-    for (let i = 0; i <= EMAIL_SEND_MAX; i += 1) {
-      await post(app, REQUEST_RESET, requestBody('a@b.io'));
-    }
-
-    const logged = lines.filter((line) => line['msg'] === 'email_send_limited');
-
-    expect(logged).toEqual([expect.objectContaining({ route: 'request-password-reset' })]);
-    expect(JSON.stringify(lines)).not.toContain('a@b.io');
-  });
-
-  it('does not limit another email', async () => {
-    const { app, handler } = harness();
-    for (let i = 0; i < EMAIL_SEND_MAX; i += 1) {
-      await post(app, REQUEST_RESET, requestBody('a@b.io'));
-    }
-    handler.mockClear();
-
-    await post(app, REQUEST_RESET, requestBody('other@b.io'));
-
-    expect(handler).toHaveBeenCalledTimes(1);
-  });
-
-  it('replaces the library success body with {}', async () => {
-    const { app, handler } = harness();
-    handler.mockResolvedValueOnce(
-      new Response(JSON.stringify({ status: true, message: 'If this email exists' })),
-    );
-
-    const response = await post(app, REQUEST_RESET, requestBody('a@b.io'));
-
-    expect(await response.text()).toBe('{}');
-  });
-
-  it('does not limit POST /reset-password by email', async () => {
-    const { app, handler } = harness();
-    for (let i = 0; i < EMAIL_SEND_MAX + 2; i += 1) {
-      await post(app, RESET, JSON.stringify({ newPassword: PASSWORD, token: 'tok3n' }));
-    }
-
-    expect(handler).toHaveBeenCalledTimes(EMAIL_SEND_MAX + 2);
-  });
-
-  it('answers a reset-password library 400 INVALID_TOKEN as invalid_token without an error log', async () => {
-    const { app, handler, lines } = harness();
-    handler.mockResolvedValueOnce(
-      new Response(JSON.stringify({ code: 'INVALID_TOKEN', message: 'Invalid token' }), {
-        status: 400,
-      }),
-    );
-
-    const response = await post(
-      app,
-      RESET,
-      JSON.stringify({ newPassword: PASSWORD, token: 'tok3n' }),
-    );
-
-    expect(response.status).toBe(400);
-    expect(await readError(response)).toEqual({
-      error: { code: 'invalid_token', message: 'The reset link is invalid or has expired.' },
-    });
-    expect(lines.filter((line) => line['msg'] === 'auth_library_error')).toEqual([]);
-  });
-
-  it('names newPassword in a rejected reset password', async () => {
-    const { app, handler } = harness();
-    handler.mockResolvedValueOnce(
-      new Response(JSON.stringify({ code: 'PASSWORD_REJECTED_COMMON' }), { status: 400 }),
-    );
-
-    const response = await post(
-      app,
-      RESET,
-      JSON.stringify({ newPassword: PASSWORD, token: 'tok3n' }),
-    );
-
-    expect((await readError(response)).error.details).toEqual([
-      { path: 'newPassword', message: 'common' },
-    ]);
-  });
-
-  it('forwards only the parsed reset body, without the query string', async () => {
-    const { app, handler } = harness();
-
-    await post(
-      app,
-      `${RESET}?token=fromquery`,
-      JSON.stringify({ newPassword: PASSWORD, token: 'tok3n' }),
-    );
-
-    const request = handler.mock.calls[0]?.[0] as Request;
-    expect(request.url).toBe(`${ORIGIN}${RESET}`);
-    expect(await request.json()).toEqual({ newPassword: PASSWORD, token: 'tok3n' });
   });
 });
 
@@ -1646,65 +1439,33 @@ describe('retryAfterSeconds', () => {
   });
 });
 
-describe('GET /api/auth/verify-email', () => {
+describe('GET /api/auth/verify-email with a sign-up link', () => {
   const link = `${VERIFY}?token=tok.en&callbackURL=%2Fverify-email`;
 
-  it('forwards only the token and the fixed callback and passes the redirect and cookie through', async () => {
+  it('leads to the password page without calling the library', async () => {
     const { app, handler } = harness();
-    const library = new Response(null, { status: 302, headers: { Location: '/verify-email' } });
-    library.headers.append('Set-Cookie', 'synapse.session_token=abc; Path=/');
-    handler.mockResolvedValueOnce(library);
 
-    const response = await app.request(`${link}&junk=1`, { headers: { Cookie: 'z=1' } });
+    const response = await app.request(`${link}&junk=1`);
 
     expect(response.status).toBe(302);
-    expect(response.headers.get('location')).toBe('/verify-email');
-    expect(response.headers.getSetCookie()).toEqual(['synapse.session_token=abc; Path=/']);
-    const request = handler.mock.calls[0]?.[0] as Request;
-    expect(request.method).toBe('GET');
-    expect(request.url).toBe(`${ORIGIN}${link}`);
+    expect(response.headers.get('location')).toBe('/verify-email?token=tok.en');
+    expect(response.headers.getSetCookie()).toEqual([]);
+    expect(handler).not.toHaveBeenCalled();
   });
 
-  it.each(['TOKEN_EXPIRED', 'INVALID_TOKEN', 'USER_NOT_FOUND'])(
-    'passes the %s error redirect through',
+  it.each(['TOKEN_EXPIRED', 'INVALID_TOKEN'] as const)(
+    'redirects a link that reads as %s to that error',
     async (code) => {
-      const { app, handler } = harness();
-      handler.mockResolvedValueOnce(
-        new Response(null, { status: 302, headers: { Location: `/verify-email?error=${code}` } }),
-      );
+      const { app, handler } = harness({
+        emailLinks: stubLinks({ read: () => ({ ok: false, code }) }),
+      });
 
       const response = await app.request(link);
 
-      expect(response.status).toBe(302);
       expect(response.headers.get('location')).toBe(`/verify-email?error=${code}`);
+      expect(handler).not.toHaveBeenCalled();
     },
   );
-
-  it.each([
-    'https://evil.example/',
-    '//evil.example',
-    '/account',
-    '/verify-email?error=OTHER',
-    '/verify-email?error=INVALID_USER',
-  ])('replaces the library redirect to %s with the invalid token redirect', async (location) => {
-    const { app, handler } = harness();
-    handler.mockResolvedValueOnce(
-      new Response(null, { status: 302, headers: { Location: location } }),
-    );
-
-    const response = await app.request(link);
-
-    expect(response.headers.get('location')).toBe('/verify-email?error=INVALID_TOKEN');
-  });
-
-  it('replaces a library redirect without a Location', async () => {
-    const { app, handler } = harness();
-    handler.mockResolvedValueOnce(new Response(null, { status: 302 }));
-
-    const response = await app.request(link);
-
-    expect(response.headers.get('location')).toBe('/verify-email?error=INVALID_TOKEN');
-  });
 
   it.each([
     ['no token', `${VERIFY}?callbackURL=%2Fverify-email`],
@@ -1723,31 +1484,6 @@ describe('GET /api/auth/verify-email', () => {
     expect(response.headers.getSetCookie()).toEqual([]);
     expect(handler).not.toHaveBeenCalled();
   });
-
-  it('passes a non-redirect 2xx library answer through as it is (current behaviour)', async () => {
-    const { app, handler } = harness();
-    handler.mockResolvedValueOnce(
-      new Response(JSON.stringify({ status: true }), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      }),
-    );
-
-    const response = await app.request(link);
-
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ status: true });
-  });
-
-  it('rewrites a library failure status like any other error', async () => {
-    const { app, handler } = harness();
-    handler.mockResolvedValueOnce(new Response(JSON.stringify({ code: 'X_Y' }), { status: 500 }));
-
-    const response = await app.request(link);
-
-    expect(response.status).toBe(500);
-    expect((await readError(response)).error.code).toBe('internal_error');
-  });
 });
 
 function tokenWith(claims: Record<string, unknown>): string {
@@ -1764,10 +1500,16 @@ function changeLink(token: string, callback: string): string {
 }
 
 describe('GET /api/auth/verify-email with change-email links', () => {
-  it.each([
-    [APPROVE_TOKEN, APPROVED],
-    [VERIFY_TOKEN, CHANGED],
-  ])(
+  it('leads an approve link to the confirm page without calling the library', async () => {
+    const { app, handler } = harness();
+
+    const response = await app.request(changeLink(APPROVE_TOKEN, APPROVED));
+
+    expect(response.headers.get('location')).toBe(`/account/confirm-email?token=${APPROVE_TOKEN}`);
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it.each([[VERIFY_TOKEN, CHANGED]])(
     'forwards a token with its own callback and sends the browser to the callback',
     async (token, callback) => {
       const { app, handler } = harness();
@@ -1844,10 +1586,10 @@ describe('GET /api/auth/verify-email with change-email links', () => {
     async (code) => {
       const { app, handler } = harness();
       handler.mockResolvedValueOnce(
-        new Response(null, { status: 302, headers: { Location: `${APPROVED}&error=${code}` } }),
+        new Response(null, { status: 302, headers: { Location: `${CHANGED}&error=${code}` } }),
       );
 
-      const response = await app.request(changeLink(APPROVE_TOKEN, APPROVED));
+      const response = await app.request(changeLink(VERIFY_TOKEN, CHANGED));
 
       expect(response.headers.get('location')).toBe(`/account?error=${code}`);
     },
@@ -1977,7 +1719,7 @@ describe('GET /api/auth/verify-email with change-email links', () => {
       new Response(null, { status: 302, headers: { Location: 'https://evil.example/account' } }),
     );
 
-    const response = await app.request(changeLink(APPROVE_TOKEN, APPROVED));
+    const response = await app.request(changeLink(VERIFY_TOKEN, CHANGED));
 
     expect(response.headers.get('location')).toBe('/account?error=INVALID_TOKEN');
   });
@@ -2200,72 +1942,18 @@ describe('the invite callback helpers', () => {
 
     expect(parseVerifyQuery(search)).toBeUndefined();
   });
-
-  it.each([
-    [INVITE_C, INVITE_C],
-    [`${ORIGIN}${INVITE_C}`, INVITE_C],
-    [`${INVITE_C}&error=TOKEN_EXPIRED`, `/verify-email?error=TOKEN_EXPIRED&next=${INVITE_NEXT}`],
-    [
-      '/verify-email?error=USER_NOT_FOUND',
-      `/verify-email?error=USER_NOT_FOUND&next=${INVITE_NEXT}`,
-    ],
-    ['/verify-email?error=OTHER', `/verify-email?error=INVALID_TOKEN&next=${INVITE_NEXT}`],
-    ['/verify-email', `/verify-email?error=INVALID_TOKEN&next=${INVITE_NEXT}`],
-    ['/account?error=TOKEN_EXPIRED', `/verify-email?error=INVALID_TOKEN&next=${INVITE_NEXT}`],
-    [
-      'https://evil.example/verify-email?error=TOKEN_EXPIRED',
-      `/verify-email?error=INVALID_TOKEN&next=${INVITE_NEXT}`,
-    ],
-    ['http://', `/verify-email?error=INVALID_TOKEN&next=${INVITE_NEXT}`],
-    [null, `/verify-email?error=INVALID_TOKEN&next=${INVITE_NEXT}`],
-  ])('turns the library location %s into %s', (location, expected) => {
-    expect(inviteRedirectFor(location, INVITE_C, ORIGIN)).toBe(expected);
-  });
 });
 
 describe('GET /api/auth/verify-email with an invite callback', () => {
-  it('forwards the exact callback and redirects to it with the cookie', async () => {
+  it('leads to the password page with next kept, without calling the library', async () => {
     const { app, handler } = harness();
-    const library = new Response(null, { status: 302, headers: { Location: INVITE_C } });
-    library.headers.append('Set-Cookie', 'synapse.session_token=abc; Path=/');
-    handler.mockResolvedValueOnce(library);
-
-    const response = await app.request(inviteLink(SIGN_UP_TOKEN));
-
-    expect(response.status).toBe(302);
-    expect(response.headers.get('location')).toBe(INVITE_C);
-    expect(response.headers.getSetCookie()).toEqual(['synapse.session_token=abc; Path=/']);
-    const request = handler.mock.calls[0]?.[0] as Request;
-    expect(new URL(request.url).searchParams.getAll('callbackURL')).toEqual([INVITE_C]);
-  });
-
-  it.each(['TOKEN_EXPIRED', 'INVALID_TOKEN', 'USER_NOT_FOUND'])(
-    'keeps next on the %s error redirect',
-    async (code) => {
-      const { app, handler } = harness();
-      handler.mockResolvedValueOnce(
-        new Response(null, { status: 302, headers: { Location: `${INVITE_C}&error=${code}` } }),
-      );
-
-      const response = await app.request(inviteLink(SIGN_UP_TOKEN));
-
-      expect(response.headers.get('location')).toBe(
-        `/verify-email?error=${code}&next=${INVITE_NEXT}`,
-      );
-    },
-  );
-
-  it('sends a library redirect elsewhere to the invalid token page with next', async () => {
-    const { app, handler } = harness();
-    handler.mockResolvedValueOnce(
-      new Response(null, { status: 302, headers: { Location: 'https://evil.example/' } }),
-    );
 
     const response = await app.request(inviteLink(SIGN_UP_TOKEN));
 
     expect(response.headers.get('location')).toBe(
-      `/verify-email?error=INVALID_TOKEN&next=${INVITE_NEXT}`,
+      `/verify-email?token=${SIGN_UP_TOKEN}&next=${INVITE_NEXT}`,
     );
+    expect(handler).not.toHaveBeenCalled();
   });
 
   it.each([APPROVE_TOKEN, VERIFY_TOKEN])(
@@ -2324,15 +2012,5 @@ describe('GET /api/auth/verify-email with an invite callback', () => {
 
     expect(response.headers.get('location')).toBe('/verify-email?error=INVALID_TOKEN');
     expect(handler).not.toHaveBeenCalled();
-  });
-
-  it('answers a non-redirect library answer as for the plain callback', async () => {
-    const { app, handler } = harness();
-    handler.mockResolvedValueOnce(new Response(JSON.stringify({ code: 'X_Y' }), { status: 500 }));
-
-    const response = await app.request(inviteLink(SIGN_UP_TOKEN));
-
-    expect(response.status).toBe(500);
-    expect((await readError(response)).error.code).toBe('internal_error');
   });
 });

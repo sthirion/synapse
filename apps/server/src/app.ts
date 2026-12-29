@@ -18,7 +18,8 @@ import {
   type AppEnv,
 } from './middleware.js';
 import { createAuth, createAuthGateway, type AuthGateway } from './auth/auth.js';
-import { registerAuthRoutes } from './auth/auth-routes.js';
+import { registerAuthRoutes, type EmailLinks } from './auth/auth-routes.js';
+import { createEmailLinks } from './auth/email-links-service.js';
 import { EmailSendLimiter, SignInThrottle } from './auth/limits.js';
 import { createConfiguredPasswordPolicy, type PasswordPolicy } from './auth/password-policy.js';
 import type { Database } from './db/database.js';
@@ -91,6 +92,8 @@ export interface CreateAppOptions {
   outbox?: OutboxStore;
   /** Replaces the library gateway (used by tests). */
   auth?: AuthGateway;
+  /** Replaces what the routes know about mailed links (used by tests). */
+  emailLinks?: EmailLinks;
   /**
    * The password rules for the library hook. Defaults to the bundled list with HIBP as configured;
    * `server.ts` builds it at startup so a missing list stops the server before it listens.
@@ -102,6 +105,7 @@ export interface CreateAppOptions {
    */
   emailSendLimiter?: EmailSendLimiter | false;
   signInThrottle?: SignInThrottle | false;
+  currentPasswordThrottle?: SignInThrottle | false;
   /** The per-user workspace create limit; default a new instance, `false` turns it off (tests). */
   createWorkspaceLimiter?: CreateWorkspaceLimiter | false;
   /** Replaces the sign-up hook step that creates the personal workspace (test seam). */
@@ -176,6 +180,8 @@ export function createAppContext({
   passwordPolicy,
   emailSendLimiter = new EmailSendLimiter(),
   signInThrottle = new SignInThrottle(),
+  currentPasswordThrottle = new SignInThrottle(),
+  emailLinks,
   createWorkspaceLimiter = new CreateWorkspaceLimiter(),
   onUserCreated,
   registerWorkspaceRoutes: registerWorkspaceRouterRoutes,
@@ -266,8 +272,18 @@ export function createAppContext({
     auth: gateway,
     config,
     logger,
-    emailSendLimiter: emailSendLimiter === false ? undefined : emailSendLimiter,
     signInThrottle: signInThrottle === false ? undefined : signInThrottle,
+    currentPasswordThrottle:
+      currentPasswordThrottle === false ? undefined : currentPasswordThrottle,
+    links:
+      emailLinks ??
+      createEmailLinks(
+        config,
+        db,
+        mail,
+        logger,
+        emailSendLimiter === false ? undefined : emailSendLimiter,
+      ),
   });
 
   registerWorkspaceRoutes(app, {

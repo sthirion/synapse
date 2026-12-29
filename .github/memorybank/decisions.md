@@ -273,3 +273,19 @@ session_images   session_id, image_id (both cascade on delete; primary key of th
 - Public repo `sthirion/synapse`; stories and bugs are GitHub Issues there.
 - Never name or describe a competitor product in committed files, issues, PRs or commit messages.
   Competitor research lives in the gitignored `.private/` folder.
+
+## Mailed links (2026-12-28)
+
+- Opening a mailed link changes nothing, because mail scanners open links too and a link can be sent
+  to someone who did not ask for it.
+- A sign-up link leads to a page that asks for the account password; only then is the address
+  verified and the visitor signed in. The link checks no password once the address is verified, and
+  wrong passwords count against the sign-in lockout.
+- An email change approval link leads to a page that names the new address and has a button. It works
+  once. A new address that is already in use is answered like a free one: the current inbox gets the
+  same approval mail, and approving it changes nothing.
+- Pending approval and change-email verification links are stored as hashes, so a password reset,
+  password change or email change discards them.
+- The verification mail holds no display name: whoever signed up with the address typed it.
+- Wrong current passwords (change password, delete account) lock that check like sign-in.
+- A development server on a public origin needs its own `AUTH_SECRET` and the SMTP transport.

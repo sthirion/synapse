@@ -2,6 +2,7 @@ import { betterAuth } from 'better-auth';
 import type { BetterAuthOptions } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { hashPassword, verifyPassword } from 'better-auth/crypto';
+import { eq } from 'drizzle-orm';
 import { INVITE_VERIFY_CALLBACK_PATTERN } from '@synapse/shared';
 import type { Config } from '../config.js';
 import {
@@ -24,7 +25,9 @@ import {
   DEFAULT_RATE_RULE,
   RATE_LIMIT_CUSTOM_RULES,
   type EmailSendLimiter,
+  type MailPurpose,
 } from './limits.js';
+import { createPendingLinks, type PendingLinks } from './email-links.js';
 import { createPasswordHook } from './password-hook.js';
 import type { PasswordPolicy } from './password-policy.js';
 
@@ -46,9 +49,13 @@ export const ACCOUNT_PATH = '/account';
 export const CHANGE_EMAIL_APPROVED_PATH = `${ACCOUNT_PATH}?email=approved`;
 export const CHANGE_EMAIL_CHANGED_PATH = `${ACCOUNT_PATH}?email=changed`;
 /** The `requestType` claim the library puts in the two change-email tokens. */
+/** The route named in the log when a mail is held back. */
+function limitedRouteOf(purpose: MailPurpose, request?: Request): string {
+  if (purpose === 'change-email' || !request) return purpose;
+  return new URL(request.url).pathname.slice(AUTH_BASE_PATH.length + 1);
+}
 export const APPROVE_REQUEST_TYPE = 'change-email-confirmation';
 export const VERIFY_REQUEST_TYPE = 'change-email-verification';
-const CHANGE_EMAIL_LIMIT_ROUTE = 'change-email';
 
 export interface AllowedRoute {
   method: 'GET' | 'POST';
@@ -180,14 +187,23 @@ export function createMailCallbacks(
   mail: MailService,
   logger: Logger,
   emailSendLimiter?: EmailSendLimiter,
+  pending?: PendingLinks,
 ) {
-  /** False, after logging, when the recipient has used up the change-email mails of the hour. */
-  const mayMailChangeEmail = (recipient: string, request?: Request): boolean => {
-    if (!emailSendLimiter || emailSendLimiter.tryConsume(recipient)) return true;
+  /** Records a change-email link that was mailed, so that it works once and can be cancelled. */
+  const remember = (token: string, userId: string): void => {
+    pending?.add(token, userId, new Date(Date.now() + VERIFICATION_LIFETIME_SECONDS * 1000));
+  };
+  /**
+   * False, after logging, when the recipient has used up this kind of mail for the hour. It is
+   * asked where a mail is about to leave, so every route that sends one counts, and a request that
+   * sends nothing (refused, unknown address) uses nothing.
+   */
+  const mayMail = (recipient: string, purpose: MailPurpose, request?: Request): boolean => {
+    if (!emailSendLimiter || emailSendLimiter.tryConsume(recipient, purpose)) return true;
     const requestId = request?.headers.get(REQUEST_ID_HEADER);
     logger.info('email_send_limited', {
       ...(isSafeRequestId(requestId) ? { requestId } : {}),
-      route: CHANGE_EMAIL_LIMIT_ROUTE,
+      route: limitedRouteOf(purpose, request),
     });
     return false;
   };
@@ -206,12 +222,13 @@ export function createMailCallbacks(
     ): Promise<void> => {
       // The library sends the second mail of an email change through this callback, to the new address.
       if (requestTypeOf(token) === VERIFY_REQUEST_TYPE) {
-        if (mayMailChangeEmail(user.email, request)) {
+        if (mayMail(user.email, 'change-email', request)) {
           const changeUrl = buildChangeEmailUrl(
             config.publicOrigin,
             token,
             CHANGE_EMAIL_CHANGED_PATH,
           );
+          remember(token, user.id);
           const changeMail = renderMail('en', 'change-email-verify', {
             displayName: user.name,
             url: changeUrl,
@@ -220,16 +237,21 @@ export function createMailCallbacks(
         }
         return Promise.resolve();
       }
+      if (!mayMail(user.email, 'verification', request)) return Promise.resolve();
       const url = buildVerificationUrl(
         config.publicOrigin,
         token,
         verificationCallbackOf(libraryUrl),
       );
-      const rendered = renderMail('en', 'verify-email', { displayName: user.name, url });
+      const rendered = renderMail('en', 'verify-email', { url });
       sendWithoutWaiting(mail, logger, toMessage('verify-email', user, rendered));
       return Promise.resolve();
     },
-    sendResetPassword: ({ user, token }: { user: LibraryUser; token: string }): Promise<void> => {
+    sendResetPassword: (
+      { user, token }: { user: LibraryUser; token: string },
+      request?: Request,
+    ): Promise<void> => {
+      if (!mayMail(user.email, 'reset-password', request)) return Promise.resolve();
       const url = buildResetUrl(config.publicOrigin, token);
       const rendered = renderMail('en', 'reset-password', { displayName: user.name, url });
       sendWithoutWaiting(mail, logger, toMessage('reset-password', user, rendered));
@@ -238,16 +260,23 @@ export function createMailCallbacks(
     sendChangeEmailConfirmation: (
       {
         user,
+        newEmail,
         token,
       }: {
         user: LibraryUser;
+        newEmail: string;
         token: string;
       },
       request?: Request,
     ): Promise<void> => {
-      if (!mayMailChangeEmail(user.email, request)) return Promise.resolve();
+      if (!mayMail(user.email, 'change-email', request)) return Promise.resolve();
+      remember(token, user.id);
       const url = buildChangeEmailUrl(config.publicOrigin, token, CHANGE_EMAIL_APPROVED_PATH);
-      const rendered = renderMail('en', 'change-email-approve', { displayName: user.name, url });
+      const rendered = renderMail('en', 'change-email-approve', {
+        displayName: user.name,
+        url,
+        newEmail,
+      });
       sendWithoutWaiting(mail, logger, toMessage('change-email-approve', user, rendered));
       return Promise.resolve();
     },
@@ -256,7 +285,8 @@ export function createMailCallbacks(
       sendWithoutWaiting(mail, logger, toMessage('account-deleted', user, rendered));
       return Promise.resolve();
     },
-    onExistingUserSignUp: ({ user }: { user: LibraryUser }): Promise<void> => {
+    onExistingUserSignUp: ({ user }: { user: LibraryUser }, request?: Request): Promise<void> => {
+      if (!mayMail(user.email, 'sign-up-notice', request)) return Promise.resolve();
       const rendered = renderMail('en', 'already-registered', {
         displayName: user.name,
         signInUrl: `${config.publicOrigin}/signin`,
@@ -271,7 +301,7 @@ export function createMailCallbacks(
 export interface AuthLimitOptions {
   /** The per-IP library limiter; defaults to on. Only the test harness passes false. */
   rateLimitEnabled?: boolean;
-  /** The per-recipient limit of change-email mails; absent means no limit (test seam). */
+  /** The per-recipient limit of every mail a caller can trigger; absent means no limit (test seam). */
   emailSendLimiter?: EmailSendLimiter | undefined;
   /**
    * Called with the new user's id once the sign-up has committed. A throw is logged (user id only)
@@ -315,6 +345,13 @@ export function createUserCreatedHook(
   };
 }
 
+/** Deletes the account's unused reset links; the library stores them with the user id as value. */
+export function createResetTokenDiscard(db: Database): (userId: string) => void {
+  return (userId) => {
+    db.delete(authVerifications).where(eq(authVerifications.value, userId)).run();
+  };
+}
+
 export function createAuthOptions(
   config: Config,
   db: Database,
@@ -323,7 +360,14 @@ export function createAuthOptions(
   passwordPolicy: PasswordPolicy,
   limits: AuthLimitOptions = {},
 ): BetterAuthOptions {
-  const callbacks = createMailCallbacks(config, mail, logger, limits.emailSendLimiter);
+  const callbacks = createMailCallbacks(
+    config,
+    mail,
+    logger,
+    limits.emailSendLimiter,
+    createPendingLinks(db),
+  );
+  const discardResetTokens = createResetTokenDiscard(db);
   return {
     baseURL: config.publicOrigin,
     basePath: AUTH_BASE_PATH,
@@ -373,6 +417,10 @@ export function createAuthOptions(
       sendResetPassword: callbacks.sendResetPassword,
       resetPasswordTokenExpiresIn: RESET_PASSWORD_LIFETIME_SECONDS,
       revokeSessionsOnPasswordReset: true,
+      onPasswordReset: ({ user }) => {
+        discardResetTokens(user.id);
+        return Promise.resolve();
+      },
     },
     emailVerification: {
       sendVerificationEmail: callbacks.sendVerificationEmail,
@@ -395,7 +443,25 @@ export function createAuthOptions(
       database: { generateId: 'uuid' },
     },
     databaseHooks: {
-      user: { create: { after: createUserCreatedHook(logger, limits.onUserCreated) } },
+      user: {
+        create: { after: createUserCreatedHook(logger, limits.onUserCreated) },
+        // Following a verify link is how an address changes.
+        update: {
+          after: (user, context) => {
+            if (context?.path === '/verify-email') discardResetTokens(user.id);
+            return Promise.resolve();
+          },
+        },
+      },
+      // A signed-in password change updates the credential.
+      account: {
+        update: {
+          after: (account, context) => {
+            if (context?.path === '/change-password') discardResetTokens(account.userId);
+            return Promise.resolve();
+          },
+        },
+      },
     },
     // Runs before the endpoint hashes or stores anything, on the routes that set a password.
     hooks: { before: createPasswordHook(passwordPolicy) },

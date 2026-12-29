@@ -147,8 +147,8 @@ describe('per-IP counts survive a restart (AC-004)', () => {
 
     // Then
     expect(refused.status).toBe(200);
-    // The sign-up mail plus the allowed resends; the refused one sent none.
-    expect(mailsBeforeRestart).toBe(1 + EMAIL_SEND_MAX);
+    // The sign-up mail counts towards the limit; the refused resends sent none.
+    expect(mailsBeforeRestart).toBe(EMAIL_SEND_MAX);
     expect(response.status).toBe(200);
     expect(second.emailSendLimiter.size).toBe(1);
     expect(second.mailsOf(TEST_EMAIL, 'verify-email')).toHaveLength(1);

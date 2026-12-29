@@ -78,7 +78,17 @@ async function start(slideRegistry?: SlideRegistry) {
   const outbox = await (await fetch(`${origin}/api/dev/outbox?to=${TEST_EMAIL}`)).text();
   const link = /https?:\/\/[^"\\\s]*verify-email\?[^"\\\s]*/.exec(outbox)?.[0];
   if (!link) throw new Error('no verification link');
-  const Cookie = sessionCookiePair(await fetch(link, { redirect: 'manual' })) ?? '';
+  const Cookie =
+    sessionCookiePair(
+      await fetch(new URL('/api/auth/verify-email', link), {
+        method: 'POST',
+        headers: { Origin: origin, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          token: new URL(link).searchParams.get('token'),
+          password: TEST_PASSWORD,
+        }),
+      }),
+    ) ?? '';
 
   const { workspaces } = (await (
     await send('GET', '/api/workspaces', undefined, { Cookie })
