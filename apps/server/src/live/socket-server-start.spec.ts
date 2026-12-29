@@ -101,7 +101,17 @@ async function startSession(t: Awaited<ReturnType<typeof start>>) {
   ).json()) as unknown;
   const link = /https?:\/\/[^"\\\s]*verify-email\?[^"\\\s]*/.exec(JSON.stringify(outbox))?.[0];
   if (!link) throw new Error('no verification link');
-  const cookie = sessionCookiePair(await fetch(link, { redirect: 'manual' })) ?? '';
+  const cookie =
+    sessionCookiePair(
+      await fetch(new URL('/api/auth/verify-email', link), {
+        method: 'POST',
+        headers: { Origin: t.origin, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          token: new URL(link).searchParams.get('token'),
+          password: TEST_PASSWORD,
+        }),
+      }),
+    ) ?? '';
 
   const sqlite = openSqlite(t.dbPath);
   const presentationId = randomUUID();

@@ -40,6 +40,13 @@ export async function submitSignIn(
   await page.getByRole('main').getByRole('button', { name: 'Sign in' }).click();
 }
 
+/** Opens a verification link and gives the password it asks for. */
+export async function confirmFromLink(page: Page, link: string, password: string): Promise<void> {
+  await page.goto(link);
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Confirm email address' }).click();
+}
+
 /**
  * Signs up a unique host, opens the verification link from the outbox and returns the host with
  * `page`'s browser context signed in. Sends one `verify-email` message. `host` is the identity to
@@ -52,7 +59,7 @@ export async function createSignedInHost(
 ): Promise<Host> {
   await signUpThroughUi(page, host);
   const link = await waitForMailLink(request, host.email, 'verify-email');
-  await page.goto(link);
+  await confirmFromLink(page, link, host.password);
   await expect(userMenuButton(page, host.displayName)).toBeVisible();
   // The library is still loading here; navigating away now would abort its list request.
   await expect(page.getByText('There are no presentations here yet.')).toBeVisible();

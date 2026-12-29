@@ -3,8 +3,10 @@ import {
   deletionCheckResponse,
   inviteVerifyCallback,
   meResponse,
+  type ApproveEmailChangeRequest,
   type ChangeEmailRequest,
   type ChangePasswordRequest,
+  type ConfirmEmailRequest,
   type DeleteAccountRequest,
   type DeletionCheckResponse,
   type MeResponse,
@@ -52,6 +54,16 @@ export function signIn(body: SignInRequest): Promise<unknown> {
 
 export function signOut(): Promise<unknown> {
   return apiRequest('/api/auth/sign-out', { method: 'POST', body: {} });
+}
+
+/** Verifies the address of a mailed sign-up link and signs in; the password must be the account's. */
+export function confirmEmail(body: ConfirmEmailRequest): Promise<unknown> {
+  return apiRequest('/api/auth/verify-email', { body });
+}
+
+/** Approves an email change; opening the mailed link alone changes nothing. */
+export function approveEmailChange(body: ApproveEmailChangeRequest): Promise<unknown> {
+  return apiRequest('/api/auth/approve-email-change', { body });
 }
 
 export function resendVerification(body: ResendVerificationRequest): Promise<unknown> {

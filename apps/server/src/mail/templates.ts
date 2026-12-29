@@ -3,10 +3,11 @@ import type { MailKind } from './types.js';
 export type MailLocale = 'en';
 
 export interface TemplateDataByKind {
-  'verify-email': { displayName: string; url: string };
+  /** No name: the address is not proven yet, and the name is whatever the sender typed. */
+  'verify-email': { url: string };
   'already-registered': { displayName: string; signInUrl: string; resetUrl: string };
   'reset-password': { displayName: string; url: string };
-  'change-email-approve': { displayName: string; url: string };
+  'change-email-approve': { displayName: string; url: string; newEmail: string };
   'change-email-verify': { displayName: string; url: string };
   'account-deleted': { displayName: string };
   'workspace-invitation': {
@@ -43,12 +44,16 @@ interface KindStrings {
 
 interface LocaleStrings {
   greeting: (displayName: string) => string;
+  anonymousGreeting: string;
+  newAddress: (email: string) => string;
   kinds: Record<NamedMailKind, KindStrings>;
 }
 
 const LOCALES: Record<MailLocale, LocaleStrings> = {
   en: {
     greeting: (displayName) => `Hi ${displayName},`,
+    anonymousGreeting: 'Hi,',
+    newAddress: (email) => `New address: ${email}`,
     kinds: {
       'verify-email': {
         subject: 'Confirm your email address',
@@ -180,10 +185,17 @@ export function renderMail<K extends MailKind>(
   const strings = LOCALES[locale];
   const kindStrings = strings.kinds[named];
   const values: Record<string, string> = { ...namedData };
+  const intro =
+    'newEmail' in namedData
+      ? `${kindStrings.intro} ${strings.newAddress(namedData.newEmail)}`
+      : kindStrings.intro;
   return assemble({
     subject: kindStrings.subject,
-    greeting: strings.greeting(namedData.displayName),
-    intro: kindStrings.intro,
+    greeting:
+      'displayName' in namedData
+        ? strings.greeting(namedData.displayName)
+        : strings.anonymousGreeting,
+    intro,
     links: LINK_KEYS[named].map((key) => values[key] ?? ''),
     linkLabels: kindStrings.linkLabels,
     outro: kindStrings.outro,

@@ -278,7 +278,7 @@ describe('POST /api/auth/delete-user with the correct password (AC-011)', () => 
     const response = await h.createVerifiedUser(TEST_EMAIL, NEW_PASSWORD);
 
     // Then
-    expect(response.status).toBe(302);
+    expect(response.status).toBe(200);
     const [newUser] = h.queryAll<{ id: string }>(
       'SELECT id FROM users WHERE email = ?',
       TEST_EMAIL,

@@ -499,3 +499,38 @@ describe('AUTH_SECRET', () => {
     );
   });
 });
+
+describe('a public origin in development', () => {
+  const PUBLIC = { NODE_ENV: 'development', PUBLIC_ORIGIN: 'https://synapse.example.org' };
+  const SMTP = {
+    MAIL_TRANSPORT: 'smtp',
+    MAIL_FROM: 'synapse@example.org',
+    SMTP_HOST: 'smtp.example.org',
+    SMTP_PORT: '587',
+    SMTP_SECURE: 'false',
+    SMTP_USER: 'synapse',
+    SMTP_PASSWORD: 'smtp-password',
+  };
+  const SECRET = 'a-secret-of-its-own-0123456789abcdef';
+
+  it('refuses the development secret', () => {
+    expect(() => loadConfig({ ...PUBLIC, ...SMTP })).toThrow(/AUTH_SECRET/);
+  });
+
+  it('refuses the outbox, which would serve reset links to anyone', () => {
+    expect(() => loadConfig({ ...PUBLIC, AUTH_SECRET: SECRET })).toThrow(/MAIL_TRANSPORT/);
+  });
+
+  it('starts with a secret of its own and real mail', () => {
+    expect(loadConfig({ ...PUBLIC, ...SMTP, AUTH_SECRET: SECRET }).publicOrigin).toBe(
+      'https://synapse.example.org',
+    );
+  });
+
+  it.each(['http://localhost:3300', 'http://127.0.0.1:3300', 'http://[::1]:3300'])(
+    'keeps the development defaults for %s',
+    (origin) => {
+      expect(() => loadConfig({ NODE_ENV: 'development', PUBLIC_ORIGIN: origin })).not.toThrow();
+    },
+  );
+});

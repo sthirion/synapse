@@ -1,7 +1,9 @@
 import { z } from 'zod';
 import type { Context } from 'hono';
 import {
+  approveEmailChangeRequest,
   changeEmailRequest,
+  confirmEmailRequest,
   changePasswordRequest,
   deleteAccountRequest,
   requestPasswordResetRequest,
@@ -11,6 +13,9 @@ import {
   signUpRequest,
   updateDisplayNameRequest,
   type ApiError,
+  type ApproveEmailChangeRequest,
+  type ChangeEmailRequest,
+  type ConfirmEmailRequest,
   type MeResponse,
 } from '@synapse/shared';
 import type { Config } from '../config.js';
@@ -25,7 +30,7 @@ import {
 } from '../errors.js';
 import type { Logger } from '../logger.js';
 import type { App } from '../app.js';
-import type { AppEnv } from '../middleware.js';
+import type { AppEnv, AuthUser } from '../middleware.js';
 import { REQUEST_ID_HEADER } from '../request-id.js';
 import {
   ACCOUNT_PATH,
@@ -43,7 +48,8 @@ import {
   type AllowedRoute,
   type AuthGateway,
 } from './auth.js';
-import type { EmailSendLimiter, SignInThrottle } from './limits.js';
+import type { LinkRead } from './email-links.js';
+import type { SignInThrottle } from './limits.js';
 import { OWNS_SHARED_WORKSPACES_LIBRARY_CODE } from './delete-user-hook.js';
 import { PASSWORD_REJECTED_CODES, PASSWORD_ROUTES, type PasswordField } from './password-hook.js';
 import { requireUser } from './require-user.js';
@@ -64,6 +70,9 @@ const CHANGE_PASSWORD_PATH = `${AUTH_BASE_PATH}/change-password`;
 const UPDATE_USER_PATH = `${AUTH_BASE_PATH}/update-user`;
 const CHANGE_EMAIL_PATH = `${AUTH_BASE_PATH}/change-email`;
 const DELETE_USER_PATH = `${AUTH_BASE_PATH}/delete-user`;
+/** Our own routes under the mount: the pages behind the mailed links post to them. */
+export const CONFIRM_EMAIL_PATH = `${AUTH_BASE_PATH}/verify-email`;
+export const APPROVE_EMAIL_CHANGE_PATH = `${AUTH_BASE_PATH}/approve-email-change`;
 /** Routes that answer `401 unauthenticated` before the body is looked at. */
 const SESSION_REQUIRED_PATHS: ReadonlySet<string> = new Set([
   CHANGE_PASSWORD_PATH,
@@ -76,7 +85,6 @@ const CURRENT_PASSWORD_PATHS: ReadonlySet<string> = new Set([
   CHANGE_PASSWORD_PATH,
   DELETE_USER_PATH,
 ]);
-const INVALID_TOKEN_REDIRECT = `${VERIFY_EMAIL_PATH}?error=INVALID_TOKEN`;
 const CHANGE_EMAIL_INVALID_TOKEN_REDIRECT = `${ACCOUNT_PATH}?error=INVALID_TOKEN`;
 export const CHANGE_EMAIL_ERROR_CODES = [
   'TOKEN_EXPIRED',
@@ -87,11 +95,6 @@ export const CHANGE_EMAIL_ERROR_CODES = [
 const RESET_INVALID_TOKEN_REDIRECT = `${RESET_PASSWORD_PATH}?error=INVALID_TOKEN`;
 export const MAX_RESET_TOKEN_LENGTH = 256;
 const RESET_TOKEN_PATTERN = /^[A-Za-z0-9_-]+$/;
-/** Routes whose mail is limited per target email, with the name written to the log. */
-const EMAIL_LIMITED_ROUTES = new Map([
-  [RESEND_PATH, 'send-verification-email'],
-  [REQUEST_RESET_PATH, 'request-password-reset'],
-]);
 const LIBRARY_CODE_PATTERN = /^[A-Z0-9_]{1,64}$/;
 const JSON_CONTENT_TYPE = 'application/json';
 
@@ -109,6 +112,8 @@ const BODY_SCHEMAS: Record<string, z.ZodType> = {
   [UPDATE_USER_PATH]: updateDisplayNameRequest,
   [CHANGE_EMAIL_PATH]: changeEmailRequest,
   [DELETE_USER_PATH]: deleteAccountRequest,
+  [CONFIRM_EMAIL_PATH]: confirmEmailRequest,
+  [APPROVE_EMAIL_CHANGE_PATH]: approveEmailChangeRequest,
 };
 
 /** The one path segment after the reset link prefix, or undefined for any other path. */
@@ -252,32 +257,6 @@ export function verifyErrorLocation(callback: string, code: string): string {
     : `${ACCOUNT_PATH}?error=${code}`;
 }
 
-/**
- * The relative redirect for the library's answer to an invite link: the callback itself on success,
- * the error location with `next` kept for one of the known codes, the invalid-token one otherwise.
- * Nothing of the library's location is passed on apart from that code.
- */
-export function inviteRedirectFor(
-  location: string | null,
-  callback: string,
-  publicOrigin: string,
-): string {
-  const invalid = verifyErrorLocation(callback, 'INVALID_TOKEN');
-  if (location === null) return invalid;
-  if (location === callback) return callback;
-  let target: URL;
-  try {
-    target = new URL(location, publicOrigin);
-  } catch {
-    return invalid;
-  }
-  if (target.origin !== publicOrigin || target.pathname !== VERIFY_EMAIL_PATH) return invalid;
-  if (`${target.pathname}${target.search}` === callback) return callback;
-  const code = target.searchParams.get('error');
-  const known = VERIFY_ERROR_CODES.find((candidate) => candidate === code);
-  return known === undefined ? invalid : verifyErrorLocation(callback, known);
-}
-
 /** The fixed callbacks are the only values accepted, so no query value can steer the redirect. */
 export function parseVerifyQuery(
   search: URLSearchParams,
@@ -372,6 +351,16 @@ export function resetRedirectFor(
   }
   return RESET_INVALID_TOKEN_REDIRECT;
 }
+
+/** Where a verification link leads: the page that asks for the password. */
+export function confirmLocation(token: string, callback: string): string {
+  const next = isInviteCallback(callback)
+    ? `&next=${callback.slice(INVITE_NEXT_PREFIX.length)}`
+    : '';
+  return `${VERIFY_EMAIL_PATH}?token=${encodeURIComponent(token)}${next}`;
+}
+
+const invalidLink = () => rewritten(400, 'invalid_token');
 
 const MESSAGES = {
   invalid_token: 'The reset link is invalid or has expired.',
@@ -526,20 +515,33 @@ function keepCookiesAndRetryAfter(from: Response, to: Headers): void {
   if (retryAfter !== null) to.set('Retry-After', retryAfter);
 }
 
-function isAllowedVerifyLocation(location: string | null): location is string {
-  if (location === VERIFY_EMAIL_PATH) return true;
-  return VERIFY_ERROR_CODES.some((code) => location === `${VERIFY_EMAIL_PATH}?error=${code}`);
-}
-
 export interface AuthRoutesOptions {
   auth: AuthGateway;
   config: Config;
   logger: Logger;
-  /** Per target email limit of the resend route; absent means no limit (test seam). */
-  emailSendLimiter?: EmailSendLimiter | undefined;
   /** Per account sign-in lockout; absent means no lockout (test seam). */
   signInThrottle?: SignInThrottle | undefined;
+  /** Per account lockout of wrong current passwords; absent means none (test seam). */
+  currentPasswordThrottle?: SignInThrottle | undefined;
+  links: EmailLinks;
 }
+
+/** What the routes need to know about mailed links; `createEmailLinks` is the real one. */
+export interface EmailLinks {
+  read(token: string): LinkRead;
+  isPending(token: string): boolean;
+  consume(token: string): void;
+  isVerified(email: string): boolean;
+  passwordMatches(email: string, password: string): Promise<boolean>;
+  isEmailTaken(email: string, exceptUserId: string): boolean;
+  /**
+   * Mails the current address the approve link for an address that is already in use, so the inbox
+   * does not show which addresses have an account. Approving it changes nothing.
+   */
+  sendApprovalForTaken(user: AuthUser, newEmail: string, request: Request): Promise<void>;
+}
+
+export const CONFIRM_EMAIL_PAGE_PATH = '/account/confirm-email';
 
 function emailOf(parsed: unknown): string | undefined {
   const email = (parsed as { email?: unknown } | null)?.email;
@@ -548,7 +550,7 @@ function emailOf(parsed: unknown): string | undefined {
 
 export function registerAuthRoutes(
   app: App,
-  { auth, config, logger, emailSendLimiter, signInThrottle }: AuthRoutesOptions,
+  { auth, config, logger, signInThrottle, currentPasswordThrottle, links }: AuthRoutesOptions,
 ): void {
   /** Answers for library calls that threw; already logged, so `finish` leaves them alone. */
   const thrown = new WeakSet<Response>();
@@ -597,6 +599,85 @@ export function registerAuthRoutes(
   const libraryUrl = (pathname: string, search = ''): string =>
     `${config.publicOrigin}${pathname}${search}`;
 
+  /** Calls the library's link route with the visitor's cookies. */
+  const followLink = (c: Context<AppEnv>, token: string, callback: string): Promise<Response> => {
+    const search = `?token=${encodeURIComponent(token)}&callbackURL=${encodeURIComponent(callback)}`;
+    const headers = new Headers(c.req.raw.headers);
+    headers.delete('Content-Length');
+    headers.delete('Content-Type');
+    headers.delete('Transfer-Encoding');
+    headers.set(REQUEST_ID_HEADER, c.get('requestId'));
+    return callLibrary(c, new Request(libraryUrl(VERIFY_PATH, search), { headers }));
+  };
+
+  const readBody = async (c: Context<AppEnv>, path: string): Promise<unknown> =>
+    parseAuthBody(path, c.req.header('Content-Type'), await c.req.text());
+
+  /** `{}` with the library's cookies when it redirected to the success target, else 400. */
+  const linkAnswer = (response: Response, callback: string): Response => {
+    const location = response.headers.get('Location') ?? '';
+    if (location !== callback) return jsonResponse(invalidLink().body, 400, new Headers());
+    const headers = new Headers();
+    keepCookiesAndRetryAfter(response, headers);
+    return jsonResponse({}, 200, headers);
+  };
+
+  const confirmEmail = async (c: Context<AppEnv>): Promise<Response> => {
+    const body = (await readBody(c, CONFIRM_EMAIL_PATH)) as ConfirmEmailRequest;
+    const link = links.read(body.token);
+    if (!link.ok || link.claims.requestType !== undefined || link.claims.updateTo !== undefined) {
+      return jsonResponse(invalidLink().body, 400, new Headers());
+    }
+    const { email } = link.claims;
+    // A used link checks no further password, so its holder cannot keep asking for that work.
+    if (links.isVerified(email)) {
+      return jsonResponse(invalidLink().body, 400, new Headers());
+    }
+    const refused = jsonResponse(rewritten(401, 'invalid_credentials').body, 401, new Headers());
+    // The same budget as sign-in: this is another place to guess the password.
+    if (signInThrottle && !signInThrottle.reserve(email)) return refused;
+    let settled = false;
+    try {
+      const matches = await links.passwordMatches(email, body.password);
+      settled = true;
+      if (!matches) {
+        signInThrottle?.recordFailure(email);
+        return refused;
+      }
+      signInThrottle?.recordSuccess(email);
+    } finally {
+      if (!settled) signInThrottle?.release(email);
+    }
+    const response = await followLink(c, body.token, VERIFY_EMAIL_PATH);
+    return linkAnswer(response, VERIFY_EMAIL_PATH);
+  };
+
+  const approveEmailChange = async (c: Context<AppEnv>): Promise<Response> => {
+    const { token } = (await readBody(c, APPROVE_EMAIL_CHANGE_PATH)) as ApproveEmailChangeRequest;
+    const link = links.read(token);
+    const claims = link.ok ? link.claims : undefined;
+    if (
+      claims?.requestType !== APPROVE_REQUEST_TYPE ||
+      claims.updateTo === undefined ||
+      claims.userId === undefined ||
+      !links.isPending(token)
+    ) {
+      return jsonResponse(invalidLink().body, 400, new Headers());
+    }
+    // Refused before the link is used up, so the account it belongs to can still approve it.
+    const session = await auth.getSession(c.req.raw.headers);
+    if (session && session.user.id !== claims.userId) {
+      return jsonResponse(invalidLink().body, 400, new Headers());
+    }
+    links.consume(token);
+    // Answered like a success, so approving does not show that the address is in use.
+    if (links.isEmailTaken(claims.updateTo, claims.userId)) {
+      return jsonResponse({}, 200, new Headers());
+    }
+    const response = await followLink(c, token, CHANGE_EMAIL_APPROVED_PATH);
+    return linkAnswer(response, CHANGE_EMAIL_APPROVED_PATH);
+  };
+
   const verifyEmail = async (c: Context<AppEnv>, url: URL): Promise<Response> => {
     const query = parseVerifyQuery(url.searchParams);
     if (!query) {
@@ -607,48 +688,46 @@ export function registerAuthRoutes(
     if (!callbackMatchesRequestType(query.callback, requestTypeOf(query.token))) {
       return c.redirect(verifyErrorLocation(query.callback, 'INVALID_TOKEN'), 302);
     }
-    const search = `?token=${encodeURIComponent(query.token)}&callbackURL=${encodeURIComponent(query.callback)}`;
-    const headers = new Headers(c.req.raw.headers);
-    headers.set(REQUEST_ID_HEADER, c.get('requestId'));
-    const response = await callLibrary(
-      c,
-      new Request(libraryUrl(VERIFY_PATH, search), { headers }),
+    // Opening a link changes nothing: a mail scanner opens links too. Sign-up and approval links
+    // lead to a page that asks for the password or a press of a button.
+    const link = links.read(query.token);
+    if (!link.ok) return c.redirect(verifyErrorLocation(query.callback, link.code), 302);
+    const isApproval = query.callback === CHANGE_EMAIL_APPROVED_PATH;
+    if (query.callback === VERIFY_EMAIL_PATH || isInviteCallback(query.callback)) {
+      return c.redirect(confirmLocation(query.token, query.callback), 302);
+    }
+    if (!links.isPending(query.token)) {
+      return c.redirect(verifyErrorLocation(query.callback, 'INVALID_TOKEN'), 302);
+    }
+    if (isApproval) {
+      const page = `${CONFIRM_EMAIL_PAGE_PATH}?token=${encodeURIComponent(query.token)}`;
+      return c.redirect(page, 302);
+    }
+    const response = await followLink(c, query.token, query.callback);
+    // A change-email link only ever answers with a redirect, also when the library failed.
+    const redirected = response.status >= 300 && response.status < 400;
+    if (!redirected && !thrown.has(response)) {
+      logger.error('auth_library_error', {
+        requestId: c.get('requestId'),
+        status: response.status,
+        libraryCode: await readLibraryCode(response),
+      });
+    }
+    const changeHeaders = new Headers();
+    if (redirected) keepCookiesAndRetryAfter(response, changeHeaders);
+    changeHeaders.set(
+      'Location',
+      redirected
+        ? changeEmailRedirectFor(
+            response.headers.get('Location'),
+            query.callback,
+            config.publicOrigin,
+          )
+        : CHANGE_EMAIL_INVALID_TOKEN_REDIRECT,
     );
-    const isInvite = isInviteCallback(query.callback);
-    if (query.callback !== VERIFY_EMAIL_PATH && !isInvite) {
-      // A change-email link only ever answers with a redirect, also when the library failed.
-      const redirected = response.status >= 300 && response.status < 400;
-      if (!redirected && !thrown.has(response)) {
-        logger.error('auth_library_error', {
-          requestId: c.get('requestId'),
-          status: response.status,
-          libraryCode: await readLibraryCode(response),
-        });
-      }
-      const changeHeaders = new Headers();
-      if (redirected) keepCookiesAndRetryAfter(response, changeHeaders);
-      changeHeaders.set(
-        'Location',
-        redirected
-          ? changeEmailRedirectFor(
-              response.headers.get('Location'),
-              query.callback,
-              config.publicOrigin,
-            )
-          : CHANGE_EMAIL_INVALID_TOKEN_REDIRECT,
-      );
-      return new Response(null, { status: 302, headers: changeHeaders });
-    }
-    if (response.status < 300 || response.status >= 400) return finish(c, response);
-    // Only the fixed target and the three documented error codes can leave this route.
-    const location = response.headers.get('Location');
-    const safe = new Headers(response.headers);
-    if (isInvite) {
-      safe.set('Location', inviteRedirectFor(location, query.callback, config.publicOrigin));
-    } else {
-      safe.set('Location', isAllowedVerifyLocation(location) ? location : INVALID_TOKEN_REDIRECT);
-    }
-    return new Response(null, { status: response.status, headers: safe });
+    const succeeded = redirected && changeHeaders.get('Location') === query.callback;
+    if (succeeded) links.consume(query.token);
+    return new Response(null, { status: 302, headers: changeHeaders });
   };
 
   const resetLink = async (c: Context<AppEnv>, token: string, url: URL): Promise<Response> => {
@@ -670,15 +749,11 @@ export function registerAuthRoutes(
     return new Response(null, { status: 302, headers: { Location: location } });
   };
 
-  /** Answers before the library when a limiter refuses; the answer never reveals the limiter. */
-  const checkLimiters = (c: Context<AppEnv>, path: string, email: string): Response | undefined => {
-    const limitedRoute = EMAIL_LIMITED_ROUTES.get(path);
-    if (limitedRoute !== undefined && emailSendLimiter && !emailSendLimiter.tryConsume(email)) {
-      logger.info('email_send_limited', { requestId: c.get('requestId'), route: limitedRoute });
-      return jsonResponse({}, 200, new Headers());
-    }
-    // A refused reservation (locked, or failures plus attempts in flight at the maximum) gets
-    // exactly the answer of a wrong password. A taken one is settled by `trackSignIn`.
+  /**
+   * A refused reservation (locked, or failures plus attempts in flight at the maximum) gets exactly
+   * the answer of a wrong password. A taken one is settled by `trackSignIn`.
+   */
+  const checkThrottle = (path: string, email: string): Response | undefined => {
     if (path === SIGN_IN_PATH && signInThrottle && !signInThrottle.reserve(email)) {
       return jsonResponse(rewritten(401, 'invalid_credentials').body, 401, new Headers());
     }
@@ -716,14 +791,25 @@ export function registerAuthRoutes(
     }
   };
 
+  /** A wrong current password counts, success resets, anything else gives the try back. */
+  const trackCurrentPassword = async (email: string, response: Response): Promise<void> => {
+    if (!currentPasswordThrottle) return;
+    if (response.status === 200) return currentPasswordThrottle.recordSuccess(email);
+    const wrong =
+      response.status === 400 && (await readLibraryCode(response.clone())) === 'INVALID_PASSWORD';
+    if (wrong) currentPasswordThrottle.recordFailure(email);
+    else currentPasswordThrottle.release(email);
+  };
+
   const postRoute = async (c: Context<AppEnv>, route: AllowedRoute): Promise<Response> => {
     // The session comes first, so a request without one never reaches validation or the library.
-    let sessionEmail: string | undefined;
+    let sessionUser: AuthUser | undefined;
     if (SESSION_REQUIRED_PATHS.has(route.path)) {
       const found = await auth.getSession(c.req.raw.headers);
       if (!found) throw new UnauthenticatedError();
-      sessionEmail = found.user.email;
+      sessionUser = found.user;
     }
+    const sessionEmail = sessionUser?.email;
     const text = await c.req.text();
     const parsed = parseAuthBody(route.path, c.req.header('Content-Type'), text);
     if (route.path === CHANGE_EMAIL_PATH && sessionEmail !== undefined) {
@@ -731,8 +817,16 @@ export function registerAuthRoutes(
     }
     const email = emailOf(parsed);
     if (email !== undefined) {
-      const early = checkLimiters(c, route.path, email);
+      const early = checkThrottle(route.path, email);
       if (early) return early;
+    }
+    const guessed = CURRENT_PASSWORD_PATHS.has(route.path) ? sessionEmail : undefined;
+    if (
+      guessed !== undefined &&
+      currentPasswordThrottle &&
+      !currentPasswordThrottle.reserve(guessed)
+    ) {
+      return jsonResponse(rewritten(400, 'invalid_current_password').body, 400, new Headers());
     }
     // From here a sign-in holds a reservation; `trackSignIn` settles it, or the `finally` does when
     // building or calling the library request throws first.
@@ -751,6 +845,13 @@ export function registerAuthRoutes(
         body: JSON.stringify(parsed),
       });
       response = await callLibrary(c, request);
+      if (guessed !== undefined) await trackCurrentPassword(guessed, response);
+      if (route.path === CHANGE_EMAIL_PATH && response.status === 200 && sessionUser) {
+        const { newEmail } = parsed as ChangeEmailRequest;
+        if (links.isEmailTaken(newEmail, sessionUser.id)) {
+          await links.sendApprovalForTaken(sessionUser, newEmail, request);
+        }
+      }
       if (reserved !== undefined) {
         tracked = true;
         await trackSignIn(c, reserved, response);
@@ -767,6 +868,9 @@ export function registerAuthRoutes(
     successHeaders.delete('Content-Length');
     return jsonResponse({}, response.status, successHeaders);
   };
+
+  app.post(CONFIRM_EMAIL_PATH, confirmEmail);
+  app.post(APPROVE_EMAIL_CHANGE_PATH, approveEmailChange);
 
   app.all(`${AUTH_BASE_PATH}/*`, (c) => {
     const url = new URL(c.req.url);

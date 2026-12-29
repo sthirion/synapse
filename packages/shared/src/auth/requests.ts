@@ -38,6 +38,19 @@ export const signUpRequest = z.strictObject({
 });
 export type SignUpRequest = z.infer<typeof signUpRequest>;
 
+/** The token of a mailed link; the bound limits work on a hostile body. */
+const linkToken = z.string().min(1).max(2048);
+
+/** Verifying an address also proves the password that was chosen at sign-up. */
+export const confirmEmailRequest = z.strictObject({
+  token: linkToken,
+  password: existingPasswordSchema,
+});
+export type ConfirmEmailRequest = z.infer<typeof confirmEmailRequest>;
+
+export const approveEmailChangeRequest = z.strictObject({ token: linkToken });
+export type ApproveEmailChangeRequest = z.infer<typeof approveEmailChangeRequest>;
+
 export const signInRequest = z.strictObject({
   email: emailSchema,
   password: existingPasswordSchema,

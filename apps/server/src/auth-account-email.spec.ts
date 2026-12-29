@@ -139,7 +139,7 @@ describe('POST /api/auth/change-email asks the current inbox first (AC-005)', ()
     const { approve } = await requestChangeEmail(h, cookie, ' ADA.New@Example.com ');
 
     // When
-    await h.get(approve.path);
+    await h.approveEmail(approve);
     await waitForMails(h, NEW_EMAIL, 'change-email-verify', 1);
 
     // Then
@@ -154,70 +154,90 @@ describe('GET /api/auth/verify-email with the approve link (AC-006)', () => {
     const { approve } = await requestChangeEmail(h, cookie);
 
     // When
-    const response = await h.get(approve.path);
+    const response = await h.approveEmail(approve);
     await waitForMails(h, NEW_EMAIL, 'change-email-verify', 1);
     await settleMails();
 
     // Then
-    expect(response.status).toBe(302);
-    expect(response.headers.get('Location')).toBe(APPROVED_CALLBACK);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({});
     expect(h.mailsOf(NEW_EMAIL)).toHaveLength(1);
     expect(h.mailsOf(NEW_EMAIL, 'change-email-verify')[0]?.links).toHaveLength(1);
     expect(h.mailsOf(TEST_EMAIL, 'change-email-verify')).toEqual([]);
     expect(await meUser(h, cookie)).toMatchObject({ email: TEST_EMAIL });
   });
 
-  it('works without a session as well as with the caller\u2019s own session', async () => {
+  it('works without a session and, once, with the caller\u2019s own session', async () => {
     // Given
     const { h, cookie } = await adaWithSession();
-    const { approve } = await requestChangeEmail(h, cookie);
+    const first = (await requestChangeEmail(h, cookie)).approve;
 
     // When
-    const withoutSession = await h.get(approve.path);
-    const withSession = await h.get(approve.path, cookie);
+    const withoutSession = await h.approveEmail(first);
+    const second = (await requestChangeEmail(h, cookie, 'ada.other@example.com')).approve;
+    const withSession = await h.approveEmail(second, cookie);
 
     // Then
-    expect(withoutSession.headers.get('Location')).toBe(APPROVED_CALLBACK);
-    expect(withSession.headers.get('Location')).toBe(APPROVED_CALLBACK);
+    expect(withoutSession.status).toBe(200);
+    expect(withSession.status).toBe(200);
   });
 
-  it('followed in another user\u2019s session redirects to /account?error=INVALID_USER and mails nothing', async () => {
+  it('opening the link only leads to the confirm page: nothing is mailed and it stays usable', async () => {
     // Given
     const { h, cookie } = await adaWithSession();
-    const bobCookie = sessionCookiePair(
-      await h.createVerifiedUser(OTHER_EMAIL, OTHER_PASSWORD, 'Grace'),
-    );
     const { approve } = await requestChangeEmail(h, cookie);
-    const before = accountMails(h).length;
 
     // When
-    const response = await h.get(approve.path, bobCookie);
+    const opened = await h.get(approve.path);
+    await h.get(approve.path);
     await settleMails();
 
     // Then
-    expect(response.status).toBe(302);
-    expect(response.headers.get('Location')).toBe('/account?error=INVALID_USER');
-    expect(accountMails(h)).toHaveLength(before);
-    expect(await meUser(h, cookie)).toMatchObject({ email: TEST_EMAIL });
-    expect(await meUser(h, bobCookie ?? '')).toMatchObject({ email: OTHER_EMAIL });
+    expect(opened.status).toBe(302);
+    expect(opened.headers.get('Location')).toBe(
+      `/account/confirm-email?token=${encodeURIComponent(approve.token)}`,
+    );
+    expect(h.mailsOf(NEW_EMAIL)).toEqual([]);
+    expect((await h.approveEmail(approve)).status).toBe(200);
   });
 
-  it('Bob\u2019s link followed in Ada\u2019s session redirects to INVALID_USER and changes neither account (AC-014)', async () => {
+  it('a taken address is answered like a free one, and approving it changes nothing', async () => {
+    // Given
+    const { h, cookie } = await adaWithSession();
+    await h.createVerifiedUser(OTHER_EMAIL, OTHER_PASSWORD, 'Grace');
+    const { approve } = await requestChangeEmail(h, cookie, OTHER_EMAIL);
+    const before = accountMails(h).length;
+
+    // When
+    const response = await h.approveEmail(approve, cookie);
+    await settleMails();
+
+    // Then
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({});
+    expect(accountMails(h)).toHaveLength(before);
+    expect(await meUser(h, cookie)).toMatchObject({ email: TEST_EMAIL });
+  });
+
+  it('pressed in another user\u2019s session is refused, mails nothing and stays usable for its owner', async () => {
     // Given
     const { h, cookie } = await adaWithSession();
     const bobCookie =
       sessionCookiePair(await h.createVerifiedUser(OTHER_EMAIL, OTHER_PASSWORD, 'Grace')) ?? '';
-    const { approve } = await requestChangeEmail(h, bobCookie, NEW_EMAIL, OTHER_EMAIL);
+    const { approve } = await requestChangeEmail(h, cookie);
+    const before = accountMails(h).length;
 
     // When
-    const response = await h.get(approve.path, cookie);
+    const response = await h.approveEmail(approve, bobCookie);
     await settleMails();
 
     // Then
-    expect(response.headers.get('Location')).toBe('/account?error=INVALID_USER');
-    expect(h.mailsOf(NEW_EMAIL)).toEqual([]);
+    expect(response.status).toBe(400);
+    expect(ApiError.parse(await response.json()).error.code).toBe('invalid_token');
+    expect(accountMails(h)).toHaveLength(before);
     expect(await meUser(h, cookie)).toMatchObject({ email: TEST_EMAIL });
     expect(await meUser(h, bobCookie)).toMatchObject({ email: OTHER_EMAIL });
+    expect((await h.approveEmail(approve, cookie)).status).toBe(200);
   });
 });
 
@@ -225,7 +245,7 @@ describe('GET /api/auth/verify-email with the verify link (AC-007)', () => {
   async function approved() {
     const { h, cookie, cookieB } = await adaWithSessions(track);
     const { approve, verifyPath } = await requestChangeEmail(h, cookie);
-    await h.get(approve.path);
+    await h.approveEmail(approve);
     await waitForMails(h, NEW_EMAIL, 'change-email-verify', 1);
     return { h, cookie, cookieB, approve, path: verifyPath() };
   }
@@ -342,19 +362,18 @@ describe('POST /api/auth/change-email does not reveal whether the new address is
     expect(taken.status).toBe(200);
   });
 
-  it('sends no mail to either account and changes neither', async () => {
+  it('asks the current address as for a free one and mails the taken one nothing', async () => {
     // Given
     const { h, cookie } = await adaAndGrace();
-    const before = accountMails(h).length;
 
     // When
     await requestChange(h, cookie, changeEmailBody(OTHER_EMAIL));
+    await waitForMails(h, TEST_EMAIL, 'change-email-approve', 1);
     await settleMails();
 
     // Then
-    expect(accountMails(h)).toHaveLength(before);
-    expect(h.mailsOf(TEST_EMAIL, 'change-email-approve')).toEqual([]);
-    expect(h.mailsOf(OTHER_EMAIL, 'change-email-approve')).toEqual([]);
+    expect(h.mailsOf(TEST_EMAIL, 'change-email-approve')).toHaveLength(1);
+    expect(accountMails(h)).toHaveLength(1);
     expect(h.queryAll<{ email: string }>('SELECT email FROM users ORDER BY email')).toEqual([
       { email: TEST_EMAIL },
       { email: OTHER_EMAIL },
@@ -372,7 +391,9 @@ describe('POST /api/auth/change-email does not reveal whether the new address is
 
     // Then
     expect(await response.text()).toBe(await reference.text());
-    expect(accountMails(h)).toEqual([]);
+    expect(h.mailsOf(OTHER_EMAIL).filter((mail) => mail.kind.startsWith('change-email'))).toEqual(
+      [],
+    );
   });
 
   it.each([TEST_EMAIL, 'ADA@EXAMPLE.COM', '  Ada@Example.com '])(

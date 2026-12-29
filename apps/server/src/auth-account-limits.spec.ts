@@ -280,49 +280,41 @@ describe('per-recipient limit of change-email mails (AC-015)', () => {
     expect(limited.status).toBe(first.status);
   });
 
-  it('a taken address or a bad request uses no slot of the current address', async () => {
+  it('a bad request uses no slot of the current address, and a taken address counts like a free one', async () => {
     // Given
     const { h, cookie } = await adaWithSession();
     await h.createVerifiedUser(OTHER_EMAIL, OTHER_PASSWORD, 'Grace');
     for (let attempt = 0; attempt < EMAIL_SEND_MAX + 1; attempt += 1) {
-      await changeEmail(h, cookie, OTHER_EMAIL);
       await changeEmail(h, cookie, 'not-an-email');
       await changeEmail(h, cookie, TEST_EMAIL);
     }
 
     // When
-    const response = await changeEmail(h, cookie, FREE_EMAILS[0] ?? '');
-    await waitForMails(h, TEST_EMAIL, 'change-email-approve', 1);
+    for (let attempt = 0; attempt < EMAIL_SEND_MAX + 1; attempt += 1) {
+      expect((await changeEmail(h, cookie, OTHER_EMAIL)).status).toBe(200);
+    }
+    await settleMails();
 
     // Then
-    expect(response.status).toBe(200);
-    expect(approveMails(h)).toHaveLength(1);
+    expect(approveMails(h)).toHaveLength(EMAIL_SEND_MAX);
   });
 
-  it('counts the verify mails against the new address: the fourth replay of the approve link mails nothing and logs the request id', async () => {
+  it('takes an approve link once: a second press is refused and mails nothing', async () => {
     // Given
     const { h, cookie } = await adaWithSession();
     expect((await changeEmail(h, cookie, NEW_EMAIL)).status).toBe(200);
     await waitForMails(h, TEST_EMAIL, 'change-email-approve', 1);
-    const { path } = changeEmailLinkOf(h, TEST_EMAIL, 'change-email-approve');
-    for (let replay = 0; replay < EMAIL_SEND_MAX; replay += 1) {
-      expect((await h.get(path)).status).toBe(302);
-    }
-    await waitForMails(h, NEW_EMAIL, 'change-email-verify', EMAIL_SEND_MAX);
+    const link = changeEmailLinkOf(h, TEST_EMAIL, 'change-email-approve');
+    expect((await h.approveEmail(link)).status).toBe(200);
+    await waitForMails(h, NEW_EMAIL, 'change-email-verify', 1);
 
     // When
-    const response = await h.get(path);
+    const response = await h.approveEmail(link);
     await settleMails();
 
     // Then
-    expect(response.status).toBe(302);
-    expect(response.headers.get('Location')).toBe('/account?email=approved');
-    expect(h.mailsOf(NEW_EMAIL, 'change-email-verify')).toHaveLength(EMAIL_SEND_MAX);
-    const [line] = logEntries(h, 'email_send_limited');
-    expect(line).toMatchObject({
-      route: 'change-email',
-      requestId: response.headers.get('X-Request-Id'),
-    });
-    expect(logEntries(h, 'email_send_limited')).toHaveLength(1);
+    expect(response.status).toBe(400);
+    expect(ApiError.parse(await response.json()).error.code).toBe('invalid_token');
+    expect(h.mailsOf(NEW_EMAIL, 'change-email-verify')).toHaveLength(1);
   });
 });

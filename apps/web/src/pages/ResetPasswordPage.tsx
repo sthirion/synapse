@@ -10,7 +10,7 @@ import { QUERY_KEYS } from '../constants/queryKeys';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { useFormSubmit } from '../hooks/useFormSubmit';
 import type { ApiRequestError } from '../services/api';
-import { RESET_CALLBACK, resetPassword } from '../services/auth';
+import { RESET_CALLBACK, resetPassword, signOut } from '../services/auth';
 import { mapPasswordRejection } from '../services/passwordRejection';
 import { isUsableResetToken, validateNewPassword } from '../services/validation';
 
@@ -50,7 +50,10 @@ function ResetForm({ token, onTokenRefused }: ResetFormProps) {
     },
     send: async (body) => {
       await resetPassword(body);
-      // The server ended every session. Stop an older /api/me answer from restoring the signed-in cache.
+      // The server ended this account's sessions. The browser may hold another account's, so sign
+      // out too and the page tells the truth. The password is already changed if this fails.
+      await signOut().catch(() => undefined);
+      // Stop an older /api/me answer from restoring the signed-in cache.
       await queryClient.cancelQueries({ queryKey: QUERY_KEYS.me });
       queryClient.setQueryData(QUERY_KEYS.me, null);
       await navigate('/signin', { replace: true, state: { passwordReset: true } });

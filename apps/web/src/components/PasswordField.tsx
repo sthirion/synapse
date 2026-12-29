@@ -46,6 +46,10 @@ export function PasswordField({
           name={name}
           type={visible ? 'text' : 'password'}
           autoComplete={isNew ? 'new-password' : 'current-password'}
+          // Shown as text, a password must not reach a spelling service or be rewritten.
+          spellCheck={false}
+          autoCapitalize="none"
+          autoCorrect="off"
           value={value}
           onChange={(event) => onChange(event.target.value)}
           aria-invalid={error ? 'true' : undefined}

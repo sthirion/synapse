@@ -122,8 +122,11 @@ export function createClientKit(url: () => string, dataDir: string) {
       link = /https?:\/\/[^"\\\s]*verify-email\?[^"\\\s]*/.exec(outbox)?.[0];
     }
     if (!link) throw new Error('no verification link');
-    const { pathname, search } = new URL(link);
-    const cookie = sessionCookiePair(await request('GET', `${pathname}${search}`)) ?? '';
+    const token = new URL(link).searchParams.get('token');
+    const confirmed = await request('POST', '/api/auth/verify-email', {
+      body: { token, password: TEST_PASSWORD },
+    });
+    const cookie = sessionCookiePair(confirmed) ?? '';
     const row = sqlite()
       .prepare(
         "SELECT u.id AS id, w.id AS workspaceId FROM users u JOIN workspaces w ON w.owner_user_id = u.id AND w.kind = 'personal' WHERE u.email = ?",

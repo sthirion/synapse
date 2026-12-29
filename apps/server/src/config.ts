@@ -221,6 +221,8 @@ function loadMailConfig(
   };
 }
 
+const LOCAL_HOSTNAMES: ReadonlySet<string> = new Set(['localhost', '127.0.0.1', '[::1]']);
+
 /** Problems name the variable only: the value is a secret and never appears in a message. */
 function loadAuthSecret(
   env: Env,
@@ -314,6 +316,12 @@ export function loadConfig(env: Env = process.env): Config {
 
   const mail = loadMailConfig(env, nodeEnv, fail);
   const authSecret = loadAuthSecret(env, nodeEnv, fail);
+  // NODE_ENV defaults to development. A server reachable under a real name must not run on the
+  // public development secret, or serve its mail (with reset links) from the dev outbox.
+  if (nodeEnv === 'development' && !LOCAL_HOSTNAMES.has(new URL(publicOrigin).hostname)) {
+    if (authSecret === DEV_AUTH_SECRET) fail('AUTH_SECRET', 'is required for a public origin');
+    if (mail.transport === 'outbox') fail('MAIL_TRANSPORT', 'must be smtp for a public origin');
+  }
 
   const rawHibp = readVariable(env, 'HIBP_ENABLED');
   let hibpEnabled = nodeEnv !== 'test';

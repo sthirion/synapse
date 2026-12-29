@@ -70,12 +70,16 @@ describe('requestLog', () => {
     expect(path).toBe('/api/auth/reset-password/:token');
   });
 
-  it.each(['/api/health', '/api/auth/reset-password', '/api/auth/reset-password/a/b'])(
-    'logs %s unchanged',
+  it.each(['/api/auth/reset-password/secret-token-value/', '/api/auth/reset-password/a/b'])(
+    'logs the route pattern for the mangled link %s',
     async (requestPath) => {
-      expect(await loggedPath(requestPath)).toBe(requestPath);
+      expect(await loggedPath(requestPath)).toBe('/api/auth/reset-password/:token');
     },
   );
+
+  it.each(['/api/health', '/api/auth/reset-password'])('logs %s unchanged', async (requestPath) => {
+    expect(await loggedPath(requestPath)).toBe(requestPath);
+  });
 });
 
 describe('originCheck', () => {

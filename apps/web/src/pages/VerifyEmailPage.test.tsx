@@ -267,3 +267,72 @@ describe('VerifyEmailPage with next (AC-14, AC-18)', () => {
     await screen.findByRole('link', { name: 'Sign in' });
   });
 });
+
+describe('VerifyEmailPage with a token', () => {
+  const CONFIRM = 'POST /api/auth/verify-email';
+  const LINK = '/verify-email?token=sign.up.token';
+  const BUTTON = { name: 'Confirm email address' };
+
+  it('asks for the password and keeps the token out of the address bar', async () => {
+    const fetchMock = installFetch({ 'GET /api/me': signedOut, [CONFIRM]: ok });
+    const { router } = renderApp(`${LINK}&next=%2Fw`);
+
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Confirm your email address' }),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(router.state.location.search).toBe('?next=%2Fw'));
+    expect(bodiesSentTo(fetchMock, CONFIRM)).toEqual([]);
+  });
+
+  it('sends the token with the password and goes on to the page in next', async () => {
+    let confirmed = false;
+    const fetchMock = installFetch({
+      'GET /api/me': (init) => (confirmed ? signedInAs()(init) : signedOut(init)),
+      [CONFIRM]: (init) => {
+        confirmed = true;
+        return ok(init);
+      },
+    });
+    const user = userEvent.setup();
+    const { router } = renderApp(`${LINK}&next=%2Faccount`);
+
+    await user.type(screen.getByLabelText('Password'), 'correct horse battery staple');
+    await user.click(screen.getByRole('button', BUTTON));
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/account'));
+    expect(bodiesSentTo(fetchMock, CONFIRM)).toEqual([
+      { token: 'sign.up.token', password: 'correct horse battery staple' },
+    ]);
+  });
+
+  it('says that the password is wrong, clears it and keeps the form', async () => {
+    installFetch({
+      'GET /api/me': signedOut,
+      [CONFIRM]: () => apiErrorResponse(401, 'invalid_credentials'),
+    });
+    const user = userEvent.setup();
+    renderApp(LINK);
+
+    await user.type(screen.getByLabelText('Password'), 'not the password');
+    await user.click(screen.getByRole('button', BUTTON));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('The password is incorrect.');
+    expect(screen.getByLabelText('Password')).toHaveValue('');
+  });
+
+  it('shows the invalid link view when the server refuses the link', async () => {
+    installFetch({
+      'GET /api/me': signedOut,
+      [CONFIRM]: () => apiErrorResponse(400, 'invalid_token'),
+    });
+    const user = userEvent.setup();
+    renderApp(LINK);
+
+    await user.type(screen.getByLabelText('Password'), 'correct horse battery staple');
+    await user.click(screen.getByRole('button', BUTTON));
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Verification link not valid' }),
+    ).toBeInTheDocument();
+  });
+});

@@ -71,6 +71,12 @@ test.describe('Change email @TEST', () => {
     await page.goto(approveLink);
 
     // Then
+    await expect(page.getByRole('main')).toContainText(newEmail);
+
+    // When
+    await page.getByRole('button', { name: 'Change email address' }).click();
+
+    // Then
     await expect(page.getByRole('status').filter({ hasText: 'Change approved' })).toBeVisible();
 
     // When

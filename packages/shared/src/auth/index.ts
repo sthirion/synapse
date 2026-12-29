@@ -10,6 +10,8 @@ export {
   INVITE_VERIFY_CALLBACK_PATTERN,
   VERIFY_EMAIL_CALLBACK,
   inviteVerifyCallback,
+  approveEmailChangeRequest,
+  confirmEmailRequest,
   changeEmailRequest,
   changePasswordRequest,
   deleteAccountRequest,
@@ -21,6 +23,8 @@ export {
   updateDisplayNameRequest,
 } from './requests.js';
 export type {
+  ApproveEmailChangeRequest,
+  ConfirmEmailRequest,
   ChangeEmailRequest,
   ChangePasswordRequest,
   DeleteAccountRequest,

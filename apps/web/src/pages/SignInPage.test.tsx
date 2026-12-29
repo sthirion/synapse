@@ -152,6 +152,18 @@ describe('SignInPage form', () => {
   });
 });
 
+describe('SignInPage cache', () => {
+  it('drops what was read for an earlier user of the tab', async () => {
+    const { user, router, queryClient } = await openSignIn();
+    queryClient.setQueryData(QUERY_KEYS.workspace('w-earlier'), { name: 'Earlier' });
+
+    await fillAndSubmit(user, VALID_EMAIL, VALID_PASSWORD);
+
+    await waitFor(() => expect(router.state.location.pathname).not.toBe('/signin'));
+    expect(queryClient.getQueryData(QUERY_KEYS.workspace('w-earlier'))).toBeUndefined();
+  });
+});
+
 describe('SignInPage forgot password link', () => {
   it('links to /forgot-password between the password toggle and the sign-in button', async () => {
     await openSignIn();
