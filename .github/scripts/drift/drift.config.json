@@ -2,6 +2,16 @@
   "_comment": "Config for scan-drift.mjs and validate-skill-examples.mjs, maintained by @drift. roots: folders to scan, relative to the repo root. patterns: { name (matches the registry row), scope, regex (matched per line), flags, extensions, paths (repo-relative globs the pattern is limited to; * ** ? and a leading ! to exclude), fileRegex (file must also match, e.g. an import), multiline (match regex across the whole file), ignoreComments (skip comment lines), skills }. skillSymbols: per skill, the types/paths/packages its examples reference.",
   "roots": ["apps", "packages", "e2e"],
   "excludeDirs": [".git", "node_modules", "bin", "obj", "dist", "build", "target", "out", "coverage", "generated", ".gradle", ".astro"],
-  "patterns": [],
-  "skillSymbols": {}
+  "patterns": [
+    { "name": "Server test harness", "scope": "backend tests", "regex": "from '(\\./|(\\.\\./)+)test-support(\\.js)?'", "extensions": [".ts"], "paths": ["apps/server/src/**"], "skills": ["test-api-patterns-node-ts"] },
+    { "name": "requireWorkspace + can()", "scope": "backend authorization", "regex": "\\brequireWorkspace\\(", "extensions": [".ts"], "paths": ["apps/server/src/**", "!apps/server/src/**/*.test.ts", "!apps/server/src/**/*.spec.ts"], "ignoreComments": true, "skills": ["pr-review-node-ts", "acceptance-criteria-backend"] },
+    { "name": "defineSlideType", "scope": "shared slide types", "regex": "\\bdefineSlideType\\s*[<(]", "extensions": [".ts", ".tsx"], "ignoreComments": true, "skills": [] },
+    { "name": "useFormSubmit", "scope": "web forms", "regex": "\\buseFormSubmit\\s*[<(]", "extensions": [".ts", ".tsx"], "paths": ["apps/web/src/**"], "ignoreComments": true, "skills": ["new-component"] }
+  ],
+  "skillSymbols": {
+    "pr-review-typescript": { "types": [], "paths": ["apps/web/src/constants/queryKeys.ts"], "packages": ["@tanstack/react-query", "date-fns", "yup"] },
+    "test-api-patterns-node-ts": { "types": [], "paths": [], "packages": ["supertest", "nock"] },
+    "test-e2e-patterns": { "types": [], "paths": [], "packages": ["@playwright/test", "axe-playwright"] },
+    "new-component": { "types": [], "paths": ["apps/web/src/components", "apps/web/src/components/atoms", "apps/web/src/types"], "packages": ["@tanstack/react-query", "@testing-library/react"] }
+  }
 }
