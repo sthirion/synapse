@@ -31,8 +31,8 @@ Last scan: 2026-12-29 (`a6fdc65`)
 | Library | Ecosystem | Version | Status | First seen | Notes |
 | --- | --- | --- | --- | --- | --- |
 | @axe-core/playwright | npm | ^4.14.1 | Active | 2026-12-20 |  |
-| @dnd-kit/dom | npm | 0.5.4 | Active | 2026-12-29 | 2026-12-29: adopted — in use in the shipped app; skills story #154 |
-| @dnd-kit/react | npm | 0.5.4 | Active | 2026-12-29 | 2026-12-29: adopted — in use in the shipped app; skills story #154 |
+| @dnd-kit/dom | npm | 0.5.4 | Active | 2026-12-29 | 2026-12-29: adopted — in use in the project; skills story #154 |
+| @dnd-kit/react | npm | 0.5.4 | Active | 2026-12-29 | 2026-12-29: adopted — in use in the project; skills story #154 |
 | @hono/node-server | npm | ^2.2.0 | Active | 2026-12-20 |  |
 | @playwright/test | npm | ^1.66.1 | Active | 2026-12-20 |  |
 | @synapse/shared | npm | 1.2.1 | Active | 2026-12-20 |  |
@@ -42,12 +42,12 @@ Last scan: 2026-12-29 (`a6fdc65`)
 | @testing-library/user-event | npm | ^14.6.15 | Active | 2026-12-20 |  |
 | @types/better-sqlite3 | npm | ^9.6.0 | Active | 2026-12-20 |  |
 | @types/nodemailer | npm | ^8.0.2 | Active | 2026-12-20 |  |
-| @types/qrcode | npm | ^1.5.6 | Active | 2026-12-29 | 2026-12-29: adopted — in use in the shipped app; skills story #154 |
+| @types/qrcode | npm | ^1.5.6 | Active | 2026-12-29 | 2026-12-29: adopted — in use in the project; skills story #154 |
 | @types/react | npm | ^19.3.4 | Active | 2026-12-20 |  |
 | @types/react-dom | npm | ^19.3.0 | Active | 2026-12-20 |  |
 | @vitejs/plugin-react | npm | ^6.4.0 | Active | 2026-12-20 |  |
-| axe-core | npm | ^4.14.1 | Active | 2026-12-29 | 2026-12-29: adopted — in use in the shipped app; skills story #154 |
-| better-auth | npm | ^1.7.32 | Active | 2026-12-29 | 2026-12-29: adopted — in use in the shipped app; skills story #154 |
+| axe-core | npm | ^4.14.1 | Active | 2026-12-29 | 2026-12-29: adopted — in use in the project; skills story #154 |
+| better-auth | npm | ^1.7.32 | Active | 2026-12-29 | 2026-12-29: adopted — in use in the project; skills story #154 |
 | better-sqlite3 | npm | ^13.2.0 | Active | 2026-12-20 |  |
 | drizzle-kit | npm | ^0.31.11 | Active | 2026-12-20 |  |
 | drizzle-orm | npm | ^0.45.4 | Active | 2026-12-20 |  |
@@ -55,14 +55,14 @@ Last scan: 2026-12-29 (`a6fdc65`)
 | i18next | npm | ^27.2.17 | Active | 2026-12-20 |  |
 | jsdom | npm | ^31.3.0 | Active | 2026-12-20 |  |
 | nodemailer | npm | ^11.2.1 | Active | 2026-12-20 |  |
-| qrcode | npm | ^1.5.4 | Active | 2026-12-29 | 2026-12-29: adopted — in use in the shipped app; skills story #154 |
+| qrcode | npm | ^1.5.4 | Active | 2026-12-29 | 2026-12-29: adopted — in use in the project; skills story #154 |
 | react | npm | ^19.3.1 | Active | 2026-12-20 |  |
 | react-dom | npm | ^19.3.1 | Active | 2026-12-20 |  |
 | react-i18next | npm | ^18.0.5 | Active | 2026-12-20 |  |
 | react-router | npm | ^8.5.5 | Active | 2026-12-20 |  |
-| sharp | npm | ^0.35.6 | Active | 2026-12-29 | 2026-12-29: adopted — in use in the shipped app; skills story #154 |
-| socket.io | npm | ^4.8.4 | Active | 2026-12-29 | 2026-12-29: adopted — in use in the shipped app; skills story #154 |
-| socket.io-client | npm | ^4.8.4 | Active | 2026-12-29 | 2026-12-29: adopted — in use in the shipped app; skills story #154 |
+| sharp | npm | ^0.35.6 | Active | 2026-12-29 | 2026-12-29: adopted — in use in the project; skills story #154 |
+| socket.io | npm | ^4.8.4 | Active | 2026-12-29 | 2026-12-29: adopted — in use in the project; skills story #154 |
+| socket.io-client | npm | ^4.8.4 | Active | 2026-12-29 | 2026-12-29: adopted — in use in the project; skills story #154 |
 | tsx | npm | ^4.23.16 | Active | 2026-12-20 |  |
 | vite | npm | ^8.4.6 | Active | 2026-12-20 |  |
 | zod | npm | ^4.6.7 | Active | 2026-12-20 |  |
