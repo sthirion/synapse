@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { applyTheme, nextTheme, readStoredTheme, writeStoredTheme } from '../services/theme';
+import { MenuIcon } from './MenuIcon';
 
 export function ThemeToggle() {
   const { t } = useTranslation();
@@ -19,7 +20,8 @@ export function ThemeToggle() {
   // The visible text is the accessible name and states the current setting; no aria-pressed (three states).
   return (
     <button type="button" className="theme-toggle" onClick={cycle}>
-      {t(`theme.${theme}`)}
+      <MenuIcon name={theme} />
+      <span className="menu-text">{t(`theme.${theme}`)}</span>
     </button>
   );
 }

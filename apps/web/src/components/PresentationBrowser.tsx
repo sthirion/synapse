@@ -400,44 +400,48 @@ function BrowserContent({ archived, announce, focusHeading }: ContentProps) {
 
   return (
     <>
+      {!archived && canEdit ? (
+        <div className="library-create">{createButton(t('presentations.toolbar.create'))}</div>
+      ) : null}
       {archived ? null : <ActiveSessions />}
       <PresentDialogs
         shown={presentation.shown}
         openerRef={presentation.openerRef}
         onClose={presentation.close}
       />
-      <div className="library-toolbar">
-        <div className="library-toolbar__field library-toolbar__search">
-          <label htmlFor={searchId}>{t('presentations.toolbar.searchLabel')}</label>
-          <input
-            ref={searchRef}
-            id={searchId}
-            type="search"
-            autoComplete="off"
-            value={params.text}
-            onChange={(event) => params.setText(event.target.value)}
-            aria-invalid={params.tooLong ? 'true' : undefined}
-            aria-describedby={params.tooLong ? searchErrorId : undefined}
-          />
-          <p id={searchErrorId} aria-live="polite" className="form__error">
-            {params.tooLong ? t('presentations.toolbar.searchTooLong') : ''}
-          </p>
+      <div className="library sheet">
+        <div className="library-toolbar">
+          <div className="library-toolbar__field library-toolbar__search">
+            <label htmlFor={searchId}>{t('presentations.toolbar.searchLabel')}</label>
+            <input
+              ref={searchRef}
+              id={searchId}
+              type="search"
+              autoComplete="off"
+              value={params.text}
+              onChange={(event) => params.setText(event.target.value)}
+              aria-invalid={params.tooLong ? 'true' : undefined}
+              aria-describedby={params.tooLong ? searchErrorId : undefined}
+            />
+            <p id={searchErrorId} aria-live="polite" className="form__error">
+              {params.tooLong ? t('presentations.toolbar.searchTooLong') : ''}
+            </p>
+          </div>
+          <div className="library-toolbar__field">
+            <label htmlFor={sortId}>{t('presentations.toolbar.sortLabel')}</label>
+            <select
+              id={sortId}
+              value={sort}
+              onChange={(event) => params.changeSort(event.target.value as PresentationSort)}
+            >
+              <option value="updated">{t('presentations.toolbar.sortUpdated')}</option>
+              <option value="created">{t('presentations.toolbar.sortCreated')}</option>
+              <option value="title">{t('presentations.toolbar.sortTitle')}</option>
+            </select>
+          </div>
         </div>
-        <div className="library-toolbar__field">
-          <label htmlFor={sortId}>{t('presentations.toolbar.sortLabel')}</label>
-          <select
-            id={sortId}
-            value={sort}
-            onChange={(event) => params.changeSort(event.target.value as PresentationSort)}
-          >
-            <option value="updated">{t('presentations.toolbar.sortUpdated')}</option>
-            <option value="created">{t('presentations.toolbar.sortCreated')}</option>
-            <option value="title">{t('presentations.toolbar.sortTitle')}</option>
-          </select>
-        </div>
-        {!archived && canEdit ? createButton(t('presentations.toolbar.create')) : null}
+        {body}
       </div>
-      {body}
       {canEdit && dialog?.kind === 'rename' ? (
         <RenamePresentationDialog
           key={dialog.opening}

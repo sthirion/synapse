@@ -105,8 +105,7 @@ html:has(.editor) {
   white-space: pre-wrap;
 }
 
-.slide-list,
-.slide-add__types {
+.slide-list {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
@@ -427,5 +426,138 @@ html:has([data-dnd-dragging]) * {
   .slide-entry {
     transition: none !important;
     animation: none !important;
+  }
+}
+
+/* Sketches of the slides and icons in place of words are for the three-pane editor (desktop.css). */
+.slide-sketch,
+.slide-entry__action .icon,
+.option-row__actions .button .icon {
+  display: none;
+}
+
+.slide-entry__thumb {
+  flex: 1;
+  min-width: 0;
+}
+
+.slide-editor__settings,
+.slide-editor__notes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+@media (min-width: 768px) {
+  .slide-entry__actions {
+    flex-wrap: nowrap;
+    justify-content: space-between;
+    gap: 0;
+  }
+
+  .editor .slide-entry__actions :is(.icon-button, .button) {
+    padding: 0;
+    border-color: transparent;
+  }
+
+  .slide-entry__action {
+    min-width: var(--tap-target);
+    color: var(--color-text);
+  }
+
+  .slide-entry__action .icon {
+    display: block;
+  }
+
+  .slide-entry__action .compact-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+/* The slide types float over the page, so that opening them moves nothing. */
+.slide-add__menu {
+  position: relative;
+  width: fit-content;
+}
+
+.slide-add__button {
+  gap: 0.375rem;
+}
+
+.slide-add__button .icon {
+  margin-right: -0.375rem;
+}
+
+.slide-add__button[aria-expanded='true'] .icon {
+  rotate: 180deg;
+}
+
+.slide-add__types {
+  position: absolute;
+  top: calc(100% + 0.375rem);
+  left: 0;
+  z-index: 5;
+  min-width: max(100%, 14rem);
+  margin: 0;
+  padding: 0.375rem;
+  list-style: none;
+  background: var(--color-background);
+  border: 1px solid var(--color-border);
+  border-radius: 0.75rem;
+  box-shadow: 0 0.75rem 2rem rgb(0 0 0 / 25%);
+}
+
+.slide-add__types--above {
+  top: auto;
+  bottom: calc(100% + 0.375rem);
+}
+
+.slide-add__type {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  width: 100%;
+  min-height: var(--tap-target);
+  padding: 0 0.75rem;
+  font: inherit;
+  color: var(--color-text);
+  text-align: left;
+  white-space: nowrap;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.slide-add__type .icon {
+  color: var(--color-primary);
+}
+
+.slide-add__type:hover,
+.slide-add__type:focus-visible {
+  background: var(--color-tint);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .slide-add__types {
+    animation: slide-add-open 140ms ease-out;
+  }
+
+  .slide-add__types--above {
+    --slide-add-from: 0.5rem;
+  }
+
+  @keyframes slide-add-open {
+    from {
+      /* Never 0: the focus may already be on an item. */
+      opacity: 0.3;
+      translate: 0 var(--slide-add-from, -0.5rem);
+    }
   }
 }

@@ -45,6 +45,8 @@ async function cutParts(page: Page): Promise<string[]> {
     for (const element of document.querySelectorAll<HTMLElement>('body *')) {
       if (element.closest('.visually-hidden, svg, script, style, noscript')) continue;
       if (!element.checkVisibility()) continue;
+      // A header text that is clipped to its name for assistive technology, beside an icon.
+      if (element.matches('.menu-text') && getComputedStyle(element).clipPath !== 'none') continue;
       const box = element.getBoundingClientRect();
       const name = `${element.tagName}.${element.className.toString()}`;
       if (box.left < -0.5 || box.right > width + 0.5) cut.push(`${name} leaves the page`);

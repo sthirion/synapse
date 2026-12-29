@@ -63,11 +63,12 @@ export function UserMenu({ displayName }: UserMenuProps) {
         ref={buttonRef}
         type="button"
         className="user-menu__button"
+        data-initial={[...displayName][0]?.toUpperCase() ?? '?'}
         aria-expanded={open}
         aria-controls={panelId}
         onClick={() => setOpen((current) => !current)}
       >
-        {displayName || t('header.account')}
+        <span className="menu-text">{displayName || t('header.account')}</span>
       </button>
       {open ? (
         <div id={panelId} className="user-menu__panel">

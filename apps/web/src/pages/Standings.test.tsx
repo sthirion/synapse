@@ -1,3 +1,4 @@
+import type { HostStateView } from '@synapse/shared';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import axe from 'axe-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -227,6 +228,9 @@ describe('standings on the big screen', () => {
 const NAMES = ['Show leaderboard', 'Show podium', 'Hide leaderboard', 'Hide podium'];
 const BOTH = ['leaderboard', 'podium'];
 
+const LEADERBOARD = { cmd: 'showStandings', view: 'leaderboard' };
+const PODIUM = { cmd: 'showStandings', view: 'podium' };
+
 describe.each(['remote', 'present'] as const)('standings controls: %s', (page) => {
   const host = (standings: View, allowed: string[], seq = 2) =>
     hostSlide({ seq, phase: 'results', extra: { standings, allowedStandings: allowed } });
@@ -279,17 +283,48 @@ describe.each(['remote', 'present'] as const)('standings controls: %s', (page) =
     expect(button(name)).toBeInTheDocument();
   });
 
-  it('says what the big screen shows without listing the entries', async () => {
+  it('says what the big screen shows', async () => {
     await open();
 
     state(host('podium', BOTH, 3));
-    latestSocket().send('standings', entries('podium', [1, 'Zed', 2]));
-
     expect(screen.getByText('Showing the podium')).toBeInTheDocument();
-    expect(screen.queryByText('Zed')).not.toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Agenda' })).toBeInTheDocument();
     state(host('leaderboard', BOTH, 4));
     expect(screen.getByText('Showing the leaderboard')).toBeInTheDocument();
+  });
+
+  // After a revealed quiz question the leaderboard comes first, after the last one the podium too.
+  it.each<[string, HostStateView, object]>([
+    ['shows the leaderboard first', host('hidden', ['leaderboard']), LEADERBOARD],
+    ['then moves on', host('leaderboard', ['leaderboard']), { cmd: 'next' }],
+    ['shows the leaderboard before the podium', host('hidden', BOTH), LEADERBOARD],
+    ['shows the podium after it', host('leaderboard', BOTH), PODIUM],
+    ['moves on from the podium', host('podium', BOTH), { cmd: 'next' }],
+    ['moves on when nothing is scored', host('hidden', []), { cmd: 'next' }],
+  ])('"Next" %s', async (_name, before, command) => {
+    await open(before);
+
+    fireEvent.click(button('Next'));
+
+    expect(sent()).toContainEqual(command);
+    expect(sent()).toHaveLength(1);
+  });
+
+  it('keeps "Next" usable on the last slide until the podium has been shown', async () => {
+    const last = (standings: View, seq: number) =>
+      hostSlide({
+        seq,
+        index: 7,
+        phase: 'results',
+        extra: { standings, allowedStandings: BOTH },
+      });
+    await open(last('hidden', 2));
+    expect(button('Next')).not.toHaveAttribute('aria-disabled');
+
+    state(last('leaderboard', 3));
+    expect(button('Next')).not.toHaveAttribute('aria-disabled');
+
+    state(last('podium', 4));
+    expect(button('Next')).toHaveAttribute('aria-disabled', 'true');
   });
 
   it.each<[string, View, View, string[], string]>([
@@ -567,5 +602,38 @@ describe('total and rank on the phone', () => {
     expect(within(container).getByText('Rank 2 of 4')).toBeInTheDocument();
     const results = await axe.run(container, { rules: { 'color-contrast': { enabled: false } } });
     expect(results.violations).toEqual([]);
+  });
+});
+
+describe('standings in the presenter view', () => {
+  const shown = (standings: View, allowed: string[], seq = 2) =>
+    hostSlide({ seq, phase: 'results', extra: { standings, allowedStandings: allowed } });
+  const upNext = () =>
+    screen.getByRole('heading', { name: 'Next' }).nextElementSibling?.textContent;
+
+  it('replaces the slide by the leaderboard while it is on the big screen', async () => {
+    stubWidth(true);
+    await openHost({ page: 'present', state: shown('leaderboard', ['leaderboard']) });
+    latestSocket().send('standings', entries('leaderboard', [1, 'Zed', 1500]));
+
+    const stage = screen.getByRole('group', { name: 'Current slide' });
+    expect(within(stage).getByRole('heading', { name: 'Leaderboard' })).toBeInTheDocument();
+    expect(within(stage).getByText('Zed')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Agenda' })).not.toBeInTheDocument();
+
+    latestSocket().send('state', shown('hidden', ['leaderboard'], 3));
+    expect(screen.getByRole('heading', { name: 'Agenda' })).toBeInTheDocument();
+  });
+
+  it('names what comes next: leaderboard, podium, then the slide', async () => {
+    stubWidth(true);
+    await openHost({ page: 'present', state: shown('hidden', BOTH) });
+    expect(upNext()).toBe('Leaderboard');
+
+    latestSocket().send('state', shown('leaderboard', BOTH, 3));
+    expect(upNext()).toBe('Podium');
+
+    latestSocket().send('state', shown('podium', BOTH, 4));
+    expect(upNext()).toBe('Wrap-up');
   });
 });

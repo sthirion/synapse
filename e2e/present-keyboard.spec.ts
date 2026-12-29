@@ -81,7 +81,7 @@ test.describe('Present and run a session with the keyboard only @TEST', () => {
 
     // When
     const copyLink = control(page, 'Copy display link');
-    await walkTo(page, copyLink);
+    await walkTo(page, copyLink, { key: 'Shift+Tab' });
     await page.keyboard.press('Enter');
 
     // Then

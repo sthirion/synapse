@@ -79,7 +79,7 @@ test.describe('Library journeys @TEST', () => {
     await expect(card(page, copyTitle)).toContainText('2 slides');
 
     // When
-    await page.getByRole('link', { name: copyTitle, exact: true }).click();
+    await page.getByRole('main').getByRole('link', { name: copyTitle, exact: true }).click();
 
     // Then
     await expectImageLoaded(slideImage(page));

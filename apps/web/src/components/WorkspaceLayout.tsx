@@ -1,6 +1,7 @@
 import { can as canDo, type WorkspaceAction } from '@synapse/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { NavLink, Outlet, useMatch, useParams } from 'react-router';
 import { QUERY_KEYS } from '../constants/queryKeys';
@@ -10,10 +11,15 @@ import {
   type WorkspaceAccessValue,
   type WorkspaceValue,
 } from '../hooks/useWorkspace';
+import { useHeaderSlot } from '../hooks/useHeaderSlot';
+import { useMediaQuery } from '../hooks/useMediaQuery';
+import { SIDE_MENU_QUERY } from '../hooks/useSideMenu';
 import { useWorkspaceLabel } from '../hooks/useWorkspaceLabel';
 import { useWorkspaceQuery } from '../hooks/useWorkspaceQueries';
 import { clearLastWorkspaceId, writeLastWorkspaceId } from '../services/lastWorkspace';
 import { isAccessChange, isWorkspaceNotFound } from '../services/workspaces';
+import { MenuIcon } from './MenuIcon';
+import { MenuShortcuts } from './MenuShortcuts';
 import { SessionError, SessionLoading } from './SessionStatus';
 import { WorkspaceNotFound } from './WorkspaceNotFound';
 
@@ -27,6 +33,9 @@ export function WorkspaceLayout() {
   // The presenter view and the remote are full pages of their own, inside the workspace's contexts.
   const presenting = useMatch('/w/:workspaceId/s/:sessionId/present');
   const remoting = useMatch('/w/:workspaceId/s/:sessionId/remote');
+  const editing = useMatch('/w/:workspaceId/p/:presentationId') !== null;
+  const slot = useHeaderSlot();
+  const wide = useMediaQuery(SIDE_MENU_QUERY);
   const bare = presenting !== null || remoting !== null;
   const [noticeFor, setNoticeFor] = useState<string | null>(null);
   const [epoch, setEpoch] = useState(0);
@@ -102,45 +111,70 @@ export function WorkspaceLayout() {
         <SessionLoading message={t('workspace.loading')} />
       );
   } else {
+    const nav = (
+      <nav aria-label={t('workspace.nav.label')} className="workspace-nav">
+        <ul className="workspace-nav__list">
+          <li>
+            <NavLink
+              end
+              // An open presentation belongs to the library, but is not the library page itself.
+              className={`workspace-nav__link${editing ? ' workspace-nav__link--within' : ''}`}
+              to={`/w/${workspace.id}`}
+              title={t('workspace.nav.library')}
+            >
+              <MenuIcon name="library" />
+              <span className="menu-text">{t('workspace.nav.library')}</span>
+            </NavLink>
+          </li>
+          <li>
+            <NavLink
+              className="workspace-nav__link"
+              to={`/w/${workspace.id}/archive`}
+              title={t('workspace.nav.archive')}
+            >
+              <MenuIcon name="archive" />
+              <span className="menu-text">{t('workspace.nav.archive')}</span>
+            </NavLink>
+          </li>
+          {workspace.kind === 'organization' ? (
+            <>
+              {value.can('members.view') ? (
+                <li>
+                  <NavLink
+                    className="workspace-nav__link"
+                    to={`/w/${workspace.id}/members`}
+                    title={t('workspace.nav.members')}
+                  >
+                    <MenuIcon name="members" />
+                    <span className="menu-text">{t('workspace.nav.members')}</span>
+                  </NavLink>
+                </li>
+              ) : null}
+              <li>
+                <NavLink
+                  className="workspace-nav__link"
+                  to={`/w/${workspace.id}/settings`}
+                  title={t('workspace.nav.settings')}
+                >
+                  <MenuIcon name="settings" />
+                  <span className="menu-text">{t('workspace.nav.settings')}</span>
+                </NavLink>
+              </li>
+            </>
+          ) : null}
+        </ul>
+        {slot && wide ? <MenuShortcuts /> : null}
+      </nav>
+    );
+    // Wide: in the side menu, which the header is then.
+    const menu = slot && wide ? createPortal(nav, slot) : nav;
     body = (
       <WorkspaceContext value={value}>
         <WorkspaceAccessContext value={access}>
           {bare ? null : (
             <>
               <p className="workspace-name text-wrap-anywhere">{labelOf(workspace)}</p>
-              <nav aria-label={t('workspace.nav.label')} className="workspace-nav">
-                <ul className="workspace-nav__list">
-                  <li>
-                    <NavLink end className="workspace-nav__link" to={`/w/${workspace.id}`}>
-                      {t('workspace.nav.library')}
-                    </NavLink>
-                  </li>
-                  <li>
-                    <NavLink className="workspace-nav__link" to={`/w/${workspace.id}/archive`}>
-                      {t('workspace.nav.archive')}
-                    </NavLink>
-                  </li>
-                  {workspace.kind === 'organization' ? (
-                    <>
-                      {value.can('members.view') ? (
-                        <li>
-                          <NavLink
-                            className="workspace-nav__link"
-                            to={`/w/${workspace.id}/members`}
-                          >
-                            {t('workspace.nav.members')}
-                          </NavLink>
-                        </li>
-                      ) : null}
-                      <li>
-                        <NavLink className="workspace-nav__link" to={`/w/${workspace.id}/settings`}>
-                          {t('workspace.nav.settings')}
-                        </NavLink>
-                      </li>
-                    </>
-                  ) : null}
-                </ul>
-              </nav>
+              {menu}
             </>
           )}
           <Outlet />

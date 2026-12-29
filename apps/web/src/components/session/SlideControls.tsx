@@ -40,6 +40,27 @@ export function ControlButton({
   );
 }
 
+type Ranked = Exclude<StandingsView, 'hidden'>;
+
+/**
+ * The standings that come before the next slide: after a revealed quiz question the leaderboard,
+ * and after the last one the podium too. `null` when the next step is a slide.
+ */
+export function nextStandings(state: HostStateView): Ranked | null {
+  const allows = (view: Ranked) => state.allowedStandings.includes(view);
+  if (state.standings === 'hidden' && allows('leaderboard')) return 'leaderboard';
+  if (state.standings === 'leaderboard' && allows('podium')) return 'podium';
+  return null;
+}
+
+/** What "Next" sends; `null` at the end of the presentation. */
+export function nextCommand(state: HostStateView): ControlCommand | null {
+  if (state.status === 'lobby') return { cmd: 'start' };
+  const view = nextStandings(state);
+  if (view) return { cmd: 'showStandings', view };
+  return state.slideIndex < state.slideCount - 1 ? { cmd: 'next' } : null;
+}
+
 interface ControlsProps {
   readonly state: HostStateView;
   readonly send: Send;
@@ -75,14 +96,17 @@ export function MoveControls({
       onClick={() => send({ cmd: 'prev' })}
     />
   );
+  const forward = nextCommand(state);
   const next = (
     <ControlButton
       key="next"
       ref={nextRef}
       label={t('sessions.host.next')}
       primary
-      disabled={state.slideIndex >= state.slideCount - 1}
-      onClick={() => send({ cmd: 'next' })}
+      disabled={forward === null}
+      onClick={() => {
+        if (forward) send(forward);
+      }}
     />
   );
   return <div className="host-controls">{nextFirst ? [next, previous] : [previous, next]}</div>;

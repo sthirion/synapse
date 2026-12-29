@@ -456,7 +456,7 @@ describe('shell strings come from the English file', () => {
       const card = summary({ archivedAt: suffix ? '2030-01-02T00:00:00.000Z' : null });
       installWorkspaces({ [`GET ${listPath(ACME_ID, query)}`]: pageResponse([card], 'c1') });
       renderApp(`/w/${ACME_ID}${suffix}`);
-      await screen.findByRole('link', { name: 'Quiz' });
+      await within(screen.getByRole('main')).findByRole('link', { name: 'Quiz' });
 
       for (const action of dialogs) {
         await user.click(screen.getByRole('button', { name: actionsLabel() }));
@@ -857,7 +857,9 @@ describe('shell strings come from the English file', () => {
     ];
     /** Besides user data: numbers, the join code, key-free digits of countdown and options. */
     const rest = () =>
-      unwrappedBesides(...userData, '482 913').filter((text) => !/^text: \d+$/.test(text));
+      unwrappedBesides(...userData, '482 913', `${window.location.host}/j/482913`).filter(
+        (text) => !/^text: \d+$/.test(text),
+      );
     const host = (page: 'present' | 'remote', routes: Record<string, Handler> = {}) => {
       hostRoutes(routes);
       renderApp(`/w/${ACME_ID}/s/${SESSION_ID}/${page}`);
