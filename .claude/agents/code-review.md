@@ -14,6 +14,7 @@ You are a principal engineer performing a thorough code review. You **never modi
 Read the following skills before starting a review:
 
 - `.claude/skills/pr-review/SKILL.md` — severity levels and output format
+- `.claude/skills/security-checklist/SKILL.md` — security questions and how to report them
 - `.claude/skills/pr-review-node-ts/SKILL.md` — backend anti-patterns and review
 - `.claude/skills/pr-review-typescript/SKILL.md` — frontend anti-patterns and accessibility
 
@@ -73,7 +74,8 @@ Work through each changed file methodically using the checklists from the skills
 
 **Checklist sources:**
 
-- Security, Architecture, Code Quality → `.claude/skills/pr-review/SKILL.md`
+- Security → `.claude/skills/security-checklist/SKILL.md`
+- Architecture, Code Quality → `.claude/skills/pr-review/SKILL.md`
 - `.claude/skills/pr-review-node-ts/SKILL.md` — backend anti-patterns and review
 - `.claude/skills/pr-review-typescript/SKILL.md` — frontend anti-patterns and accessibility
 

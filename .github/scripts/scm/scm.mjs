@@ -6,10 +6,10 @@
 //
 // Phase 2 added auth-check, pr-create, pr-ready. Phase 5 adds pr-fetch, pr-comment, and
 // build-logs (external-PR review + pipeline debugging) — no capability gating needed, both
-// adapters implement all commands. `branch-create`, `branch-find` and `changed-files` are local
+// adapters implement all commands. `branch-create`, `branch-find`, `changed-files`, `security-scope` and `fix-diff` are local
 // commands: git only, so no adapter, remote target or auth is needed (see LOCAL_COMMANDS).
 import path from 'node:path';
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs, UsageError, requirePositiveIntId } from '../adlc-lib/args.mjs';
 import { EXIT, emit, renderTable, resolveSafePath } from '../adlc-lib/output.mjs';
@@ -20,8 +20,9 @@ import { AuthRequiredError, resolveGitHubAuth, resolveAdoAuth } from '../adlc-li
 import { authHeader, request, requestJson, redactHeaders, HttpError } from '../adlc-lib/http.mjs';
 import { runFixedCommand } from '../adlc-lib/exec.mjs';
 import {
-  SAFE_GLOB_RE, SAFE_REF_RE, formatLineRanges, getChangedFiles, matchesAny, resolveBase,
+  SAFE_GLOB_RE, SAFE_REF_RE, formatLineRanges, getChangedFiles, matchesAny, readFullChanges, resolveBase,
 } from '../adlc-lib/changed-files.mjs';
+import { decideSecurityReview, parseSecurityConfig, readSecurityChanges } from '../adlc-lib/security-scope.mjs';
 import {
   buildWorkItemLinks, assertModelBodyBudget, composeBody, PrBodyError,
 } from '../adlc-lib/pr-body.mjs';
@@ -30,13 +31,15 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 // Local commands are git only, so they need no adapter, remote target or auth and dispatch before
 // any of that is resolved. Each entry takes ({ cwd, exec }, args).
-const LOCAL_COMMANDS = { 'branch-create': runBranchCreate, 'branch-find': runBranchFind, 'changed-files': runChangedFiles };
+const LOCAL_COMMANDS = { 'branch-create': runBranchCreate, 'branch-find': runBranchFind, 'stash-restore': runStashRestore, 'changed-files': runChangedFiles, 'security-scope': runSecurityScope, 'fix-diff': runFixDiff };
 const KNOWN_COMMANDS = ['auth-check', 'pr-create', 'pr-ready', 'pr-fetch', 'pr-comment', 'build-logs', 'pr-checks', 'pr-merge', ...Object.keys(LOCAL_COMMANDS)];
 // A story's own folder (plan, context, scratch files) is never part of the change under review.
 const STORY_FOLDER_GLOB = '.github/memorybank/stories/**';
+const METRICS_GLOB = '.github/memorybank/metrics/**';
 const BRANCH_NAME_RE = /^\w[\w./-]*$/;
 const BRANCH_PREFIX_RE = /^\w[\w-]*$/;
 const LS_REMOTE_TIMEOUT_MS = 30_000;
+
 const PASSING_CONCLUSIONS = new Set(['success', 'neutral', 'skipped']);
 const MERGE_METHODS = new Set(['merge', 'squash', 'rebase']);
 // mergeable_state values that allow a merge; blocked, behind, dirty, draft and unknown do not.
@@ -142,8 +145,13 @@ async function dispatch(command, args, deps) {
   if (command === 'pr-fetch') return runPrFetch(deps, args);
   if (command === 'pr-comment') return runPrComment(deps, args);
   if (command === 'build-logs') return runBuildLogs(deps, args);
-  if (command === 'pr-checks') return runPrChecks(deps, args);
-  if (command === 'pr-merge') return runPrMerge(deps, args);
+  if (command === 'pr-checks' || command === 'pr-merge') {
+    if (!deps.adapter.capabilities?.merge) {
+      console.error(`${command} is not supported for ${deps.adapter.vendor} yet; merge the PR by hand.`);
+      return EXIT.UNSUPPORTED;
+    }
+    return command === 'pr-checks' ? runPrChecks(deps, args) : runPrMerge(deps, args);
+  }
   throw new UsageError(`Unhandled command "${command}"`);
 }
 
@@ -236,6 +244,35 @@ async function runBranchFind({ exec }, args) {
   return EXIT.OK;
 }
 
+/** `stash-restore <storyId>`: pops the top stash only when it is the one /story set aside for this
+ * story, so the command can be auto-approved without ever popping someone else's stash. Exit 1
+ * (nothing popped, or git kept the stash after a conflict) means the human finishes by hand. */
+async function runStashRestore({ exec }, args) {
+  const { positionals } = parseArgs(args, {});
+  if (positionals.length !== 1) throw new UsageError('stash-restore requires exactly one <storyId>');
+  const storyId = requirePositiveIntId(positionals[0], 'stash-restore <storyId>');
+  const message = `adlc: set aside for story ${storyId}`;
+
+  const top = await exec('git', ['stash', 'list', '-1', '--format=%gs']);
+  if (top === null) {
+    console.error('git stash list failed, so nothing was restored.');
+    return EXIT.ERROR;
+  }
+  const subject = top.stdout.trim();
+  if (subject !== message && !subject.endsWith(`: ${message}`)) {
+    console.error(subject
+      ? `Nothing restored: the top stash is "${subject}", not "${message}". See git stash list.`
+      : `Nothing restored: there is no stash. Expected "${message}".`);
+    return EXIT.ERROR;
+  }
+  if (await exec('git', ['stash', 'pop']) === null) {
+    console.error(`git stash pop failed (a conflict, or local changes in the way). The stash "${message}" is kept; check git status.`);
+    return EXIT.ERROR;
+  }
+  console.log(`Restored the changes set aside for story ${storyId}.`);
+  return EXIT.OK;
+}
+
 function changedLinesLabel(changed, file, status) {
   if (status === 'U' || status === 'A') return 'all';
   const lines = changed.lines.get(file);
@@ -264,7 +301,7 @@ async function runChangedFiles({ cwd, exec }, args) {
   const changed = await getChangedFiles(exec, { base: values.base });
   const rows = [...changed.files]
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-    .filter(([file]) => !matchesAny([STORY_FOLDER_GLOB], file))
+    .filter(([file]) => !matchesAny([STORY_FOLDER_GLOB, METRICS_GLOB], file))
     .filter(([file]) => includes.length === 0 || matchesAny(includes, file))
     .map(([file, status]) => ({ status, file, lines: changedLinesLabel(changed, file, status) }));
 
@@ -282,6 +319,52 @@ async function runChangedFiles({ cwd, exec }, args) {
     content = rows.length > 0 ? `${header}\n${table}` : header;
   }
   await emit(content, { out: values.out, cwd });
+  return EXIT.OK;
+}
+
+async function runSecurityScope({ cwd, exec }, args) {
+  const { positionals } = parseArgs(args);
+  const storyId = requirePositiveIntId(positionals[0], 'storyId');
+  if (positionals.length !== 1) throw new UsageError('security-scope takes one story ID.');
+  const optional = (file) => readFile(path.join(cwd, file), 'utf8').catch((err) => {
+    if (err.code === 'ENOENT') return null;
+    throw err;
+  });
+  const folder = `.github/memorybank/stories/${storyId}`;
+  const diff = `${folder}/security-diff.patch`;
+  let decision;
+  try {
+    const config = parseSecurityConfig(await optional('.github/project-config.md'));
+    await mkdir(path.join(cwd, folder), { recursive: true });
+    const files = await readSecurityChanges(exec, { diffPath: path.join(cwd, diff) });
+    decision = decideSecurityReview(config, { files, contextMd: await optional(`${folder}/context.md`) });
+  } catch (err) {
+    throw new UsageError(err.message);
+  }
+  if (!decision) throw new UsageError(`${folder}/context.md is missing, so the story's labels are unknown: run tracker.mjs fetch ${storyId} first.`);
+  console.log(`security-review=${decision.run ? 'yes' : 'no'} reason=${decision.reason}`);
+  console.log(`diff=${diff}`);
+  return EXIT.OK;
+}
+
+// What a CI fix changed since the branch was last pushed, committed or not, removed lines included.
+async function runFixDiff({ cwd, exec }, args) {
+  const { positionals } = parseArgs(args);
+  const storyId = requirePositiveIntId(positionals[0], 'storyId');
+  if (positionals.length !== 1) throw new UsageError('fix-diff takes one story ID.');
+  const diff = `.github/scratch/auto/${storyId}/fix-diff.patch`;
+  const branch = (await exec('git', ['branch', '--show-current']))?.stdout.trim();
+  if (!branch || branch === 'main' || !SAFE_REF_RE.test(branch)) throw new UsageError('fix-diff runs on the story branch.');
+  let files;
+  try {
+    const { ref, mergeBase } = await resolveBase(exec, branch);
+    if (ref !== `origin/${branch}`) throw new Error(`${branch} has no pushed copy to compare with.`);
+    await mkdir(path.dirname(path.join(cwd, diff)), { recursive: true });
+    files = await readFullChanges(exec, { mergeBase, diffPath: path.join(cwd, diff) });
+  } catch (err) {
+    throw new UsageError(err.message);
+  }
+  console.log([`fix-files=${files.length}`, `diff=${diff}`, ...files.map(({ status, file }) => `${status} ${file}`)].join('\n'));
   return EXIT.OK;
 }
 
@@ -685,9 +768,12 @@ Usage:
   node scm.mjs pr-merge <id> [--method merge|squash|rebase] [--target main] [--dry-run] [--json]
   node scm.mjs branch-create <name> [--base main] [--json]
   node scm.mjs branch-find <storyId> [--prefix feature] [--json]
+  node scm.mjs stash-restore <storyId>
   node scm.mjs changed-files [--base main] [--include <glob>]... [--lines] [--json] [--out <file>]
+  node scm.mjs security-scope <storyId>
+  node scm.mjs fix-diff <storyId>
 
-branch-create, branch-find and changed-files are local (git only): no SCM module, remote or sign-in needed.
+branch-create, branch-find, stash-restore, changed-files, security-scope and fix-diff are local (git only): no SCM module, remote or sign-in needed.
 `);
 }
 

@@ -432,7 +432,7 @@ describe('results (AC-7)', () => {
 
     results({ answered: 2, counts: { a: 2, b: 0, c: 0 } });
 
-    expect(rows()).toEqual(['Sea Your vote 2 100%', 'City  0 0%', 'Forest  0 0%']);
+    expect(rows()).toEqual(['Sea Your vote Most votes 2 100%', 'City  0 0%', 'Forest  0 0%']);
     expect(screen.getByText('Votes: 2')).toBeInTheDocument();
     expect(screen.queryByRole('button', { pressed: false })).not.toBeInTheDocument();
     expect(announced()).toBe('Results are in');
@@ -456,7 +456,7 @@ describe('results (AC-7)', () => {
     results({ answered: 1200, counts: { a: 1200, b: 0, c: 0 } });
 
     expect(screen.getByText('Votes: 1,200')).toBeInTheDocument();
-    expect(rows()[0]).toBe('Sea  1,200 100%');
+    expect(rows()[0]).toBe('Sea  Most votes 1,200 100%');
   });
 
   it('follows later numbers without announcing them', () => {

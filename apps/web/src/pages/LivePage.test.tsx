@@ -340,10 +340,11 @@ describe('LivePage status area', () => {
     expect(screen.queryByText('Answer received')).not.toBeInTheDocument();
   });
 
-  it('docks time, alerts and confirmation on a slide that takes answers', () => {
+  it('docks alerts and confirmation, and pins the time, on a slide that takes answers', () => {
     join(slideState({ type: 'quiz', phase: 'open', deadline: SERVER_NOW + 30_000 }));
 
-    expect(document.querySelector('.live-dock')).toContainElement(screen.getByText('0:30'));
+    expect(document.querySelector('.live-dock [role="status"]')).toBeInTheDocument();
+    expect(document.querySelector('.stage__time')).toContainElement(screen.getByText('0:30'));
   });
 });
 

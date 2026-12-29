@@ -2,6 +2,8 @@ import type { ControlCommand, HostParticipantsEvent, HostStateView } from '@syna
 import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
+import { JoinArea } from '../components/bigscreen/JoinArea';
+import { Standings } from '../components/bigscreen/Standings';
 import { Countdown } from '../components/live/Countdown';
 import { DisplayLinkDialog } from '../components/session/DisplayLinkDialog';
 import { EndSessionDialog } from '../components/session/EndSessionDialog';
@@ -13,6 +15,8 @@ import {
   ControlButton,
   MoveControls,
   StandingsControls,
+  nextCommand,
+  nextStandings,
   type Send,
 } from '../components/session/SlideControls';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
@@ -152,6 +156,7 @@ function Presenter({ sessionId, live, onEnded, onAccessFailure, asked }: Present
   // Only mounted once the first `state` has arrived.
   const state = live.state as HostStateView;
   const slide = state.status === 'live' ? state.slide : null;
+  const upcoming = nextStandings(state);
   const { nextRef, noteCommand } = useFocusAfterStart(state.status);
   const move: Send = (command) => {
     noteCommand(command);
@@ -164,8 +169,8 @@ function Presenter({ sessionId, live, onEnded, onAccessFailure, asked }: Present
 
   const shortcuts = usePresenterShortcuts({
     forward: () => {
-      if (state.status === 'lobby') move({ cmd: 'start' });
-      else if (state.slideIndex < state.slideCount - 1) move({ cmd: 'next' });
+      const command = nextCommand(state);
+      if (command) move(command);
     },
     back: () => {
       if (state.status === 'live' && state.slideIndex > 0) move({ cmd: 'prev' });
@@ -185,78 +190,100 @@ function Presenter({ sessionId, live, onEnded, onAccessFailure, asked }: Present
 
   return (
     <div className="presenter">
-      <BackLink />
-      <h1 ref={headingRef} tabIndex={-1}>
-        <bdi>{state.title}</bdi>
-      </h1>
+      <div className="presenter__bar">
+        <BackLink />
+        <h1 ref={headingRef} tabIndex={-1}>
+          <bdi>{state.title}</bdi>
+        </h1>
+        <p>
+          <span>{t('sessions.host.joinCode')}</span>{' '}
+          <strong className="presenter__code">{groupCode(state.joinCode)}</strong>
+        </p>
+        <div className="host-controls">
+          <ControlButton
+            label={t('sessions.host.openScreen')}
+            // A window name per session, without `noopener`, so the same window is used again.
+            onClick={() =>
+              window
+                .open(
+                  `/w/${workspace.id}/s/${encodeURIComponent(sessionId)}/screen`,
+                  `synapse-screen-${sessionId}`,
+                )
+                ?.focus()
+            }
+          />
+          <button
+            type="button"
+            className="button button--secondary host-control"
+            onClick={(event) => openDialog('link', event.currentTarget)}
+          >
+            {t('sessions.host.copyLink')}
+          </button>
+          <button
+            type="button"
+            className="button button--danger host-control"
+            onClick={(event) => openDialog('end', event.currentTarget)}
+          >
+            {t('sessions.end.confirm')}
+          </button>
+        </div>
+        <p role="status" className="form__status">
+          {copied ? <span key={copied}>{t('sessions.link.copied')}</span> : null}
+        </p>
+      </div>
       <div className="presenter__columns">
         <div className="presenter__main">
-          <p>
-            <span>{t('sessions.host.joinCode')}</span>{' '}
-            <strong className="presenter__code">{groupCode(state.joinCode)}</strong>
-          </p>
-          {state.status === 'live' ? (
-            <CurrentSlide state={state} results={live.results[state.slide.id] ?? null} />
-          ) : (
-            <p>{t('sessions.host.waiting')}</p>
-          )}
-          <Countdown
-            phase={state.phase}
-            deadline={state.deadline}
-            serverNow={state.serverNow}
-            receivedAt={live.receivedAt}
-          />
-          <p>{t('sessions.host.participants', { n: live.participants?.count ?? '-' })}</p>
-          {slide && state.phase !== 'idle' ? (
-            <p>{t('sessions.host.answers', { n: live.counts?.responses ?? '-' })}</p>
-          ) : null}
-          <MoveControls state={state} send={move} nextRef={nextRef} />
-          <CommandAlert error={error} />
-          {slide ? (
-            <>
-              <GoToSlide state={state} send={send} />
-              <AnswerControls state={state} send={move} />
-              <StandingsControls state={state} send={move} nextRef={nextRef} />
-            </>
-          ) : null}
-          <BigScreenControls state={state} send={move} />
-          <div className="host-controls">
-            <ControlButton
-              label={t('sessions.host.openScreen')}
-              // A window name per session, without `noopener`, so the same window is used again.
-              onClick={() =>
-                window
-                  .open(
-                    `/w/${workspace.id}/s/${encodeURIComponent(sessionId)}/screen`,
-                    `synapse-screen-${sessionId}`,
-                  )
-                  ?.focus()
-              }
-            />
-            <button
-              type="button"
-              className="button button--secondary host-control"
-              onClick={(event) => openDialog('link', event.currentTarget)}
-            >
-              {t('sessions.host.copyLink')}
-            </button>
-            <button
-              type="button"
-              className="button button--danger host-control"
-              onClick={(event) => openDialog('end', event.currentTarget)}
-            >
-              {t('sessions.end.confirm')}
-            </button>
+          <div
+            className="presenter__stage"
+            role="group"
+            aria-label={t('sessions.host.currentSlide')}
+            tabIndex={0}
+          >
+            <div className="presenter__stats">
+              <Countdown
+                phase={state.phase}
+                deadline={state.deadline}
+                serverNow={state.serverNow}
+                receivedAt={live.receivedAt}
+              />
+              <p>{t('sessions.host.participants', { n: live.participants?.count ?? '-' })}</p>
+              {slide && state.phase !== 'idle' ? (
+                <p>{t('sessions.host.answers', { n: live.counts?.responses ?? '-' })}</p>
+              ) : null}
+            </div>
+            {state.status === 'live' && state.standings !== 'hidden' ? (
+              <Standings view={state.standings} entries={live.standings?.entries ?? null} />
+            ) : state.status === 'live' ? (
+              <CurrentSlide state={state} results={live.results[state.slide.id] ?? null} />
+            ) : (
+              <>
+                <p>{t('sessions.host.waiting')}</p>
+                <div className="presenter__lobby">
+                  <JoinArea code={state.joinCode} locked={false} />
+                </div>
+              </>
+            )}
           </div>
-          <p role="status" className="form__status">
-            {copied ? <span key={copied}>{t('sessions.link.copied')}</span> : null}
-          </p>
+          <section className="presenter__controls" aria-label={t('sessions.host.controls')}>
+            <MoveControls state={state} send={move} nextRef={nextRef} />
+            <CommandAlert error={error} />
+            {slide ? (
+              <>
+                <GoToSlide state={state} send={send} />
+                <AnswerControls state={state} send={move} />
+                <StandingsControls state={state} send={move} nextRef={nextRef} />
+              </>
+            ) : null}
+            <BigScreenControls state={state} send={move} />
+          </section>
         </div>
         <div className="presenter__side">
           <section>
             <h2>{t('sessions.host.nextHeading')}</h2>
             <p>
-              {state.nextSlide ? (
+              {upcoming ? (
+                t(`sessions.host.nextStandings.${upcoming}`)
+              ) : state.nextSlide ? (
                 <bdi>{state.nextSlide.title?.trim() || t('editor.list.untitled')}</bdi>
               ) : (
                 t('sessions.host.lastSlide')

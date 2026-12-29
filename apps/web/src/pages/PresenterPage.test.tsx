@@ -271,7 +271,9 @@ describe('contents', () => {
   it('shows the lobby with the grouped code, the next slide and "Start"', async () => {
     await openHost({ state: hostLobby() });
 
-    expect(screen.getByText('482 913')).toBeInTheDocument();
+    // In the bar, and large with the QR code until the start.
+    expect(screen.getAllByText('482 913')).toHaveLength(2);
+    expect(screen.getByRole('img', { name: 'QR code to join this session' })).toBeInTheDocument();
     expect(screen.getByText('Waiting to start')).toBeInTheDocument();
     expect(screen.getByText('Welcome')).toBeInTheDocument();
     expect(button('Start')).toBeInTheDocument();

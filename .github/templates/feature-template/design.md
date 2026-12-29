@@ -34,6 +34,18 @@ OR
 [Add text-based architecture diagram if Mermaid not suitable]
 ```
 
+## Threat model
+
+<!-- One line each. With no security-relevant scope, replace the whole section with: No security-relevant scope - [reason]. -->
+
+- **Assets**: [What must be protected: credentials, sessions, tenant data, personal data]
+- **Actors**: [Who might attack: anonymous user, signed-in user of another tenant, insider]
+- **Entry points**: [Endpoints, pages, jobs and outbound calls this feature adds]
+
+| Entry point | Threat (STRIDE) | Mitigation | Proven by (test) |
+| ----------- | --------------- | ---------- | ---------------- |
+| [Endpoint, page, job or call] | [One line] | [How the design handles it] | [Test that shows it] |
+
 ## Implementation Strategy
 
 ### Phase 1: [Phase Name] ([Timeline])
@@ -127,8 +139,7 @@ interface [ModelName] {
 
 ### Security
 
-- **[Security Requirement 1]**: [Implementation approach]
-- **[Security Requirement 2]**: [Implementation approach]
+- **[Security Requirement]**: [Implementation approach; threats and their mitigations go in **Threat model**]
 
 ### Accessibility
 

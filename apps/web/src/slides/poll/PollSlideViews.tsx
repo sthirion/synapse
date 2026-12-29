@@ -28,11 +28,16 @@ export function PollBigScreen({ config, phase, results, image, imageRetry = 0 }:
         ))}
       </ul>
     ) : (
-      <PollRows options={options} results={results} labelledBy={labelledBy} />
+      <PollRows
+        options={options}
+        results={results}
+        labelledBy={labelledBy}
+        revealed={phase === 'results'}
+      />
     );
   }
   return (
-    <div className="live-slide live-slide--poll">
+    <div className="live-slide live-slide--poll" data-fit>
       {question ? (
         <h2 id={questionId} className="live-slide__title">
           <bdi>{question}</bdi>
@@ -46,7 +51,7 @@ export function PollBigScreen({ config, phase, results, image, imageRetry = 0 }:
 }
 
 /** The host sees the results in every phase, whatever the big screen shows. */
-export function PollPresenter({ config, results }: PresenterProps) {
+export function PollPresenter({ config, phase, results }: PresenterProps) {
   const questionId = useId();
   const question = quizQuestion(config);
   const options = shownPollOptions(config);
@@ -62,6 +67,7 @@ export function PollPresenter({ config, results }: PresenterProps) {
           options={options}
           results={results}
           labelledBy={question ? questionId : undefined}
+          revealed={phase === 'results'}
         />
       ) : null}
     </>

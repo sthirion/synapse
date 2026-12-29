@@ -97,36 +97,42 @@ export function SlideEditor({ store, slide, module, uploading, uploadError }: Sl
   const issues = placeMessages(store, slide, module, t);
   return (
     <div className="slide-editor">
-      {issues.unknown ? <p className="editor-field__issue">{t('editor.issues.unknown')}</p> : null}
-      {module ? (
-        <module.EditorPanel
-          config={slide.config}
-          issues={issues.config}
-          onChange={(name, value) => store.setConfig(slide.id, name, value)}
-          onFocus={(path) => store.focus(`${slide.id}:config.${path}`)}
-          onBlur={(path) => store.blur(`${slide.id}:config.${path}`)}
+      <div className="slide-editor__settings">
+        {issues.unknown ? (
+          <p className="editor-field__issue">{t('editor.issues.unknown')}</p>
+        ) : null}
+        {module ? (
+          <module.EditorPanel
+            config={slide.config}
+            issues={issues.config}
+            onChange={(name, value) => store.setConfig(slide.id, name, value)}
+            onFocus={(path) => store.focus(`${slide.id}:config.${path}`)}
+            onBlur={(path) => store.blur(`${slide.id}:config.${path}`)}
+          />
+        ) : (
+          <p>{t('editor.unsupportedType')}</p>
+        )}
+        <ImageField
+          store={store}
+          slide={slide}
+          uploading={uploading}
+          error={uploadError}
+          issue={issues.image}
         />
-      ) : (
-        <p>{t('editor.unsupportedType')}</p>
-      )}
-      <EditorTextField
-        multiline
-        label={t('editor.notes.label')}
-        value={slide.notes}
-        max={SLIDE_NOTES_MAX_LENGTH}
-        tooLong={t('editor.notes.tooLong', { max: SLIDE_NOTES_MAX_LENGTH })}
-        issue={notesTooLong(slide.notes) ? undefined : issues.notes}
-        onChange={(value) => store.setNotes(slide.id, value)}
-        onFocus={() => store.focus(`${slide.id}:notes`)}
-        onBlur={() => store.blur(`${slide.id}:notes`)}
-      />
-      <ImageField
-        store={store}
-        slide={slide}
-        uploading={uploading}
-        error={uploadError}
-        issue={issues.image}
-      />
+      </div>
+      <div className="slide-editor__notes">
+        <EditorTextField
+          multiline
+          label={t('editor.notes.label')}
+          value={slide.notes}
+          max={SLIDE_NOTES_MAX_LENGTH}
+          tooLong={t('editor.notes.tooLong', { max: SLIDE_NOTES_MAX_LENGTH })}
+          issue={notesTooLong(slide.notes) ? undefined : issues.notes}
+          onChange={(value) => store.setNotes(slide.id, value)}
+          onFocus={() => store.focus(`${slide.id}:notes`)}
+          onBlur={() => store.blur(`${slide.id}:notes`)}
+        />
+      </div>
     </div>
   );
 }

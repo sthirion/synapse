@@ -395,6 +395,7 @@ function Editor({ workspaceId, initial }: EditorProps) {
         />
         {selected ? (
           <>
+            {module ? <SlidePreview slide={selected} module={module} /> : null}
             <div className="editor__main">
               {editable ? (
                 <SlideEditor
@@ -417,7 +418,6 @@ function Editor({ workspaceId, initial }: EditorProps) {
                 </>
               )}
             </div>
-            {module ? <SlidePreview slide={selected} module={module} /> : null}
           </>
         ) : null}
       </div>

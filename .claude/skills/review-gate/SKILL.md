@@ -1,6 +1,6 @@
 ---
 name: review-gate
-description: 'Shared rules for review gates invoked by /story — review process, rating contract (output template, rating scale, retry policy), rating determinants per phase, and read-only constraints. Read this skill before performing any gated review (requirements-review, code-review in gate mode, test-review).'
+description: 'Shared rules for review gates invoked by /story — review process, rating contract (output template, rating scale, retry policy), rating determinants per phase, and read-only constraints. Read this skill before performing any gated review (requirements-review, code-review in gate mode, test-review, security-review).'
 ---
 
 # Skill: Review Gate
@@ -16,8 +16,10 @@ Read this skill before performing any gated review. It defines the review proces
 | Implementation — unit tests | `@test-review` (unit level) | Were the right unit tests written for the changed behavior? | The test-review agent's unit-level procedure |
 | Tests — integration / E2E | `@test-review` (integration/E2E level) | Were the right tests written for every AC and matrix row? | The test-review agent's integration/E2E procedure |
 | Tests — test code | `@code-review` (gate mode) | Is the test code good? | `pr-review/SKILL.md` + the stack's `pr-review-*` skill |
+| CI fix (`--auto`) | `@code-review`, `@test-review`, and `@security-review` on a sensitive story | Is the fix sound, with no test or check weakened to get CI green? | The reviewer's own rubric, applied to the fix |
+| Security | `@security-review` | Can the change be exploited, and is each threat in the feature's threat model mitigated? | `security-checklist/SKILL.md` + the stack's `security-*` skill |
 
-Each gate's reviewers run in parallel; `/story` combines them (lowest rating, lowest confidence).
+Each gate's reviewers run in parallel; `/story` combines them (lowest rating, lowest confidence). The security reviewer joins the implementation gate when **Security Review** in `.github/project-config.md` calls for it.
 
 The reviewers have disjoint concerns: test **code quality** (naming, structure, framework usage, flakiness) belongs to `@code-review`; test **adequacy** (the right tests exist, with meaningful assertions) belongs to `@test-review`. Do not review the other reviewer's concern.
 
@@ -42,7 +44,7 @@ Reviewers are strictly **read-only**. They observe, evaluate, and rate — they 
 
 **Enforcement**: Reviewer frontmatter MUST NOT include `Edit` or `Bash`. If something needs editing, that is a REFINE finding for the producing agent.
 
-**One exception — `@code-review` runs tests and static checks.** It has `Bash` solely to run `node .github/scripts/test/test.mjs <suite> --scope impacted` as a regression check, each stack's **Lint**, **Type-check** and **Dependency audit** commands from `.github/project-config.md` (never a fixing variant), and `node .github/scripts/scm/scm.mjs changed-files` to list the change set. It runs nothing else: no edits, installs, builds, raw `git`, other stack test commands, or mutation tools. `@test-review` and `@requirements-review` have no terminal.
+**One exception — `@code-review` runs tests and static checks.** It has `Bash` solely to run `node .github/scripts/test/test.mjs <suite> --scope impacted` as a regression check, each stack's **Lint**, **Type-check** and **Dependency audit** commands from `.github/project-config.md` (never a fixing variant), and `node .github/scripts/scm/scm.mjs changed-files` to list the change set. It runs nothing else: no edits, installs, builds, raw `git`, other stack test commands, or mutation tools. `@test-review`, `@security-review` and `@requirements-review` have no terminal.
 
 **Change set**: the only source of the files a reviewer judges is `scm.mjs changed-files` (committed, uncommitted and untracked work; nothing is committed until `@pr-create`). Under `/story` the output file is listed under **Artifacts** in the Handoff Context. Do not rebuild the change set with raw `git` or search.
 
@@ -107,6 +109,28 @@ Reviewers are strictly **read-only**. They observe, evaluate, and rate — they 
 - A changed E2E page without an accessibility check → always ≤ 3
 - High coverage alone never justifies a rating above 3 when Must Fix gaps exist
 
+### Security (`@security-review`)
+
+| Rating | Criteria |
+| --- | --- |
+| 5 | No findings; every threat on an entry point in the change is covered |
+| 4 | Only Should Fix items |
+| 3 | A Must Fix that is not exploitable on its own, such as a threat with no mitigation in code |
+| 2 | Any exploitable finding that is Must Fix |
+| 1 | Authentication or authorization is missing across the change |
+
+**Key signals for downgrade**:
+
+- Any exploitable Must Fix → always ≤ 2
+- An exploitable finding with little effect is Should Fix and does not lower the rating below 4
+- A threat on an entry point in this change with no mitigation in code → always ≤ 3
+- A missing negative test for an authorization rule → Should Fix
+- No threat model to check against → confidence LOW when the task says the run is `--auto`, where nobody else reviews before the merge; otherwise MEDIUM. Say why in the summary.
+
+### CI fix (`--auto`, every reviewer)
+
+Rate with your own determinants above, applied to the fix only. A test deleted, skipped or loosened, or a check weakened, to get CI green → always ≤ 2.
+
 ## Cross-Referencing Story AC
 
 Take the AC and the Test Awareness Matrix from `.github/memorybank/stories/<storyId>/requirements.md`. For older plans without it, fall back to the plan's (`.github/memorybank/stories/<storyId>/plan.md`) **Requirements** / **Acceptance Criteria** sections, then to `context.md`. For the original story text and comments, read `.github/memorybank/stories/<storyId>/context.md` (written by `node .github/scripts/tracker/tracker.mjs fetch <storyId> --out ...`) if you need them. If there is none of these, set confidence LOW and say so in the summary.
@@ -118,11 +142,13 @@ Set confidence to LOW (which triggers human escalation regardless of rating) whe
 - The producing agent's output is ambiguous and could be interpreted multiple ways
 - You lack sufficient codebase context to validate a claim
 - The story AC themselves are vague, making it impossible to evaluate completeness
-- The change touches security-critical paths and you're unsure about the threat model
+- The change touches security-critical paths and you're unsure about the threat model (`@security-review` follows its own rule, under **Security**)
 
 A command the project does not configure (for example no lint script for a stack) is not missing evidence; it does not lower confidence.
 
 ## Rating Contract
+
+Under `/story`, each verdict's rating, verdict and confidence are logged as gate metrics (never the findings text).
 
 Every gated review MUST produce output conforming to this contract. This lets `/story` interpret results and route work.
 

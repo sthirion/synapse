@@ -347,3 +347,48 @@ describe('useWorkspace', () => {
     expect(() => renderHook(() => useWorkspaceAccess())).toThrow(/WorkspaceLayout/);
   });
 });
+
+describe('side menu', () => {
+  const toggle = (name: string) => screen.findByRole('button', { name });
+  const PRESENTATION_ID = '0197f0a0-0000-7000-8000-0000000000aa';
+
+  it('starts open on the library and can be collapsed', async () => {
+    install();
+    renderApp(`/w/${ACME_ID}`);
+    const user = userEvent.setup();
+
+    const collapse = await toggle('Collapse menu');
+    expect(collapse).toHaveAttribute('aria-expanded', 'true');
+    await user.click(collapse);
+
+    expect(await toggle('Expand menu')).toHaveAttribute('aria-expanded', 'false');
+    expect(within(nav()).getByRole('link', { name: 'Library' })).toBeInTheDocument();
+  });
+
+  it('starts collapsed in the editor and keeps the choice of the other pages', async () => {
+    install();
+    const { router } = renderApp(`/w/${ACME_ID}/p/${PRESENTATION_ID}`);
+    expect(await toggle('Expand menu')).toBeInTheDocument();
+
+    await act(() => router.navigate(`/w/${ACME_ID}`));
+
+    expect(await toggle('Collapse menu')).toBeInTheDocument();
+  });
+
+  it('is absent outside a workspace', async () => {
+    install();
+    renderApp('/');
+
+    await screen.findByRole('button', { name: 'Ada' });
+    expect(screen.queryByRole('button', { name: 'Collapse menu' })).not.toBeInTheDocument();
+  });
+
+  it('asks the server for no list of its own', async () => {
+    const fetchMock = install();
+    renderApp(`/w/${ACME_ID}/settings`);
+
+    await screen.findByRole('navigation', { name: 'Workspace' });
+    expect(requestsTo(fetchMock, `GET ${listPath(ACME_ID)}`)).toBe(0);
+    expect(within(nav()).queryByText('Recent')).not.toBeInTheDocument();
+  });
+});

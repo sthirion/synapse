@@ -9,6 +9,17 @@
   --color-danger: #b00020;
   --color-danger-text: #ffffff;
   --color-focus: #1d4ed8;
+  /* Behind the panels of a desktop page; the lines between them are decoration. */
+  --color-surface: #f1f2f5;
+  --color-sheet: #ffffff;
+  --color-line: #d9dce3;
+  --color-muted: #565d6b;
+  --color-tint: #e8eefc;
+  --color-success: #157347;
+  --color-signal: #ff6b4a;
+  /* The bar of a running session, dark in both themes. */
+  --color-live: #16181d;
+  --color-live-text: #ffffff;
 
   --space-1: 0.5rem;
   --space-2: 1rem;
@@ -32,6 +43,15 @@
     --color-danger: #ff8a9b;
     --color-danger-text: #0b1220;
     --color-focus: #93b4ff;
+    --color-surface: #1b1c1f;
+    --color-sheet: #22242b;
+    --color-line: #3a3d44;
+    --color-muted: #b4bac6;
+    --color-tint: #1f2a44;
+    --color-success: #6fd39a;
+    --color-signal: #ff8a70;
+    --color-live: #26282d;
+    --color-live-text: #ffffff;
   }
 }
 
@@ -46,4 +66,13 @@
   --color-danger: #ff8a9b;
   --color-danger-text: #0b1220;
   --color-focus: #93b4ff;
+  --color-surface: #1b1c1f;
+  --color-sheet: #22242b;
+  --color-line: #3a3d44;
+  --color-muted: #b4bac6;
+  --color-tint: #1f2a44;
+  --color-success: #6fd39a;
+  --color-signal: #ff8a70;
+  --color-live: #26282d;
+  --color-live-text: #ffffff;
 }

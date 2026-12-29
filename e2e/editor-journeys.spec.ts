@@ -196,7 +196,7 @@ test.describe('Editor journeys @TEST', () => {
     await expect(card(page, title)).toContainText('4 slides');
 
     // When: close the page with an edit that was not sent yet
-    await page.getByRole('link', { name: title, exact: true }).click();
+    await page.getByRole('main').getByRole('link', { name: title, exact: true }).click();
     await slideButton(page, 1, 'Closing').click();
     const typed = 'Goodbye';
     const flushed = responseTo(page, 'PATCH', SLIDE_PATH);

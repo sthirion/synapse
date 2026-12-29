@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { Navigate, useLocation, useParams } from 'react-router';
 import { HeadingScreen } from '../components/live/HeadingScreen';
 import { NicknameForm, type JoinRefusal } from '../components/live/NicknameForm';
+import { Stage } from '../components/live/Stage';
 import { QUERY_KEYS } from '../constants/queryKeys';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { ApiRequestError } from '../services/api';
@@ -134,6 +135,13 @@ export function JoinCodePage() {
   const { code } = useParams();
   const location = useLocation();
   const parsed = joinCodeSchema.safeParse(code);
-  if (!parsed.success) return <SessionNotFound />;
-  return <CodeLookup key={parsed.data} code={parsed.data} rejoin={isRejoin(location.state)} />;
+  return (
+    <Stage art>
+      {parsed.success ? (
+        <CodeLookup key={parsed.data} code={parsed.data} rejoin={isRejoin(location.state)} />
+      ) : (
+        <SessionNotFound />
+      )}
+    </Stage>
+  );
 }

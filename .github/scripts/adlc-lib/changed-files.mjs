@@ -122,3 +122,28 @@ export async function changedLinesFor(changed, file, readFile) {
   }
   return new Set();
 }
+
+const BOOKKEEPING = ['.github/memorybank/stories', '.github/memorybank/metrics', '.github/scratch'];
+const LOCK_FILES = ['package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', 'packages.lock.json'];
+
+/** Everything that differs from `mergeBase`, for a reviewer who has to see what was removed: writes
+ * the diff (lock files left out) to `diffPath` and returns [{ status, file }], deletions included,
+ * renames as a deletion plus an addition. Throws rather than report an empty change set. */
+export async function readFullChanges(exec, { mergeBase, diffPath }) {
+  const git = async (args) => {
+    const result = await exec('git', ['-c', 'core.quotepath=false', ...args]);
+    if (result === null) throw new Error(`git ${args[0]} failed; the change set is unknown.`);
+    return result.stdout.split(/\r?\n/).filter(Boolean);
+  };
+  const tracked = (await git(['diff', '--name-status', '--no-renames', mergeBase])).map((line) => {
+    const [status, file] = line.split('\t');
+    return { status: status[0], file: normalizePath(file) };
+  });
+  const untracked = (await git(['ls-files', '--others', '--exclude-standard'])).map((file) => ({ status: 'U', file: normalizePath(file) }));
+  // --output lets git write the file itself, so a large diff cannot overflow a buffer.
+  await git([
+    'diff', '--no-renames', '--no-color', '--no-ext-diff', '--no-textconv', `--output=${diffPath}`, mergeBase, '--', '.',
+    ...BOOKKEEPING.map((folder) => `:(exclude)${folder}`), ...LOCK_FILES.map((name) => `:(exclude,glob)**/${name}`),
+  ]);
+  return [...tracked, ...untracked].filter(({ file }) => !BOOKKEEPING.some((folder) => file.startsWith(`${folder}/`)));
+}

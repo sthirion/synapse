@@ -18,7 +18,7 @@ import {
   SCREEN_KINDS,
 } from './support/bigscreen';
 import { hostSession, tapLiveSocket, type HostedSession } from './support/live';
-import { LONG_SLIDE_TITLE, LONG_TITLE } from './support/phone';
+import { FONTS, LONG_SLIDE_TITLE, LONG_TITLE, setFont } from './support/phone';
 import { expectImageLoaded, SQUARE_IMAGE } from './support/presentations';
 
 const VIEWPORTS = [
@@ -184,6 +184,11 @@ for (const viewport of VIEWPORTS) {
         await expect(page.getByText(SHORT_TITLE, { exact: true })).toBeVisible();
         await expectFittingSlide(page, session.code);
         await expectCutOffBody(page);
+        for (const font of FONTS) {
+          await setFont(page, font);
+          await expectCodeOnOneLine(page, session.code);
+          await expectUncut(join(page));
+        }
       });
     }
 
