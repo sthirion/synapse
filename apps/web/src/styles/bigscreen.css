@@ -251,13 +251,14 @@
   text-align: center;
 }
 
+/* Little padding and a code just above its minimum of 96: it stays on one line in a wide font too. */
 .bigscreen__aside .bigscreen__join {
   width: auto;
-  padding-block: calc(var(--u) * 24);
+  padding: calc(var(--u) * 24) calc(var(--u) * 8);
 }
 
 .bigscreen__aside .bigscreen__code {
-  font-size: calc(var(--u) * 100);
+  font-size: calc(var(--u) * 98);
 }
 
 .bigscreen__aside .bigscreen__qr {
@@ -359,6 +360,11 @@
   /* 3:1 on the sheet in both themes. */
   border: max(1px, calc(var(--u) * 2)) solid #858c99;
   border-radius: calc(var(--u) * (10 + 18 * var(--fit)));
+}
+
+/* The longest texts: in a wide font, bolder letters need more lines than the screen holds. */
+.bigscreen__slide[data-tight] .live-slide--quiz .quiz-option {
+  font-weight: 400;
 }
 
 .bigscreen .quiz-option:has(.quiz-bar) {
