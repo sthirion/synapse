@@ -83,6 +83,7 @@ review agents as **subagents** and only stops at its human checkpoints.
 | `@test-e2e` | Write Playwright E2E tests using persona-based auth. |
 | `@code-review` | Code-quality review: security, SOLID, naming, and test *code* quality. Runs the full test suites to catch regressions (its only terminal use). Never edits files. Also runs as `@story`'s code gate. |
 | `@test-review` | Read-only test-adequacy review: were the right tests written — every changed behavior and AC covered by positive, negative, boundary, and auth tests with meaningful assertions (not just coverage). Judges surviving mutants when mutation testing is enabled. Also runs as `@story`'s test gate. |
+| `@security-review` | Read-only security gate: exploitable weaknesses in a change, checked against the security checklist and the feature's threat model. Joins `@story`'s implementation gate on sensitive stories; also usable directly. |
 
 ### Quality-Gate Agents (hidden — invoked by `@story` as subagents)
 
@@ -125,6 +126,19 @@ approving a tracker story update
 open questions behind them), a scope that is still undeterminable after requirements, set-aside
 changes that cannot be moved or restored, blocking open questions, and review gate escalations. A story that fails the
 Clarity Gate does not pause: it goes straight into requirements.
+
+`@story /refine <storyId>...` refines several stories in parallel and asks for one approval for
+all of them. It records on each story that its acceptance criteria are approved (a comment with a
+hash of the text), so a later edit shows up as stale. Nothing is written to Git.
+
+`@story /start <ids>... --auto` then delivers those stories one after another, in the order
+you give: the `--full` flow, CI (with at most two fix attempts), merge, back to `main`, next
+story. **Typing the command approves merging every PR of that run.** A PR is merged only when it
+is ready, targets `main`, every check passed and GitHub reports it mergeable; there is no admin
+bypass. Anything that would otherwise ask you something stops the whole run and leaves that story
+as it is. The merge method comes from `project-config.md` (**Merge method**, default `merge`).
+A fix made after a failed CI run is reviewed before it is pushed, like any other change.
+
 
 ### Full Feature Workflow
 
@@ -267,9 +281,23 @@ All agents read [project-config.md](project-config.md) as the single source of t
 tech stack, structure, naming, ticket tracker identifiers, and build/test commands. Update
 that file when your project changes — not the agents.
 
+### Upgrading ADLC
+
+Run `create-adlc` again with `--force` and the same module choices. Agents, skills, instructions
+and scripts are regenerated. The files that hold your project's data are kept: `project-config.md`,
+`agents/model-config.json`, `scripts/drift/drift.config.json`, `memorybank/patterns/registry.md`,
+`scripts/tracker/tracker.config.json` and `scripts/test/suites/`. The run lists the sections, labels
+and keys the new template has and your files lack; add the ones you want by hand.
+
+For `.vscode/`, run `npx create-adlc --merge-settings --remove-retired` (try it with `--dry-run`
+first): it adds the missing auto-approve rules, MCP servers and extension recommendations, and
+removes rules ADLC no longer ships.
+
 ### Security
 
-- `@code-review` flags OWASP Top 10 issues: treat these as blockers.
+- `@code-review` checks changes against the `security-checklist` skill: treat exploitable findings as blockers.
+- `/feature approve prd` writes a threat model into the feature's `design.md`.
+- `@security-review` reviews a change for exploitable weaknesses and checks it against that threat model. `/story` runs it in the implementation gate on stories that match **Security Review** in `project-config.md`: a sensitive path or the `security` label.
 - Never commit secrets. Replace generated connection strings or tokens with config keys.
 - Authorization failures should return 403 by default (projects may override in `project-config.md`).
 
@@ -294,6 +322,8 @@ for why orchestrators, implementers, and PR formatting each use a different mode
   node .github/scripts/agents/set-agent-models.mjs --set          # write changes
   node .github/scripts/agents/set-agent-models.mjs --set --dry-run # preview only
   ```
+  Then start a new chat session: agent definitions are cached per session, so an open one keeps the
+  old models. The script prints a reminder when it changed a file.
 - Validate that the config and the agent files agree (CI gate). It exits 1 on an unknown model key
   or tier, on an agent whose model differs from its tier (drift), on an agent file with no config
   entry (orphan), and on a config entry with no agent file or `model:` line (missing):
@@ -309,6 +339,8 @@ for why orchestrators, implementers, and PR formatting each use a different mode
   next one; VS Code chat walks the list. To catch a first entry your host does not offer, add an
   optional `availableModels` array of registry keys to `model-config.json`: `--strict` then fails
   for any tier whose first key is not in it. Without `availableModels` there is no such check.
+  The host's "Available models" error lists ids, not names: drop ` (copilot)`, lower-case the name
+  and replace spaces with hyphens to compare them (`GPT-6.1 Sol (copilot)` is `gpt-6.1-sol`).
 
 ---
 
@@ -324,14 +356,60 @@ for why skills go stale as the codebase evolves and how this validation loop cat
 | Script | Purpose |
 | --- | --- |
 | `set-agent-models.mjs` | Sync agent `model:` frontmatter with `model-config.json`. |
-| `scan-drift.mjs` | Compare dependency manifests (npm, NuGet, Maven, Gradle) with the last scan, count registered patterns (with `git blame` dates), and update `memorybank/patterns/registry.md`. The first run records a baseline. |
+| `scan-drift.mjs` | Compare dependency manifests (npm, NuGet, Maven, Gradle) with the last scan, count registered patterns (with `git blame` dates), and update `memorybank/patterns/registry.md`. The first run records a baseline. With no files under the configured `roots` it exits 2 and writes nothing. |
 | `validate-skill-examples.mjs` | Verify skill examples reference types/paths/packages that still exist, and flag skills teaching Deprecated or Removed patterns and libraries. |
 
 ```sh
 node .github/scripts/drift/scan-drift.mjs                        # or --json for @drift, --dry-run to preview
-node .github/scripts/drift/validate-skill-examples.mjs           # exit code = issues found (CI gate)
+node .github/scripts/drift/scan-drift.mjs --check               # drift since the last committed scan; exits 1 if any
+node .github/scripts/drift/validate-skill-examples.mjs           # exits 1 when anything is stale
 node .github/scripts/drift/validate-skill-examples.mjs --skill new-component
 ```
+
+create-adlc also writes a pipeline that runs these weekly and on pull requests:
+`.github/workflows/adlc-drift.yml`.
+On a pull request it only annotates, because a new library there is normal. The weekly run fails on:
+a library that is not in the registry, a major upgrade, a removed library still Active, a deprecated
+pattern or library used in more files than at the last scan, a Candidate older than
+`candidateMaxAgeDays` (30), and stale skill examples. It also prints the gate metrics. The file is
+yours to edit, and upgrades keep it.
+
+### Progress and budgets
+
+While `@story` runs, each subagent logs what it has just finished, and every delegation has a
+time and step budget. Follow a long run from a second terminal:
+
+```sh
+node .github/scripts/progress/progress.mjs show --story 7 --tail 20
+```
+
+An agent that reaches its budget returns what it has; `@story` continues it once and then asks
+you. The budgets are in `.github/scripts/progress/budgets.json`, which is yours to tune and is
+kept on upgrades. `@requirements-review`, `@test-review` and `@security-review` have no terminal, so they are timed
+but log no steps. A single long command is not interrupted: the clock is read at each step.
+
+### Measuring the agents
+
+`@story` logs every gate verdict, escalation, human decision at Checkpoints 1 and 2, and a few
+events (an agent that returned nothing, a flaky spec, a failing script, a stopped `--auto` run)
+to `.github/memorybank/metrics/gates/<storyId>.jsonl`, committed with the story. It stores
+numbers and fixed words only. Read it with `@drift /metrics`, or:
+
+```sh
+node .github/scripts/metrics/gate-log.mjs report --since 2026-01-01
+```
+
+| Measure | Meaning |
+| --- | --- |
+| first-pass | gates approved at attempt 1 |
+| retry | gates that needed a second attempt |
+| escalated | gates that reached a human |
+| open | gates not finished yet; left out of the rates |
+
+A gate is one phase of one run (requirements, implementation or tests); both reviewers must
+approve it. A falling first-pass rate points at the instructions of the agent that writes, or at
+a reviewer that changed. These are signals about the agents, not about people, and small numbers
+are noise. A run that starts over counts again; delete a story's file to drop it.
 
 ### Tracker and SCM scripts
 
@@ -345,6 +423,9 @@ node .github/scripts/tracker/tracker.mjs auth-check              # also fetch, s
 node .github/scripts/scm/scm.mjs pr-create --title "<t>" --body-file <f.md> --work-items 7
 node .github/scripts/scm/scm.mjs changed-files --lines           # change set for reviewers; local, no sign-in
 node .github/scripts/scm/scm.mjs branch-create feature/7-add-widget   # branch from origin/main; local
+node .github/scripts/tracker/tracker.mjs refine-status 7 8      # refined / stale / unrefined / no-ac
+node .github/scripts/scm/scm.mjs pr-checks 12 --wait-min 9      # CI state of the PR's head commit
+node .github/scripts/scm/scm.mjs pr-merge 12                    # only when ready, green and mergeable
 ```
 
 Batch `create` is two steps: a `--dry-run` preview prints a hash, then `--expect-hash <hash>`

@@ -1,19 +1,29 @@
 #!/usr/bin/env node
 // Scans the codebase for dependency and pattern drift and updates the pattern registry.
 // Config: .github/scripts/drift/drift.config.json. State: .github/memorybank/patterns/drift-state.json
-// Usage: node scan-drift.mjs [--json] [--dry-run]
+// Usage: node scan-drift.mjs [--json] [--dry-run] | --check [--annotate github|ado]
 //   --json     print a machine-readable report (used by @drift)
 //   --dry-run  report only; don't write the registry or the state file
+//   --check    for CI: write nothing, list the drift since the last committed scan, exit 1 if any
+//   --annotate with --check: print the list as CI warnings and exit 0 (for pull requests)
+// Exit code 2: bad arguments, or (without --check) no files under the config roots; nothing is written.
 
 import { readFileSync, writeFileSync, existsSync, statSync } from 'node:fs';
 import {
-  loadConfig, walkFiles, collectLibraries, majorOf, toRepoPath, inPaths, git, blameDates, utcDate,
-  readTable, writeTable, PATTERN_COLUMNS, LIBRARY_COLUMNS, registryPath, statePath,
+  loadConfig, walkFiles, rootWarnings, collectLibraries, majorOf, toRepoPath, inPaths, git, blameDates, utcDate,
+  readTable, writeTable, PATTERN_COLUMNS, LIBRARY_COLUMNS, configPath, registryPath, statePath,
 } from './drift-lib.mjs';
 
-const args = new Set(process.argv.slice(2));
+const argv = process.argv.slice(2);
+const args = new Set(argv);
 const asJson = args.has('--json');
-const dryRun = args.has('--dry-run');
+const check = args.has('--check');
+const dryRun = check || args.has('--dry-run');
+const annotate = args.has('--annotate') ? argv[argv.indexOf('--annotate') + 1] : null;
+if (args.has('--annotate') && (!check || !['github', 'ado'].includes(annotate))) {
+  console.error('--annotate goes with --check and takes github or ado.');
+  process.exit(2);
+}
 const today = utcDate();
 const MAX_FILE_BYTES = 1024 * 1024;
 
@@ -24,6 +34,17 @@ if (!existsSync(registryPath)) {
 
 const config = loadConfig();
 const files = walkFiles(config.roots, config.excludeDirs);
+const warnings = rootWarnings(config.roots, files);
+for (const warning of warnings) console.warn(`WARNING: ${warning}`); // stderr, so --json stays parseable
+// A scan that sees no code must not record an empty baseline, or mark every library Removed.
+// --check writes nothing and reports the warning with the rest, so a new project's pipeline passes.
+if (!check && files.length === 0) {
+  console.error(`No files under roots [${config.roots.join(', ')}] - set roots in ${toRepoPath(configPath)}`);
+  process.exit(2);
+}
+// Uncommitted work is counted by the scan but not part of the commit it records.
+const dirty = (git(['status', '--porcelain', '--untracked-files=all', '--', ...config.roots]) ?? '')
+  .split('\n').filter(Boolean).map((line) => line.slice(3));
 const state = existsSync(statePath) ? JSON.parse(readFileSync(statePath, 'utf8')) : null;
 const baseline = state === null;
 const head = git(['rev-parse', 'HEAD'])?.trim() ?? null;
@@ -170,12 +191,31 @@ const candidates = [
   ...patternRows.filter((r) => r.Status === 'Candidate').map((r) => ({ kind: 'pattern', name: r.Pattern })),
   ...libraryRows.filter((r) => r.Status === 'Candidate').map((r) => ({ kind: 'library', name: `${r.Ecosystem}:${r.Library}` })),
 ];
+// A detector with `library: "ecosystem:name"` counts that library's usage; without one the count is
+// unknown, which is not the same as zero.
+function libraryUsage(key) {
+  const names = new Set(config.patterns.filter((p) => p.library === key).map((p) => p.name));
+  const linked = patternResults.filter((r) => names.has(r.name));
+  if (linked.length === 0) return { files: null, detector: 'none' };
+  const matchedFiles = [...new Set(linked.flatMap((r) => r.matchedFiles))].sort();
+  const previous = linked.map((r) => r.previousFiles);
+  return {
+    files: matchedFiles.length,
+    previousFiles: previous.includes(null) ? null : previous.reduce((a, b) => a + b, 0),
+    newest: linked.map((r) => r.newest).filter(Boolean).sort().at(-1) ?? null,
+    matchedFiles: matchedFiles.slice(0, 200),
+    detector: linked.map((r) => r.name).join(', '),
+  };
+}
+
 const deprecatedInUse = [
   ...patternResults.filter((r) => r.status === 'Deprecated').map((r) => ({ kind: 'pattern', name: r.name, files: r.files, previousFiles: r.previousFiles, newest: r.newest, matchedFiles: r.matchedFiles })),
-  ...[...libs].filter(([key]) => libStatus(key) === 'Deprecated').map(([key, lib]) => ({ kind: 'library', name: key, manifest: lib.manifest })),
+  ...[...libs].filter(([key]) => libStatus(key) === 'Deprecated').map(([key, lib]) => ({ kind: 'library', name: key, manifest: lib.manifest, ...libraryUsage(key) })),
 ];
 
 const report = {
+  warnings,
+  dirty,
   baseline,
   dryRun,
   since,
@@ -188,15 +228,56 @@ const report = {
   autoRemoved,
 };
 
-if (asJson) {
+// What a human has to look at, compared with the committed registry and state.
+function driftFindings() {
+  const scan = 'run @drift /scan';
+  const found = warnings.map((w) => w);
+  for (const [key] of libs) if (!prevLibRows.has(key)) found.push(`Library ${key} is not in the registry: ${scan}`);
+  for (const l of majorBumped) found.push(`Library ${l.key} moved to a new major version (${l.from} -> ${l.to}): ${scan}`);
+  for (const [key, row] of prevLibRows) if (row.Status === 'Active' && !libs.has(key)) found.push(`Library ${key} is gone but still Active: ${scan}`);
+  for (const p of patternResults) {
+    if (p.status === 'Deprecated' && p.previousFiles !== null && p.files > p.previousFiles) {
+      found.push(`Deprecated pattern "${p.name}" is used in more files (${p.previousFiles} -> ${p.files}): replace the new uses, or ${scan}`);
+    }
+  }
+  for (const d of deprecatedInUse.filter((u) => u.kind === 'library')) {
+    if (d.previousFiles != null && d.files > d.previousFiles) {
+      found.push(`Deprecated library ${d.name} is used in more files (${d.previousFiles} -> ${d.files}): replace the new uses, or ${scan}`);
+    }
+  }
+  const cutoff = utcDate(new Date(Date.now() - config.candidateMaxAgeDays * 86_400_000));
+  for (const [key, row] of prevLibRows) {
+    if (row.Status === 'Candidate' && libs.has(key) && row['First seen'] < cutoff) {
+      found.push(`Library ${key} has been a Candidate since ${row['First seen']}: decide it with @drift /scan`);
+    }
+  }
+  return found;
+}
+
+if (check) {
+  if (baseline) {
+    console.log('No committed scan yet, so there is nothing to compare with: run @drift /scan.');
+  } else {
+    const found = driftFindings();
+    console.log(found.length === 0 ? `No drift since ${since?.date ?? 'the last scan'}.` : `Drift since ${since?.date ?? 'the last scan'}: ${found.length} item(s).`);
+    for (const item of found) {
+      const line = item.replace(/[\r\n]+/g, ' '); // a manifest must not be able to start a CI command line
+      if (annotate === 'github') console.log(`::warning title=ADLC drift::${line.replace(/%/g, '%25')}`);
+      else if (annotate === 'ado') console.log(`##vso[task.logissue type=warning]ADLC drift: ${line}`);
+      else console.log(`- ${line}`);
+    }
+    if (found.length > 0 && !annotate) process.exitCode = 1;
+  }
+} else if (asJson) {
   console.log(JSON.stringify(report, null, 2));
 } else {
   console.log(`Scanned ${files.length} files under ${config.roots.join(', ')}${dryRun ? ' (dry run)' : ''}.`);
   console.log(baseline ? `Baseline: recorded ${libs.size} libraries as Active.` : `Since ${since?.date ?? 'last scan'}: ${changedFiles?.length ?? '?'} files changed.`);
+  if (dirty.length > 0) console.log(`Includes ${dirty.length} uncommitted file(s) under the roots.`);
   for (const l of added) console.log(`  + library ${l.key} ${l.version} (${l.manifest})`);
   for (const l of removed) console.log(`  - library ${l.key}`);
   for (const l of majorBumped) console.log(`  ^ library ${l.key} ${l.from} -> ${l.to}`);
   for (const p of patternResults) console.log(`  ${p.name.padEnd(40)} ${String(p.files).padStart(4)} files  ${p.status}`);
-  for (const d of deprecatedInUse) console.log(`  ! deprecated ${d.kind} still in use: ${d.name}`);
+  for (const d of deprecatedInUse) console.log(`  ! deprecated ${d.kind} still in use: ${d.name}${d.kind === 'library' ? ` (${d.files === null ? 'usage not counted' : `${d.files} files`})` : ''}`);
   for (const r of autoRemoved) console.log(`  ✓ deprecated ${r} no longer in use; marked Removed`);
 }

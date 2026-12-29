@@ -19,6 +19,7 @@ When `/story` delegates to you, follow `.claude/skills/agent-handoff/SKILL.md`.
 2. Determine the **level**:
    - Handoff Context `Phase: implementation` → **Unit level**
    - Handoff Context `Phase: tests` → **Integration / E2E level**
+   - Handoff Context `Phase: ci-fix` → the tests the fix in `fix-diff.patch` touches and the behaviors it changes, at whichever level they are
    - Invoked directly by a user → review every level that has changed tests
 3. Collect the inputs:
    - The changed source files and the tests added or modified for them (from `changed-files.md` listed under **Artifacts**; if it is absent, find them with `Grep` and say so).
@@ -82,5 +83,11 @@ Use the **Tests** determinants in the review-gate skill — any Must Fix caps th
 | --- | --- | --- | --- |
 | `SubmissionService.Submit` — rejects when status is Closed | negative | `Submit_WhenClosed_ThrowsInvalidState` | ✅ |
 | AC-2 — reference number max 20 characters | boundary | none | ❌ Must Fix |
+
+End the table with these two lines, which `/story` logs:
+
+- `Tests reviewed: {n}` — the new or changed tests you judged.
+- `Trivial: {m}` — those that assert no business outcome: only "not null", "does not throw", a
+  status code where a body is specified, or a mock call count.
 
 When invoked directly by a user, produce the same output; there is no retry loop.

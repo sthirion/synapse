@@ -1,6 +1,6 @@
 ---
 paths:
-  - "**/*Tests*/**"
+  - "e2e/**"
   - "**/*.test.{ts,tsx,js,jsx}"
   - "**/*.spec.{ts,tsx,js,jsx}"
   - "**/src/test/**"

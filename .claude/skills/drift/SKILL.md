@@ -2,7 +2,7 @@
 name: drift
 description: "Pattern and library drift agent. Scans the codebase for new, removed, and upgraded dependencies, discovers new patterns in recent changes, and tracks deprecated patterns still in use. Records human decisions in the pattern registry and creates a tracker story per decision so skills (and optionally existing code) get updated. Use `/scan` after merges, `/register` for a pattern you noticed, `/deprecate <name>` when the team retires an approach."
 disable-model-invocation: true
-argument-hint: "scan | register <pattern> | deprecate <name>"
+argument-hint: "scan | register <pattern> | deprecate <name> | metrics [since]"
 ---
 
 # Drift — Pattern and Library Drift Agent
@@ -30,6 +30,7 @@ Statuses: **Candidate** (awaiting a decision) → **Active** → **Deprecated** 
 | --- | --- |
 | Scan | `node .github/scripts/drift/scan-drift.mjs --json` (add `--dry-run` to preview a detector without writing) |
 | Skill example check | `node .github/scripts/drift/validate-skill-examples.mjs` |
+| Gate metrics report | `node .github/scripts/metrics/gate-log.mjs report` (add `--since {yyyy-mm-dd}`) |
 | Preview a tracker story (see **Story Format**) | `node .github/scripts/tracker/tracker.mjs create --input <file.json> --dry-run` |
 | Create the tracker story after confirmation | `node .github/scripts/tracker/tracker.mjs create --input <file.json> --expect-hash <hash>` |
 | Git state | `git status --porcelain`, `git branch --show-current` |
@@ -50,9 +51,12 @@ For every command, call your todo-list tool with its steps and update them as yo
 
 ### `/scan`
 
-1. **Check the branch.** Scans should reflect merged code. If `git branch --show-current` isn't `main` (or the base branch in `.github/project-config.md`), ask whether to continue anyway.
+1. **Check the branch and working tree.** Scans should reflect merged code. If `git branch --show-current` isn't `main` (or the base branch in `.github/project-config.md`), or `git status --porcelain` lists files under the config `roots`, ask whether to continue anyway: the scan counts uncommitted work but records the last commit.
 2. **Run the scan** (`scan-drift.mjs --json`).
-   - `baseline: true` (first scan): report how many libraries were recorded as Active and stop — there is nothing to compare yet. Offer to commit the baseline.
+   - Exit code 2 (no files under `roots`; nothing was written): follow **First-Run Setup**, step 1, then run the scan again.
+   - `warnings` not empty (a configured root does not exist): report them first and propose corrected `roots` in `drift.config.json`; do not commit a baseline from such a scan.
+   - `baseline: true` (first scan): report how many libraries were recorded as Active, follow **First-Run Setup**, step 2, then go to **Committing**. There is nothing to compare yet, so skip steps 3–8.
+   - `skillSymbols` in `drift.config.json` is still empty on a later scan: follow **First-Run Setup**, step 2, before step 3.
 3. **Run the skill example check** and collect stale references and registry warnings.
 4. **Discover new patterns** in the changes since the last scan (see **Discovery**). Skip when there is no `since` commit or `changedFiles` is empty.
 5. **Present the findings**, grouped:
@@ -60,7 +64,7 @@ For every command, call your todo-list tool with its steps and update them as yo
    - **Discovered patterns** (step 4): what it is, evidence, what it overlaps with, and the suggested detector.
    - **Major upgrades** (`libraries.majorBumped`): skills may teach APIs of the old major version — search `.claude/skills/` and `.claude/rules/` for the library and list the files that mention it.
    - **Removed libraries** (`libraries.removed`): skills that still mention them are stale.
-   - **Deprecated still in use** (`deprecatedInUse`): file count vs. the previous scan (`previousFiles`), and **Newest use** — a recent date means people are still writing it.
+   - **Deprecated still in use** (`deprecatedInUse`): file count vs. the previous scan (`previousFiles`), and **Newest use** — a recent date means people are still writing it. A library with `detector: none` has no count: say so, and offer to draft its detector.
    - **Auto-removed** (`autoRemoved`): deprecated entries whose usage reached zero.
    - **Stale skill examples** from the validation script.
 6. **Ask for decisions** on every Candidate and discovered pattern, one `AskUserQuestion` call with one question per item:
@@ -86,7 +90,7 @@ Register a pattern the human noticed, for example `/register ToJson() helpers fo
 
 ### `/deprecate <pattern or library>` [`--replacement <name>`]
 
-1. **Identify it.** If it's a library, find it in the registry Libraries table. If it's a pattern without a detector, draft one (see **Drafting a Detector**) and register it (see **Registering a Pattern**). Libraries get a detector too when their usage in code should be tracked (for example an import regex), named `{library} usage`.
+1. **Identify it.** If it's a library, find it in the registry Libraries table; it **needs** a detector, so that its remaining usage is counted: when none has `"library": "{ecosystem}:{name}"`, draft one anchored on the import or using line, named `{library} usage`, and register it. If it's a pattern without a detector, draft one (see **Drafting a Detector**) and register it (see **Registering a Pattern**).
 2. **Find what teaches it.** Search `.claude/skills/**` and `.claude/rules/**` for the pattern or library (names, API calls, code samples). Record the skill names in the detector's `skills`. If `--replacement` is given, note where the replacement is (or isn't) already taught.
 3. **Ask the human** (one `AskUserQuestion` call):
    - Confirm the replacement and the reason.
@@ -97,9 +101,27 @@ Register a pattern the human noticed, for example `/register ToJson() helpers fo
 
 ### `/status`
 
-Summarize the registry: counts per status, every Candidate, and every Deprecated entry with its current file count and newest use.
+Summarize the registry: counts per status, every Candidate, and every Deprecated entry with its current file count and newest use. For a Deprecated library the count is its linked detector's; with none, say the usage isn't counted (`scan-drift.mjs --json --dry-run` reports both).
 
 ---
+
+### `/metrics [yyyy-mm-dd]`
+
+Run the gate metrics report (with `--since` when a date is given) and show it as printed. Then say in
+a few lines what stands out: the phase with the lowest first-pass rate, repeated escalation reasons
+or events, and delegations that hit their budget. With fewer than about ten gates, say the numbers
+are too small to act on. These measure the agents and their instructions, not people. Change nothing.
+
+---
+
+## First-Run Setup
+
+1. **Roots.** Take the source folders from **Project Structure** in `.github/project-config.md`, keep the ones that exist, and ask the human to confirm them with one `AskUserQuestion` call. Write them to `roots` in `drift.config.json`. If the project has no source code yet, say so and stop.
+2. **Skill symbols** tell the example check what each skill's code refers to.
+   - Read each `.claude/skills/*/SKILL.md` that has code blocks. For each, list the types (plain names, without generics), repo-relative paths, and packages (named as in the manifest) that its examples expect this project to have. Leave out framework and standard library types.
+   - Check each one against the code. One that is not found is either stale or only an illustrative name (`MyService`): list these separately.
+   - Show the proposed entries per skill, then ask with one `AskUserQuestion` call: write them, and which of the names not found are really stale (keep those, so the check reports them).
+   - Write `skillSymbols` as `{ "{skill}": { "types": [], "paths": [], "packages": [] } }`, then run the skill example check once and report what is still stale.
 
 ## Discovery
 
@@ -124,6 +146,7 @@ Findings are proposals. Nothing is registered until the human decides.
   - `multiline: true` — match across the whole file, for calls split over lines (`JsonConvert\s*\.\s*SerializeObject`).
   - `ignoreComments: true` — skip lines starting with `//`, `/*`, `*`, `#`, or `<!--`, so commented-out code doesn't count. Leave it off where `#` starts real code (C# preprocessor directives, CSS ids).
 - A regex can only find a named API; it can't recognize generic equivalents (`String(x)`, template literals). If the pattern has no distinctive anchor, say so and track the named part only.
+- A detector that counts a library's usage sets `library` to the library's `{ecosystem}:{name}`, as the registry lists it (for example `npm:moment`).
 - Record the skills that teach or should teach it in `skills` (search `.claude/skills/**` and `.claude/rules/**`).
 - Preview with `scan-drift.mjs --json --dry-run`: show the match count and a few matched files. Refine until the human confirms it matches what they mean.
 

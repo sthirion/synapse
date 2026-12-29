@@ -9,7 +9,7 @@ export const vendor = 'github';
 // GitHub's REST API cannot mark a PR ready for review — only GraphQL's
 // markPullRequestReadyForReview can (§8.2). scm.mjs uses this to know it must resolve the
 // PR's GraphQL node id (not just its number) before calling markReady.
-export const capabilities = Object.freeze({ readyForReview: 'graphql' });
+export const capabilities = Object.freeze({ readyForReview: 'graphql', merge: true });
 
 function headers(ctx) {
   return {
@@ -189,7 +189,7 @@ function tailLines(text, count) {
   return lines.slice(Math.max(0, lines.length - count)).join('\n');
 }
 
-// --- CI checks and merge (used by /story --auto) ---
+// --- CI checks and merge (used by /story --auto; `capabilities.merge`) ---
 
 const RUN_ID_RE = /\/actions\/runs\/(\d+)/;
 

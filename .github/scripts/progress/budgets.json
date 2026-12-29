@@ -1,0 +1,16 @@
+{
+  "_comment": "Time and step budget per delegated agent, read by progress.mjs. Yours to tune; steps 0 means the agent has no terminal and is only timed.",
+  "default": { "minutes": 20, "steps": 50 },
+  "agents": {
+    "requirements": { "minutes": 15, "steps": 40 },
+    "code-backend": { "minutes": 30, "steps": 80 },
+    "code-frontend": { "minutes": 30, "steps": 80 },
+    "test-api": { "minutes": 30, "steps": 80 },
+    "test-e2e": { "minutes": 30, "steps": 80 },
+    "requirements-review": { "minutes": 10, "steps": 0 },
+    "code-review": { "minutes": 10, "steps": 30 },
+    "test-review": { "minutes": 10, "steps": 0 },
+    "security-review": { "minutes": 15, "steps": 0 },
+    "pr-create": { "minutes": 5, "steps": 15 }
+  }
+}

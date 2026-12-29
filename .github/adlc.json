@@ -1,6 +1,6 @@
 {
   "generator": "create-adlc",
-  "version": "0.4.0",
+  "version": "0.18.0",
   "harness": "claude",
   "modules": {
     "backend": "node-ts",

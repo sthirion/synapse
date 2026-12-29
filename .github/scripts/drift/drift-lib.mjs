@@ -24,6 +24,7 @@ export function loadConfig() {
     excludeDirs: config.excludeDirs ?? [],
     patterns: config.patterns ?? [],
     skillSymbols: config.skillSymbols ?? {},
+    candidateMaxAgeDays: Number.isFinite(config.candidateMaxAgeDays) ? config.candidateMaxAgeDays : 30,
   };
 }
 
@@ -53,6 +54,16 @@ export function walkFiles(roots, excludeDirs) {
     if (existsSync(dir)) visit(dir);
   }
   return files;
+}
+
+/** Warnings for a scan that cannot see the code: a configured root that does not exist, or no files
+ * at all. Without them such a scan looks healthy while it tracks nothing. */
+export function rootWarnings(roots, files, { base = repoRoot } = {}) {
+  const warnings = roots
+    .filter((root) => !existsSync(join(base, root)))
+    .map((root) => `Root "${root}" does not exist. Fix "roots" in ${toRepoPath(configPath)}.`);
+  if (files.length === 0) warnings.push(`No files scanned under ${roots.join(', ') || '(no roots)'}: libraries and patterns are not tracked.`);
+  return warnings;
 }
 
 // --- Dependency manifests -------------------------------------------------

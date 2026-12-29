@@ -31,18 +31,9 @@ Read this skill when performing a PR review. It defines the review workflow, sev
 [ ] Consistent pattern usage — matches existing codebase conventions
 ```
 
-### Security (OWASP Top 10)
+### Security
 
-```markdown
-[ ] All inputs validated at API boundaries
-[ ] Authorization checked before data access (not just authentication)
-[ ] Returns 403 for unauthorized resource access
-[ ] No sensitive data in logs, error messages, or stack traces
-[ ] No hardcoded secrets, tokens, or credentials
-[ ] SQL injection prevention — parameterized queries or ORM
-[ ] XSS prevention — outputs sanitized or framework-protected
-[ ] CSRF protection where applicable
-```
+Apply `.claude/skills/security-checklist/SKILL.md` to what the diff touches.
 
 ### Code Quality
 
