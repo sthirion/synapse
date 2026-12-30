@@ -1,6 +1,8 @@
 // The math and fixed text layout of `gate-log.mjs report`. Pure: records in, numbers and text out.
 // A gate is one gated phase of one run; its reviewers share the attempt counter.
 
+import { TOKEN_KEYS } from '../adlc-lib/usage.mjs';
+
 // ci-fix only happens in --auto runs, so the report leaves it out until there is one.
 export const PHASES = ['requirements', 'implementation', 'tests', 'ci-fix'];
 
@@ -49,7 +51,30 @@ function rates(gates) {
   };
 }
 
-const tally = (records, key) => Object.fromEntries([...groupBy(records, key)].map(([k, v]) => [k, v.length]));
+// A retry reviews the same tests again, so each run, phase and reviewer counts once: the highest attempt
+// with test counts, and of a repeated attempt the record logged last.
+function latestTestCounts(verdicts) {
+  const counted = verdicts.filter((v) => v.tests !== undefined).sort((a, b) => a.attempt - b.attempt);
+  return [...new Map(counted.map((v) => [`${v.run}|${v.phase}|${v.reviewer}`, v])).values()];
+}
+
+const tally = (records, key) =>Object.fromEntries([...groupBy(records, key)].map(([k, v]) => [k, v.length]));
+
+/** Token totals per agent and per story over every attempt, or null without any token data. */
+function summarizeTokens(records) {
+  const used = records.filter((r) => (r.type === 'delegation' || r.type === 'orchestrator') && r.tokens);
+  if (used.length === 0) return null;
+  const sumBy = (name, key) => [...groupBy(used, key)].map(([value, group]) => ({
+    [name]: value,
+    ...Object.fromEntries(TOKEN_KEYS.map((k) => [k, group.flatMap((r) => r.tokens).reduce((n, t) => n + t[k], 0)])),
+  }));
+  const delegations = records.filter((r) => r.type === 'delegation');
+  return {
+    byAgent: sumBy('agent', (r) => (r.type === 'orchestrator' ? 'orchestrator' : r.agent)),
+    byStory: sumBy('story', (r) => r.story),
+    delegations: { withTokens: delegations.filter((d) => d.tokens).length, total: delegations.length },
+  };
+}
 
 /** Every number the report prints, from all records (`since` filters by each record's date). */
 export function summarize(records, { since } = {}) {
@@ -78,9 +103,11 @@ export function summarize(records, { since } = {}) {
   const checkpoints = inRange.filter((r) => r.type === 'checkpoint');
   const prompts = checkpoints.filter((c) => c.number === 1 && c.decision !== 'not-needed');
   const reviewedStories = new Set(checkpoints.filter((c) => c.number === 1).map((c) => c.story));
-  const tested = verdicts.filter((v) => v.tests > 0);
+  const tested = latestTestCounts(verdicts);
+  const tokens = summarizeTokens(inRange);
 
   return {
+    ...(tokens && { tokens }),
     since: since ?? null,
     runs: new Set(all.flatMap((g) => g.verdicts.map((v) => v.run))).size,
     open: all.length - gates.length,
@@ -115,17 +142,26 @@ export function summarize(records, { since } = {}) {
       (e) => [e.kind, e.agent ?? e.suite ?? e.script ?? e.reason, e.exit === undefined ? null : `exit ${e.exit}`].filter(Boolean).join(' ')),
     delegations: [...groupBy(inRange.filter((r) => r.type === 'delegation'), (d) => d.agent)]
       .map(([agent, d]) => ({
-        agent, count: d.length, meanMinutes: mean(d.map((x) => x.minutes)), partial: d.filter((x) => x.status === 'partial').length,
+        agent, count: d.length, meanMinutes: mean(d.map((x) => x.minutes)),
       })),
   };
 }
 
 const list = (object) => Object.entries(object).map(([k, v]) => `${k} ${v}`).join(', ');
 
+function tokenLines({ byAgent, byStory, delegations }) {
+  const table = (title, name, rows) => [
+    `${title.padEnd(20)}${['input', 'output', 'cache read', 'cache write'].map((h) => h.padStart(13)).join('')}`,
+    ...rows.map((r) => `${String(r[name]).padEnd(20)}${TOKEN_KEYS.map((k) => String(r[k]).padStart(13)).join('')}`),
+  ];
+  return ['', `Tokens (${delegations.withTokens} of ${delegations.total} delegations have token data)`,
+    ...table('agent', 'agent', byAgent), '', ...table('story', 'story', byStory)];
+}
+
 export function renderReport(s) {
   const { all } = s.phases;
   const lines = [`Gate metrics - ${s.runs} runs, ${all.gates} gates (${s.open} open)${s.since ? `, since ${s.since}` : ''}`];
-  if (all.gates === 0 && s.delegations.length === 0 && Object.keys(s.events).length === 0) return lines.join('\n');
+  if (all.gates === 0 && s.delegations.length === 0 && Object.keys(s.events).length === 0 && !s.tokens) return lines.join('\n');
 
   const row = (name, cells) => `${name.padEnd(16)}${cells.map((c, i) => String(c).padStart([5, 12, 7, 11, 11][i])).join('')}`;
   lines.push('', row('', ['gates', 'first-pass', 'retry', 'mean att.', 'escalated']));
@@ -152,8 +188,9 @@ export function renderReport(s) {
   lines.push('', `Requirements: human changed AC at Checkpoint 1 ${s.human.changed}/${s.human.prompts} | AC reworded after the gate ${s.human.reworded} | scope asked ${s.human.scopeAsked}`);
   lines.push(`Incoming stories: refinement needed ${s.human.refinementNeeded}/${s.human.stories}`);
   if (s.delegations.length) {
-    lines.push('', `Delegations (mean minutes, budget hits): ${s.delegations.map((d) => `${d.agent} ${d.meanMinutes}m x${d.count}, ${d.partial} partial`).join(' | ')}`);
+    lines.push('', `Delegations (mean minutes): ${s.delegations.map((d) => `${d.agent} ${d.meanMinutes}m x${d.count}`).join(' | ')}`);
   }
   if (Object.keys(s.events).length) lines.push(`@story events: ${list(s.events)}`);
+  if (s.tokens) lines.push(...tokenLines(s.tokens));
   return lines.join('\n');
 }

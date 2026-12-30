@@ -52,12 +52,6 @@ used directly: keep the intake order above (conversation, plan, ask the user).
 - **One terminal command per call**: no `;`, `&&` or pipes. A chained command does not match the
   auto-approve rules and prompts the user.
 - **Tests only through `test.mjs`**, never with `--scope all`; see **Running Tests**.
-- **Log your progress** when the handoff has a **Progress** command: run it after each step
-  (something read through, a file written, a test run) with a short note on what you finished.
-  Use only letters, digits, spaces and `, . : ( ) / # ' + - _` in the note. Exit code 4 means
-  your time or step budget is spent: stop working and return now.
-- **Start your return with `Status: DONE` or `Status: PARTIAL`**, on its own line above your
-  Return block. A PARTIAL return lists what is done and what is left.
 - **Return your agent's own Return block**, nothing less and no free-form substitute. When the
   handoff prompt's expected return differs, your agent's block wins. Reviewers end with the
   `review-gate` block.

@@ -134,8 +134,9 @@ hash of the text), so a later edit shows up as stale. Nothing is written to Git.
 `@story /start <ids>... --auto` then delivers those stories one after another, in the order
 you give: the `--full` flow, CI (with at most two fix attempts), merge, back to `main`, next
 story. **Typing the command approves merging every PR of that run.** A PR is merged only when it
-is ready, targets `main`, every check passed and GitHub reports it mergeable; there is no admin
-bypass. Anything that would otherwise ask you something stops the whole run and leaves that story
+is ready, targets `main`, every check passed and GitHub reports it mergeable; the admin bypass
+is used only when `project-config.md` sets **Merge bypass** to `admin`, and then only for your own PR with every
+required check passed, an up-to-date branch and no unresolved thread or change request. Anything that would otherwise ask you something stops the whole run and leaves that story
 as it is. The merge method comes from `project-config.md` (**Merge method**, default `merge`).
 A fix made after a failed CI run is reviewed before it is pushed, like any other change.
 
@@ -289,9 +290,11 @@ and scripts are regenerated. The files that hold your project's data are kept: `
 `scripts/tracker/tracker.config.json` and `scripts/test/suites/`. The run lists the sections, labels
 and keys the new template has and your files lack; add the ones you want by hand.
 
-For `.vscode/`, run `npx create-adlc --merge-settings --remove-retired` (try it with `--dry-run`
-first): it adds the missing auto-approve rules, MCP servers and extension recommendations, and
-removes rules ADLC no longer ships.
+For the settings files, run `npx create-adlc --merge-settings --remove-retired` (try it with
+`--dry-run` first): it adds the missing auto-approve rules, MCP servers and extension
+recommendations to `.vscode/`, the missing permission rules to `.claude/settings.json` and the
+missing MCP servers to `.mcp.json`, and removes rules ADLC no longer ships.
+`npx create-adlc --check-settings` exits 1 when one of these files lacks something.
 
 ### Security
 
@@ -374,26 +377,23 @@ pattern or library used in more files than at the last scan, a Candidate older t
 `candidateMaxAgeDays` (30), and stale skill examples. It also prints the gate metrics. The file is
 yours to edit, and upgrades keep it.
 
-### Progress and budgets
+### Delegation log
 
-While `@story` runs, each subagent logs what it has just finished, and every delegation has a
-time and step budget. Follow a long run from a second terminal:
+`@story` logs when it starts each subagent, when the subagent returns, and how long it ran. See
+which agents are running from a second terminal:
 
 ```sh
 node .github/scripts/progress/progress.mjs show --story 7 --tail 20
 ```
-
-An agent that reaches its budget returns what it has; `@story` continues it once and then asks
-you. The budgets are in `.github/scripts/progress/budgets.json`, which is yours to tune and is
-kept on upgrades. `@requirements-review`, `@test-review` and `@security-review` have no terminal, so they are timed
-but log no steps. A single long command is not interrupted: the clock is read at each step.
 
 ### Measuring the agents
 
 `@story` logs every gate verdict, escalation, human decision at Checkpoints 1 and 2, and a few
 events (an agent that returned nothing, a flaky spec, a failing script, a stopped `--auto` run)
 to `.github/memorybank/metrics/gates/<storyId>.jsonl`, committed with the story. It stores
-numbers and fixed words only. Read it with `@drift /metrics`, or:
+numbers, agent and model names and fixed words only. In Claude Code it also stores the input,
+output and cache tokens of each delegation and of `@story` itself (no prices; Copilot records no
+usage). Read it with `@drift /metrics`, or:
 
 ```sh
 node .github/scripts/metrics/gate-log.mjs report --since 2026-01-01
@@ -457,7 +457,8 @@ node .github/scripts/test/test.mjs list [<suite>...] --scope created|all [--form
 
 - **Suites** (`unit`, `integration`, `frontend`, `e2e`) are JSON files in `.github/scripts/test/suites/`
   that your selected modules provide. They are yours to edit and `create-adlc` never overwrites them.
-  Each names a runner adapter (`dotnet`, `vitest`, `playwright`) in `.github/scripts/test/runners/`.
+  Each names a runner adapter (`dotnet`, `vitest`, `playwright`, or `node-test` with a Node stack) in
+  `.github/scripts/test/runners/`.
   `testFileGlobs` and `sourceGlobs` take `*`, `**` and `?`; start a glob with `!` to exclude paths
   (for example `!src/App.Tests/Integration/**`). A new test file that no glob matches is not run by
   `--scope created`, so keep the globs broad.
@@ -472,7 +473,7 @@ node .github/scripts/test/test.mjs list [<suite>...] --scope created|all [--form
 - **Coverage** is reported for the changed lines only and never gates anything. E2E coverage is not measured.
 - **Exit codes**: 0 pass, 1 failures (including flaky tests), 2 usage or config, 3 runner missing, 4 nothing ran, 5 timeout.
 
-Stacks without a runner yet (Java/Spring, Node/TypeScript backends) keep their stack test commands
+Stacks without a runner yet (Java/Spring) keep their stack test commands
 in `project-config.md` and their auto-approve rules until a runner exists. Details for agents:
 [skills/test-runner/SKILL.md](skills/test-runner/SKILL.md).
 

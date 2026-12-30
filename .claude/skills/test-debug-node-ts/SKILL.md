@@ -26,11 +26,11 @@ Systematic procedure for diagnosing and fixing test failures in a Node.js / Type
 
 ### 1a. Check terminal history
 
-Look at the terminal context in the session — if there is a recent `npm test` (`vitest` / `jest`) command with a non-zero exit code, the output may already be available. Read it fully before proceeding.
+Look at the terminal context in the session — if there is a recent test run with a non-zero exit code, the output may already be available. Read it fully before proceeding.
 
 ### 1b. Check on-disk reports
 
-If the project is configured with a reporter, results may be on disk:
+The test runner keeps the last run's full output in `.github/memorybank/test-runs/<suite>/run.log`. If the project is configured with a reporter, results may also be on disk:
 
 - Vitest JUnit reporter: `test-results/*.xml` (when `--reporter=junit` is configured)
 - Jest: coverage/report output under the configured `coverageDirectory` / reporters
@@ -44,22 +44,22 @@ If the user provides a **build ID**, retrieve structured test failures from the 
 
 If no recent output exists and no build ID was provided, run with the failing test isolated where possible:
 
+Use the test runner (see `.claude/skills/test-runner/SKILL.md`), with the suite the failing test belongs to (`unit` or `integration`):
+
 ```bash
-# Whole suite
-npm test
+# The tests the current work added or changed
+node .github/scripts/test/test.mjs unit --scope created
 
-# Single file (Vitest)
-npx vitest run path/to/file.spec.ts --reporter=verbose
+# Narrowed to one test by name
+node .github/scripts/test/test.mjs unit --scope created --filter "with invalid data returns 400 with errors"
 
-# Single test by name (Vitest)
-npx vitest run -t "with invalid data returns 400 with errors"
-
-# Jest equivalents
-npx jest path/to/file.spec.ts --verbose
-npx jest -t "with invalid data returns 400 with errors"
+# A test the work did not change, affected by the changed source
+node .github/scripts/test/test.mjs unit --scope related --filter "with invalid data returns 400 with errors"
 ```
 
-Read the **full** output — assertion diffs, stack traces, and unhandled-rejection warnings. Do not stop at the summary line.
+A Jest project has no runner adapter yet; use the fallback command from `.github/project-config.md`.
+
+Read the **full** output (the `LOG` file the summary names) — assertion diffs, stack traces, and unhandled-rejection warnings. Do not stop at the summary line.
 
 ---
 
@@ -197,14 +197,10 @@ Do **not** edit any file before receiving an explicit response.
 After each approved fix is applied, re-run **only the affected tests**:
 
 ```bash
-# Single file (Vitest)
-npx vitest run path/to/file.spec.ts --reporter=verbose
-
-# Single test by name
-npx vitest run -t "test name"
+node .github/scripts/test/test.mjs unit --scope related --filter "test name"
 ```
 
-Confirm the fix passes, then move to the next category (Step 5). After all categories are resolved, run the full suite (`npm test`) to check for regressions.
+Confirm the fix passes, then move to the next category (Step 5). After all categories are resolved, run the suite with `--scope related` and no filter to check for regressions; the pipeline runs the full suite.
 
 ## CI Build Error Patterns
 

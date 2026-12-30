@@ -109,7 +109,7 @@ Summarize the registry: counts per status, every Candidate, and every Deprecated
 
 Run the gate metrics report (with `--since` when a date is given) and show it as printed. Then say in
 a few lines what stands out: the phase with the lowest first-pass rate, repeated escalation reasons
-or events, and delegations that hit their budget. With fewer than about ten gates, say the numbers
+or events, and delegation durations. With fewer than about ten gates, say the numbers
 are too small to act on. These measure the agents and their instructions, not people. Change nothing.
 
 ---

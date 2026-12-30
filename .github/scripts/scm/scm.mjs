@@ -614,7 +614,9 @@ async function runPrChecks({ adapter, ctx, cwd }, args) {
 /** `pr-merge <id> [--method merge] [--target main] [--dry-run] [--json]`: merges the PR only
  * when it is open, ready (not a draft), targets `--target`, every check on its head commit
  * passed, and GitHub reports it mergeable. The merge is pinned to the checked head commit.
- * Refuses (exit 1, with the reason) otherwise; never bypasses branch rules. */
+ * Refuses (exit 1, with the reason) otherwise. Branch rules are bypassed only when
+ * project-config.md sets **Merge bypass** to `admin`, and then only for a PR that
+ * `bypassRefusal` accepts. */
 async function runPrMerge({ adapter, ctx, cwd }, args) {
   const [idArg, ...flagArgs] = args;
   const prId = requirePositiveIntId(idArg, 'pr-merge <id>');
@@ -636,7 +638,9 @@ async function runPrMerge({ adapter, ctx, cwd }, args) {
   }
   const { pr, summary } = result;
 
-  const refusal = mergeRefusal(pr, summary, values.target);
+  const bypass = pr.mergeableState === 'blocked' && await readMergeBypass(cwd) === 'admin';
+  let refusal = mergeRefusal(pr, summary, values.target, { bypass });
+  if (!refusal && bypass) refusal = bypassRefusal(await adapter.getBypassFacts(ctx, pr), result.checks);
   if (refusal) {
     console.error(`Refusing to merge PR #${prId}: ${refusal}`);
     return EXIT.ERROR;
@@ -656,17 +660,42 @@ async function runPrMerge({ adapter, ctx, cwd }, args) {
   }
   const content = values.json
     ? JSON.stringify({ pr: prId, method: values.method, ...merged })
-    : `Merged PR #${prId} (${values.method}) as ${(merged.sha ?? '').slice(0, 7)}.`;
+    : `Merged PR #${prId} (${values.method}) as ${(merged.sha ?? '').slice(0, 7)}${bypass ? ', with the admin bypass' : ''}.`;
   await emit(content, { out: values.out, cwd });
   return EXIT.OK;
 }
 
-export function mergeRefusal(pr, checksSummary, target) {
+/** The **Merge bypass** line of project-config.md: `admin`, or `none` for anything else. */
+async function readMergeBypass(cwd) {
+  const config = await readFile(path.join(cwd, '.github', 'project-config.md'), 'utf8').catch((err) => {
+    if (err.code === 'ENOENT') return '';
+    throw err;
+  });
+  const value = /^\s*-\s*\*\*Merge bypass\*\*[^:\r\n]*:\s*`(\w+)`/m.exec(config)?.[1];
+  return value === 'admin' ? 'admin' : 'none';
+}
+
+/** The bypass skips every branch rule, not only the approval, so the others are checked here.
+ * Only the signed-in user's own PR qualifies: anyone else's still needs a review. */
+export function bypassRefusal(facts, checks) {
+  if (!facts.viewer || facts.author !== facts.viewer) {
+    return `it was opened by ${facts.author ?? 'an unknown user'}, not by you; review and merge it by hand`;
+  }
+  const passed = new Set(checks.filter((c) => c.status === 'completed' && PASSING_CONCLUSIONS.has(c.conclusion)).map((c) => c.name));
+  const missing = facts.requiredChecks.filter((name) => !passed.has(name));
+  if (missing.length > 0) return `required checks have not passed: ${missing.join(', ')}`;
+  if (facts.behindBy !== 0) return 'its branch is behind the base branch';
+  if (facts.changesRequested) return 'a review requests changes';
+  if (facts.unresolvedThreads) return 'it has unresolved review threads';
+  return null;
+}
+
+export function mergeRefusal(pr, checksSummary, target, { bypass = false } = {}) {
   if (pr.state !== 'open') return pr.merged ? 'it is already merged' : 'it is closed';
   if (pr.isDraft) return 'it is a draft';
   if (pr.baseRef !== target) return `it targets ${pr.baseRef}, not ${target}`;
   if (checksSummary !== 'success') return `CI checks are ${checksSummary}`;
-  if (pr.mergeable === false || !MERGEABLE_STATES.has(pr.mergeableState)) {
+  if (pr.mergeable === false || !(MERGEABLE_STATES.has(pr.mergeableState) || (bypass && pr.mergeableState === 'blocked'))) {
     return `GitHub reports it not mergeable (state: ${pr.mergeableState}${pr.mergeableState === 'behind' ? '; the branch must be updated with main first' : ''})`;
   }
   return null;

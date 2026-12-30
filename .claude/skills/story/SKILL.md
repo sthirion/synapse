@@ -40,8 +40,9 @@ never stops a story: when one exits non-zero, note it in the Review Gate Status 
 | When | Command |
 | --- | --- |
 | `/start`, right after branch handling (`/resume` continues the run) | `node .github/scripts/metrics/gate-log.mjs start --story {storyId} --mode {full\|dev\|qe\|auto} --harness claude` |
+| `/resume`, right after **Go to the story branch** | `node .github/scripts/metrics/gate-log.mjs resume --story {storyId}` |
 | After every review, one per reviewer | `node .github/scripts/metrics/gate-log.mjs record --story {storyId} --phase {requirements\|implementation\|tests} --attempt {1\|2\|3} --producer {agent} --reviewer {reviewer} --rating {1-5} --verdict {APPROVE\|REFINE\|REJECT} --confidence {HIGH\|MEDIUM\|LOW}`; for `test-review` add `--tests {n} --trivial {n}` from its report |
-| Human Escalation, after the answer | `node .github/scripts/metrics/gate-log.mjs escalate --story {storyId} --phase {phase} --reason {reject\|low-confidence\|rating-2-retried\|retries-exhausted\|empty-return\|partial} --decision {rerun\|skip\|abort\|refine\|stopped}` |
+| Human Escalation, after the answer | `node .github/scripts/metrics/gate-log.mjs escalate --story {storyId} --phase {phase} --reason {reject\|low-confidence\|rating-2-retried\|retries-exhausted\|empty-return} --decision {rerun\|skip\|abort\|refine\|stopped}` |
 | Human Checkpoint 1, after the answer, or when the verdict is **Not needed** | `node .github/scripts/metrics/gate-log.mjs checkpoint --story {storyId} --number 1 --decision {approved\|changed\|refine\|abort\|not-needed}` (`changed`: the human changed a criterion or an assumption) |
 | Human Checkpoint 2 | `node .github/scripts/metrics/gate-log.mjs checkpoint --story {storyId} --number 2 --decision asked` |
 | A subagent returned nothing (`--again` the second time) | `node .github/scripts/metrics/gate-log.mjs event --story {storyId} --kind empty-return --agent {agent}` |
@@ -50,6 +51,7 @@ never stops a story: when one exits non-zero, note it in the Review Gate Status 
 | A framework script you ran fails (not failing tests, not a sign-in) | `node .github/scripts/metrics/gate-log.mjs event --story {storyId} --kind script-error --script {test\|tracker\|scm} --exit {code}` |
 | `--auto` stops | `node .github/scripts/metrics/gate-log.mjs event --story {storyId} --kind auto-stop --reason {checkpoint\|escalation\|ac-mismatch\|ci-failed\|ci-timeout\|merge-refused}` |
 | Before **Story Plan Cleanup** | `node .github/scripts/metrics/gate-log.mjs verify --story {storyId}` (exit 1 lists rows you did not log: log them now) |
+| Your own token usage: every time, right before **Commit what is left in the log** | `node .github/scripts/metrics/gate-log.mjs orchestrator --story {storyId}` |
 | Commit what is left in the log (Story Plan Cleanup, or a run that stops) | `git add .github/memorybank/metrics/gates/{storyId}.jsonl`, `git commit -m "chore: gate metrics for {storyId}"`, `git push origin feature/{storyId}-{description}` |
 
 ---
@@ -73,7 +75,7 @@ Run these in the terminal, one command per call (no `&&` or `;` chaining). They 
 | Change set for a review gate | `node .github/scripts/scm/scm.mjs changed-files --lines --out .github/memorybank/stories/{storyId}/changed-files.md` (committed, uncommitted and untracked files; the story folder itself is excluded) |
 | Security gate trigger | `node .github/scripts/scm/scm.mjs security-scope {storyId}` (prints `security-review=yes` or `no` with the reason, and writes `security-diff.patch` in the story folder) |
 | Commit a kept story plan | `git add .github/memorybank/stories/{storyId}/plan.md`, `git add .github/memorybank/stories/{storyId}/requirements.md` (when it exists), `git commit -m "chore: update story plan for {storyId}"`, `git push origin feature/{storyId}-{description}` |
-| Time a delegation | `node .github/scripts/progress/progress.mjs start --story {storyId} --agent {agent}`, `node .github/scripts/progress/progress.mjs end --story {storyId} --agent {agent} --status done` (or `partial`, `empty`) |
+| Time a delegation | `node .github/scripts/progress/progress.mjs start --story {storyId} --agent {agent}`, `node .github/scripts/progress/progress.mjs end --story {storyId} --agent {agent} --status done` (or `empty`) |
 | Read the progress log | `node .github/scripts/progress/progress.mjs show --story {storyId} --tail 10` |
 | Remove completed story plan | `git rm -r -f .github/memorybank/stories/{storyId}` (`-f` because the plan was edited after its last commit and plain `git rm` refuses), `git clean -fdX .github/memorybank/stories/{storyId}` (removes the gitignored scratch files `git rm` leaves behind: `context.md`, `changed-files.md`, `security-diff.patch`, `pr-body.md`, `tracker-*`), `git commit -m "chore: remove story plan for {storyId}"`, `git push origin feature/{storyId}-{description}` |
 | CI state of the PR (`--auto`) | `node .github/scripts/scm/scm.mjs pr-checks <prId> --wait-min 9` (read-only; prints `status=success`, `failure`, `pending`, `merged` or `closed`, and each check with its run ID) |
@@ -390,7 +392,6 @@ You are running as a subagent of /story. Work autonomously:
 - **Story ID**: {storyId}
 - **Story plan**: `.github/memorybank/stories/{storyId}/plan.md` — read it first; it is the source of truth for scope and implementation notes. Refined AC, BDD scenarios and the Test Awareness Matrix are in `.github/memorybank/stories/{storyId}/requirements.md` (written by `@requirements` in Phase 1)
 - **Story context**: `.github/memorybank/stories/{storyId}/context.md` — original story text, comments, and related work items (read-only snapshot)
-- **Progress**: `node .github/scripts/progress/progress.mjs step --story {storyId} --agent {agent} --note "what you finished"` — leave this line out for `requirements-review`, `test-review` and `security-review`, which have no terminal
 - **Phase**: {requirements | implementation | review | tests | pr | ci-fix}
 - **Attempt**: {1 | 2 | 3}
 - **Previous review feedback**: {verbatim Must Fix findings from the prior review, or "N/A"}
@@ -406,9 +407,7 @@ On REFINE loops, **Previous review feedback** must contain the reviewers' Must F
 
 After every subagent returns, record its result in the story plan (status checkboxes, artifacts, Review Gate Status) before continuing. After phase 1, `@requirements` has written `requirements.md`: copy its returned summary and verdict into the plan's **Requirements** section instead of re-reading the file — `test-review` traces tests to `requirements.md`.
 
-**Progress and budgets.** Around every delegation, reviews and fixes included, run **Time a delegation**: `start` right before it, `end` right after the return, with `--status` `done`, `partial` or `empty`. Agents started in parallel each get their own `start` and `end`. The budgets are in `.github/scripts/progress/budgets.json`; the log is gitignored, and the user can follow it while an agent runs.
-
-**Partial return.** A return that starts with `Status: PARTIAL` means the agent ran out of budget. Invoke the same agent once more with the same Handoff Context and the task: "Continue from the progress log and `changed-files.md`; finish the task and return the report." Run `start` again, which restarts the clock. This does not count as a refinement attempt. A second PARTIAL goes to **Human Escalation**, with the last lines of the progress log.
+**Time each delegation.** Around every delegation, reviews and fixes included, run **Time a delegation**: `start` right before it, `end` right after the return, with `--status` `done` or `empty`. Agents started in parallel each get their own `start` and `end`. The log is gitignored, and the user can follow it during the run.
 
 **Empty return.** If a subagent returns nothing (for example "Agent completed with no output"), it is neither a pass nor a failure. Run the **Change set for a review gate** command to see what it changed, then invoke the same agent once more with the same Handoff Context and the task: "Your previous run ended without a report. Continue from the changes listed in `changed-files.md`; finish the task and return the report." This does not count as a refinement attempt. A second empty return goes to **Human Escalation**.
 
@@ -590,8 +589,9 @@ In both cases, once the plan is deleted or committed and pushed, run **Restore s
 **Stopping the run.** Any Human Checkpoint after the refinement approval, any **Human Escalation**, a merge refusal or CI that stays red **stops the run**. Do not ask anything, and do not skip the story to continue with the next: later stories usually build on it. Then:
 
 1. Leave the story as it is: branch, PR and (when not yet cleaned up) story plan stay, so `/story resume <id> --full` can pick it up after a human fix.
-2. Record the reason in the run state, run **Restore set-aside changes** (but not while a CI fix that was not approved is still uncommitted: leave both and report them), and send a push notification when that tool is available.
-3. Report: stories merged (with PR links), the story that stopped and why (the verbatim findings, the failed check or the merge refusal), and the stories not started.
+2. Run the **Your own token usage** and then the **Commit what is left in the log** commands of **Gate Metrics**.
+3. Record the reason in the run state, run **Restore set-aside changes** (but not while a CI fix that was not approved is still uncommitted: leave both and report them), and send a push notification when that tool is available.
+4. Report: stories merged (with PR links), the story that stopped and why (the verbatim findings, the failed check or the merge refusal), and the stories not started.
 
 When every story is merged, run **Restore set-aside changes** and report the merged PRs.
 

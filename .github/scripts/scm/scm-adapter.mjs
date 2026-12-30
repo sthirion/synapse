@@ -224,6 +224,45 @@ export async function getChecks(ctx, sha) {
   return checks;
 }
 
+/** What an admin bypass would skip, for `pr-merge` to check itself. Any failed read throws, so
+ * an unknown never merges. */
+export async function getBypassFacts(ctx, pr) {
+  const query = `query($owner: String!, $repo: String!, $number: Int!) {
+    viewer { login }
+    repository(owner: $owner, name: $repo) { pullRequest(number: $number) {
+      author { login }
+      baseRef { branchProtectionRule { requiredStatusCheckContexts } }
+      latestOpinionatedReviews(first: 100) { nodes { state } }
+      reviewThreads(first: 100) { nodes { isResolved } pageInfo { hasNextPage } }
+    } }
+  }`;
+  const result = await ctx.http.requestJson(ctx.target.graphqlBase, {
+    method: 'POST',
+    headers: { ...headers(ctx), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ query, variables: { owner: ctx.target.owner, repo: ctx.target.repo, number: pr.id } }),
+  });
+  if (result?.errors?.length) {
+    throw new Error(`GitHub GraphQL error reading PR rules: ${result.errors.map((e) => e.message).join('; ')}`);
+  }
+  const pull = result.data.repository.pullRequest;
+  const base = encodeURIComponent(pr.baseRef);
+  const rules = await ctx.http.requestJson(`${repoBase(ctx)}/rules/branches/${base}?per_page=100`, { headers: headers(ctx) });
+  const compare = await ctx.http.requestJson(`${repoBase(ctx)}/compare/${base}...${pr.headSha}`, { headers: headers(ctx) });
+  const fromRulesets = (rules ?? [])
+    .filter((rule) => rule.type === 'required_status_checks')
+    .flatMap((rule) => rule.parameters?.required_status_checks ?? [])
+    .map((check) => check.context);
+  const fromProtection = pull.baseRef?.branchProtectionRule?.requiredStatusCheckContexts ?? [];
+  return {
+    viewer: result.data.viewer?.login ?? null,
+    author: pull.author?.login ?? null,
+    requiredChecks: [...new Set([...fromRulesets, ...fromProtection])],
+    behindBy: compare?.behind_by ?? null,
+    changesRequested: pull.latestOpinionatedReviews.nodes.some((review) => review.state === 'CHANGES_REQUESTED'),
+    unresolvedThreads: pull.reviewThreads.pageInfo.hasNextPage || pull.reviewThreads.nodes.some((thread) => !thread.isResolved),
+  };
+}
+
 /** Merges the PR, pinned to `sha` so a commit pushed after the checks were read is never merged.
  * No commit title or message is sent: GitHub's defaults apply. */
 export async function mergePr(ctx, prId, { method, sha }) {
