@@ -265,7 +265,9 @@ export async function run(argv, {
       const out = [];
       for (const args of [['ls-files'], ['ls-files', '--others', '--exclude-standard']]) {
         const r = await exec('git', args);
-        for (const l of (r?.stdout ?? '').split(/\r?\n/)) if (l.trim()) out.push(normalizePath(l.trim()));
+        // A partial listing would select fewer tests and still report a pass.
+        if (r === null) throw new Error(`git ${args.join(' ')} failed; the repository files are unknown`);
+        for (const l of r.stdout.split(/\r?\n/)) if (l.trim()) out.push(normalizePath(l.trim()));
       }
       return out;
     },
@@ -284,7 +286,8 @@ export async function run(argv, {
   let command;
   try {
     changed = await getChangedFiles(exec, { base: values.base ?? 'main' });
-    selection = scope === 'all'
+    // A runner that cannot say "everything" itself (selectsAll) lists the files for --scope all too.
+    selection = scope === 'all' && !runner.selectsAll
       ? { filter: '', selectedCount: 'all', label: '', files: [] }
       : await runner.selectTests(ctx, suite, scope, changed);
     command = runner.buildCommand(ctx, suite, selection, { coverage: Boolean(values.coverage), filter: values.filter, repeat });
@@ -302,6 +305,10 @@ export async function run(argv, {
   if (reviewScope && selection.selectedCount === 0) {
     log(render({ ...base, resultLine: 'RESULT PASS no impacted tests found for the changed code (0 selected)', notes: selection.note ? [`NOTE ${selection.note}`] : [] }, values.json));
     return EXIT.PASS;
+  }
+  if (scope === 'all' && selection.selectedCount === 0) {
+    log(render({ ...base, resultLine: `RESULT NONE no tests selected: no file matches testFileGlobs ${JSON.stringify(suite.testFileGlobs ?? [])}.` }, values.json));
+    return EXIT.NOTHING_SELECTED;
   }
   if (command.missing) { logErr(`test.mjs: ${command.missing}`); return EXIT.MISSING; }
 
@@ -334,7 +341,8 @@ export async function run(argv, {
   }
   const nothingRan = parsed.total === 0 || (parsed.passed + parsed.failed === 0 && proc.code === 0);
   if (nothingRan) {
-    const why = parsed.skipped > 0 ? `${parsed.skipped} test(s) were skipped by the filter or marked skip` : 'the filter matched nothing';
+    const empty = !values.filter && runner.emptyHint ? runner.emptyHint : 'the filter matched nothing';
+    const why = parsed.skipped > 0 ? `${parsed.skipped} test(s) were skipped by the filter or marked skip` : empty;
     log(render({ ...base, resultLine: `RESULT NONE no tests ran (${seconds}s); ${why}`, notes: values.filter && runner.filterHint ? [`HINT ${runner.filterHint}`] : [], log: logRel }, values.json));
     return EXIT.NOTHING_SELECTED;
   }

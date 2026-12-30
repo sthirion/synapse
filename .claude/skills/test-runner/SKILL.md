@@ -18,6 +18,10 @@ node .github/scripts/test/test.mjs <suite> --scope created|related|impacted [--r
 Suites are defined in `.github/scripts/test/suites/*.json`. Typical names: `unit`, `integration`,
 `frontend`, `e2e`. An unknown suite exits 2 and lists the ones that exist.
 
+A suite's `runner` field names the adapter in `.github/scripts/test/runners/`. With a Node stack, setting `"runner": "node-test"` switches a suite to Node's built-in test runner; nothing else is needed, and new suites use `vitest` (E2E: `playwright`).
+
+`node-test` suite fields: `project` (folder the tests run in), `testFileGlobs`, `sourceGlobs`, `timeoutSeconds` and `relatedFallback`. It finds impacted tests by following relative imports; with `"relatedFallback": "all"`, a changed source file that no test imports selects every test file of the suite. It reports no coverage (`not measured`), does not support `--repeat`, and runs TypeScript tests only where Node itself runs them.
+
 Optional suite fields:
 
 - `bin`: the runner's entry file, relative to the suite's `project` folder. Without it the runner looks for the package's entry in `<project>/node_modules` and then in each parent folder up to the repository root, so a hoisted npm workspace install is found. When it finds nothing the run exits 3 and names the package and the folders searched.

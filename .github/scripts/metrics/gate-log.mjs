@@ -1,15 +1,16 @@
 #!/usr/bin/env node
 // Records what @story sees about its review gates (verdicts, escalations, human decisions, events)
-// and reports the rates. Metadata only: enums, numbers, agent names and file hashes, never
-// findings text, code or user names. Metrics never stop a story: a bad argument exits 2 (a bug
-// in the agent text), a failed write warns and exits 0.
+// and its own token usage, and reports the rates. Metadata only: enums, numbers, agent and model
+// names and file hashes, never findings text, code or user names. Metrics never stop a story: a bad
+// argument exits 2 (a bug in the agent text), a failed write warns and exits 0.
 import { createHash } from 'node:crypto';
-import { readdir, readFile } from 'node:fs/promises';
+import { access, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs, UsageError, requirePositiveIntId } from '../adlc-lib/args.mjs';
 import { EXIT } from '../adlc-lib/output.mjs';
-import { appendRecord, readRecords } from '../adlc-lib/metrics.mjs';
+import { appendRecord, metricsFile, readRecords } from '../adlc-lib/metrics.mjs';
+import { sessionTokens } from '../adlc-lib/usage.mjs';
 import { runFixedCommand } from '../adlc-lib/exec.mjs';
 import { PHASES, summarize, renderReport } from './report.mjs';
 
@@ -21,7 +22,7 @@ const ENUMS = {
   phase: PHASES,
   verdict: ['APPROVE', 'REFINE', 'REJECT'],
   confidence: ['HIGH', 'MEDIUM', 'LOW'],
-  escalation: ['reject', 'low-confidence', 'rating-2-retried', 'retries-exhausted', 'empty-return', 'partial'],
+  escalation: ['reject', 'low-confidence', 'rating-2-retried', 'retries-exhausted', 'empty-return'],
   escalationDecision: ['rerun', 'skip', 'abort', 'refine', 'stopped'],
   checkpoint1: ['approved', 'changed', 'refine', 'abort', 'not-needed'],
   checkpoint2: ['asked'],
@@ -31,7 +32,7 @@ const ENUMS = {
   stop: ['checkpoint', 'escalation', 'ac-mismatch', 'ci-failed', 'ci-timeout', 'merge-refused'],
 };
 const FILE_TREES = ['.github/agents', '.github/skills', '.github/instructions', '.claude/agents', '.claude/skills', '.claude/rules'];
-const COMMANDS = ['start', 'record', 'escalate', 'checkpoint', 'event', 'report', 'verify'];
+const COMMANDS = ['start', 'resume', 'record', 'escalate', 'checkpoint', 'event', 'orchestrator', 'report', 'verify'];
 
 function oneOf(value, name, allowed = ENUMS[name]) {
   if (!allowed.includes(value)) throw new UsageError(`--${name} must be one of: ${allowed.join(', ')}`);
@@ -109,7 +110,50 @@ export async function findUnlogged(cwd, story) {
   });
 }
 
-async function write(cwd, story, values, command, at, exec) {
+// Where the orchestrator's next token record starts, in milliseconds (record times have whole
+// seconds, too coarse to count every request exactly once). Gitignored scratch.
+const windowFile = (cwd, story) => path.join(cwd, '.github', 'scratch', 'progress', String(story), 'window.json');
+
+async function openWindow(cwd, story, from) {
+  await mkdir(path.dirname(windowFile(cwd, story)), { recursive: true });
+  await writeFile(windowFile(cwd, story), JSON.stringify({ from }));
+}
+
+async function windowStart(cwd, story) {
+  try {
+    const { from } = JSON.parse(await readFile(windowFile(cwd, story), 'utf8'));
+    return Number.isFinite(from) ? from : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Logs the main session's tokens since the window opened. Nothing for an unmeasured run or
+ * without usage data. */
+async function logOrchestrator(cwd, story, at, env) {
+  const from = await windowStart(cwd, story);
+  const measured = await access(metricsFile(cwd, story)).then(() => true, () => false);
+  const { tokens, warning } = measured && from !== null ? await sessionTokens({ env, from, until: at.getTime() }) : {};
+  if (warning) console.error(warning);
+  if (!tokens) {
+    console.log('No token usage to log.');
+    return;
+  }
+  const run = (await readRecords(cwd, story)).findLast((r) => r.type === 'run')?.run;
+  const ts = at.toISOString().replace(/\.\d{3}Z$/, 'Z');
+  await appendRecord(cwd, story, { type: 'orchestrator', run, ts, story: String(story), tokens });
+  await openWindow(cwd, story, at.getTime() + 1);
+  console.log('Logged orchestrator.');
+}
+
+async function write(cwd, story, values, command, at, { exec, env }) {
+  if (command === 'orchestrator') return logOrchestrator(cwd, story, at, env);
+  if (command === 'resume') {
+    await openWindow(cwd, story, at.getTime());
+    console.log('Resumed metrics run.');
+    return;
+  }
+
   const ts = at.toISOString().replace(/\.\d{3}Z$/, 'Z');
   const records = await readRecords(cwd, story);
   const startRun = async (extra) => {
@@ -123,6 +167,7 @@ async function write(cwd, story, values, command, at, exec) {
     const harness = oneOf(values.harness, 'harness');
     const branch = (await exec('git', ['branch', '--show-current']))?.stdout?.trim() || null;
     const run = await startRun({ mode, harness, branch, ...await describeFramework(cwd, harness) });
+    await openWindow(cwd, story, at.getTime());
     console.log(`Started metrics run ${run}.`);
     return;
   }
@@ -177,7 +222,7 @@ const OPTIONS = Object.fromEntries([
   'reason', 'decision', 'number', 'kind', 'agent', 'suite', 'script', 'exit', 'since',
 ].map((name) => [name, { type: 'string' }]));
 
-export async function run(argv, { cwd = process.cwd(), now = () => new Date(), exec = runFixedCommand } = {}) {
+export async function run(argv, { cwd = process.cwd(), now = () => new Date(), exec = runFixedCommand, env = process.env } = {}) {
   const [command, ...rest] = argv;
   if (!command || command === 'help' || command === '--help') {
     printHelp();
@@ -202,7 +247,7 @@ export async function run(argv, { cwd = process.cwd(), now = () => new Date(), e
       return missing.length === 0 ? EXIT.OK : EXIT.ERROR;
     }
     try {
-      await write(cwd, story, values, command, now(), exec);
+      await write(cwd, story, values, command, now(), { exec, env });
     } catch (err) {
       if (err instanceof UsageError) throw err;
       console.error(`Warning: could not log the metric (${err.message}). Continue the story.`);
@@ -224,6 +269,8 @@ Usage:
   node gate-log.mjs escalate --story <id> --phase <p> --reason <r> --decision <d>
   node gate-log.mjs checkpoint --story <id> --number 1|2 --decision <d>
   node gate-log.mjs event --story <id> --kind <k> [--agent <a> --again | --suite <s> | --script <s> --exit <n> | --reason <r>]
+  node gate-log.mjs resume --story <id>
+  node gate-log.mjs orchestrator --story <id>
   node gate-log.mjs verify --story <id>
   node gate-log.mjs report [--since <yyyy-mm-dd>] [--json]`);
 }
